@@ -10,8 +10,14 @@ const STORAGE_KEY = 'mapMonsters';
 const SETTLE_MS = 600;
 const ROOM_ID = /^m-(.+)-([^-]+)$/;
 
-// 蓋住 anchor 中心點的房間（只看顯示中的區域）；找不到回 null
+// 伺服器的位置（GMCP room.location）：content.js 註冊，啟用時回 { area, room, areaName }，沒啟用回 null（規則見 docs/claude/gmcp-log.md「目前位置」）
+let locationSource = () => null;
+const setLocationSource = fn => { locationSource = typeof fn === 'function' ? fn : () => null; };
+
+// 目前的房間，專案裡所有用到位置的功能都走這一個入口：伺服器位置啟用就用它；否則看蓋住 anchor 中心點的房間（只看顯示中的區域）。找不到回 null
 function currentRoom(doc) {
+  const server = locationSource();
+  if (server) return { key: `${server.area}/${server.room}`, area: server.area, room: server.room, areaName: server.areaName || '' };
   const anchor = doc.getElementById('map_anchor');
   if (!anchor) return null;
   const c = anchor.getBoundingClientRect();
@@ -205,7 +211,7 @@ function markOutdoorRooms(doc, area, outdoor) {
 let suspended = () => false;
 const setSuspended = fn => { suspended = typeof fn === 'function' ? fn : () => false; };
 
-globalThis.CatworldMapCollect = { setSuspended, currentRoom, merge, visit, withBuiltin, builtinStore, rows, isMob, locate, whereIs, markRooms, clearMarks, STORAGE_KEY, RIDE_KEY, normalizeRideRooms, toggleRideRoom };
+globalThis.CatworldMapCollect = { setSuspended, setLocationSource, currentRoom, merge, visit, withBuiltin, builtinStore, rows, isMob, locate, whereIs, markRooms, clearMarks, STORAGE_KEY, RIDE_KEY, normalizeRideRooms, toggleRideRoom };
 const content = typeof document === 'undefined' ? null : document.getElementById('content');
 if (!content || !globalThis.chrome?.storage?.local || !globalThis.CatworldZapMobs) return;
 

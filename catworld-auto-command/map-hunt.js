@@ -425,6 +425,19 @@ function create(deps) {
   // 巡怪紀錄：每間房一行（看到什麼、做了什麼、為什麼略過），只放記憶體、最多 LOG_MAX 行，設定頁「複製巡怪紀錄」用；
   // 別人的 ID 一律不記（只記人數），貼給別人看才不會洩漏其他玩家
   const logLines = [];
+  // 定位方式的紀錄：deps.locating() 回 { via: 'gmcp' | 'map', why, instance, conn }；GMCP 中途掉回地圖視窗記一行，instance 非 0 每次連線每個值記一次（房間鍵不含 instance）
+  const instanceLogged = new Set();
+  const noteLocating = () => {
+    const loc = deps.locating?.();
+    if (!loc || !state) return;
+    if (state.via === 'gmcp' && loc.via !== 'gmcp') record('-', `定位：伺服器（GMCP）不再啟用，改看地圖視窗（${loc.why}）`);
+    state.via = loc.via;
+    const mark = `${loc.conn}:${loc.instance}`;
+    if (loc.via === 'gmcp' && loc.instance && !instanceLogged.has(mark)) {
+      instanceLogged.add(mark);
+      record('-', `定位：伺服器給的 instance 是 ${loc.instance}（不是 0）`);
+    }
+  };
   const record = (where, event, text = '') => {
     const at = new Date(deps.now?.() ?? Date.now());
     const pad = n => String(n).padStart(2, '0');
@@ -2564,6 +2577,7 @@ function create(deps) {
   function tick() {
     if (!state) return;
     state.ticks += 1;
+    noteLocating();
     // 掃描的卡住偵測：房間沒換、也沒處理完或略過任何一間，超過 SCAN_STALL_TICKS 就停下來（不管卡在哪個階段，包括一直在休息）
     if (state.scan) {
       const room = deps.room();
@@ -2812,6 +2826,8 @@ function create(deps) {
       });
       humanizeRound(here);
       note = '';
+      const loc = deps.locating?.();
+      if (loc) { state.via = loc.via; record('-', loc.via === 'gmcp' ? '定位：伺服器（GMCP）' : '定位：地圖視窗'); }
       record(target.area, '目標房間', `${[...targets].join(' ') || '（沒有）'}`);
       baseSkipped.forEach(item => record(item.key, '略過', item.why));
       if (chain && !prescan && !targets.size) record(target.area, '略過區', '這一區沒有勾選的怪的房間');

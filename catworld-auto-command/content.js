@@ -293,6 +293,39 @@ const SCRIPT_WAIT_MS = 3 * 60 * 1000; // 等對方下一輪等這麼久就放棄
 const CORRECTION_WINDOW_MS = 15 * 1000; // 劇本剛收到對方一則的這段時間內，對方的「*字」更正算這一場的
 let scriptHeardAt = 0;
 const characterName = () => (/ - /.test(document.title) ? document.title.split(' - ')[0].trim() : '');
+// 目前位置（伺服器的 GMCP room.location）：CatworldMapCollect.currentRoom 是全專案唯一的入口，開關開著、而且這次連線收過 room.location 才用它，
+// 否則看地圖視窗。連線界線＝收到 char.id（每次登入都會送）；規則見 docs/claude/gmcp-log.md「目前位置」。不論「GMCP 紀錄」開關都要維持，所以在這裡收
+const GMCP_LOCATION_KEY = 'gmcpLocation';
+let gmcpLocationOn = true; // 儲存裡缺值＝開
+let gmcpPlace = null; // 這次連線最近一筆 room.location：{ area, room, instance }
+let gmcpConn = 0; // 連線序號：每收到 char.id 加一
+const gmcpTitles = {}; // map.data 的 name → title（區域名稱）
+function gmcpTrackLocation(entry) {
+  if (entry.redacted || typeof entry.data !== 'string') return;
+  if (entry.type === 'char.id') { gmcpConn += 1; gmcpPlace = null; return; }
+  if (entry.type !== 'room.location' && entry.type !== 'map.data') return;
+  let data;
+  try { data = JSON.parse(entry.data); } catch { return; }
+  if (entry.type === 'map.data') {
+    if (typeof data?.name === 'string' && typeof data.title === 'string' && data.title) gmcpTitles[data.name] = data.title;
+    return;
+  }
+  const area = data?.map;
+  const room = data?.code;
+  if ((typeof area !== 'string' && typeof area !== 'number') || (typeof room !== 'string' && typeof room !== 'number') || area === '' || room === '') return;
+  gmcpPlace = { area: String(area), room: String(room), instance: Number(data.instance) || 0 };
+}
+function gmcpLocation() {
+  if (!gmcpLocationOn || !gmcpPlace) return null;
+  const { area, room } = gmcpPlace;
+  const header = CatworldMapHuntUI.visibleArea(document) === area ? document.querySelector('#map_header [data-default-grid]')?.textContent.trim() : '';
+  return { area, room, areaName: gmcpTitles[area] || header || '' };
+}
+// 巡怪引擎要寫進巡怪紀錄的定位資訊
+const gmcpLocating = () => (gmcpLocation()
+  ? { via: 'gmcp', instance: gmcpPlace.instance, conn: gmcpConn }
+  : { via: 'map', why: gmcpLocationOn ? '這次連線還沒收到 room.location' : '設定頁關掉了「使用伺服器資料」', instance: 0, conn: gmcpConn });
+CatworldMapCollect.setLocationSource(gmcpLocation);
 // 警報帶的帳號（角色名）：警報閃標題時標題會輪流換成提示字，讀不到角色名，所以記住上一次讀到的
 let knownCharacter = '';
 const alertAccount = () => (knownCharacter = characterName() || knownCharacter);
@@ -1963,13 +1996,14 @@ CatworldMapCollect.setSuspended(() => hunt?.on() ?? false);
 // 地圖巡怪：目標是面板「選怪」勾選的怪（map-hunt-ui.js，依區域記在 mapHuntPicks）與地圖目前顯示的區域；指令走共用送出佇列（來源 hunt）
 hunt = CatworldMapHunt.create({
   // 要巡的區域與那一區勾的怪：沒指定區域＝地圖目前顯示的那一區（跨區巡怪換區後指定下一區）
-  target: async (area = CatworldMapHuntUI.visibleArea(document)) => {
+  target: async (area = gmcpLocation()?.area ?? CatworldMapHuntUI.visibleArea(document)) => {
     const { mapHuntPicks } = await chrome.storage.local.get(CatworldMapHuntUI.PICKS_KEY);
     // 儲存裡留著、但這個區域已經沒有蒐集到的怪（資料清掉了）不算
     const here = CatworldMapHuntUI.mobsOfArea(await mapStore(), area);
     return { area, mobs: CatworldMapHuntUI.pickedFor(mapHuntPicks, area).filter(mob => here.includes(mob)) };
   },
   room: () => CatworldMapCollect.currentRoom(document)?.key ?? null,
+  locating: gmcpLocating,
   // 地圖視窗上那一格有玩家（B5 粉紅底、title 是玩家 ID 以逗號隔開）：回 ID 陣列（可能是空的）；沒有玩家、找不到那一格、那一區沒顯示都回 null（沒有資訊不算有人）
   mapPlayers: (area, room) => {
     const cell = document.getElementById(`m-${area}-${room}`);
@@ -2997,14 +3031,17 @@ function gmcpNoteSent(text) {
   gmcpMark();
 }
 window.addEventListener('message', event => {
-  if (!gmcpOn || !gmcpState || event.source !== window) return;
+  if (event.source !== window) return;
   const entry = CatworldGmcpLog.fromMessage(event.data);
   if (!entry) return;
+  gmcpTrackLocation(entry);
+  if (!gmcpOn || !gmcpState) return;
   CatworldGmcpLog.addEvent(gmcpState, entry);
   gmcpMark();
 });
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area !== 'local') return;
+  if (changes[GMCP_LOCATION_KEY]) gmcpLocationOn = changes[GMCP_LOCATION_KEY].newValue !== false;
   if (changes[CatworldGmcpLog.ENABLED_KEY]) gmcpSetEnabled(changes[CatworldGmcpLog.ENABLED_KEY].newValue === true).catch(() => {});
   // 設定頁按了清除：記憶體裡的也清掉，不然下一次存檔又把舊的寫回去
   if (changes[CatworldGmcpLog.KEY] && changes[CatworldGmcpLog.KEY].newValue === undefined && gmcpOn) {
@@ -3013,6 +3050,7 @@ chrome.storage.onChanged?.addListener((changes, area) => {
   }
 });
 Promise.resolve(chrome.storage.local.get(CatworldGmcpLog.ENABLED_KEY)).then(data => gmcpSetEnabled(data?.[CatworldGmcpLog.ENABLED_KEY] === true)).catch(() => {});
+Promise.resolve(chrome.storage.local.get(GMCP_LOCATION_KEY)).then(data => { gmcpLocationOn = data?.[GMCP_LOCATION_KEY] !== false; }).catch(() => {});
 
 initPanel();
 

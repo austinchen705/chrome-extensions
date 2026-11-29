@@ -108,3 +108,18 @@ ui('the status line shows the total and the type count; export downloads catworl
     assert.equal(page.$('gmcpExport').disabled, true);
   } finally { page.close(); }
 });
+
+ui('the location switch is a fold in the data group, on when the key is missing, and writes gmcpLocation', async () => {
+  const page = await boot({});
+  try {
+    assert.equal(page.$('sec-gmcp-location').tagName, 'DETAILS');
+    assert.equal(page.$('sec-gmcp-location').parentElement.id, 'grp-data');
+    assert.equal(page.$('gmcpLocation').checked, true);
+    page.$('gmcpLocation').click();
+    assert.ok(await waitFor(() => page.store.gmcpLocation === false));
+    page.$('gmcpLocation').click();
+    assert.ok(await waitFor(() => page.store.gmcpLocation === true));
+  } finally { page.close(); }
+  const off = await boot({ gmcpLocation: false });
+  try { assert.equal(off.$('gmcpLocation').checked, false); } finally { off.close(); }
+});

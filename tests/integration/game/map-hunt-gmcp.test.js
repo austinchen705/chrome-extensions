@@ -1,0 +1,214 @@
+// 位置改用伺服器資料（GMCP room.location）：整個 content script 在 jsdom 裡跑，用 window.postMessage 送與 gmcp-tap.js 相同格式的訊息（docs/claude/gmcp-log.md「目前位置」）。
+// 巡怪用共用的假遊戲（tests/helpers/map-hunt-world.js），蒐集與戶外紀錄用 map-collect.test.js 那種假地圖；DOM 的 anchor 故意指向別格，才分得出位置從哪來。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { ui, boot: bootPage, sleep, waitFor } = require('../../helpers/game-page');
+const { SCALE, boot, MOB, mobsAt, world, huntText, click, huntLog } = require('../../helpers/map-hunt-world');
+
+const SOURCE = 'catworld-auto-command/gmcp';
+const gmcp = (page, type, data) => page.w.dispatchEvent(new page.w.MessageEvent('message', {
+  data: { source: SOURCE, type, data: typeof data === 'string' ? data : JSON.stringify(data), t: Date.now() }, source: page.w,
+}));
+const located = (page, code, instance = 0, map = 't') => gmcp(page, 'room.location', { map, code, instance, timestamp: 1 });
+const hide = page => page.w.document.querySelectorAll('#map_wrapper a[id]').forEach(node => { node.getBoundingClientRect = () => ({ left: -1000, top: -1000, width: 20, height: 20, right: -980, bottom: -980 }); });
+
+// 假遊戲的位置從伺服器來：每走成一步就送 room.location（走不成不送）；DOM 的 anchor 仍照 world 擺，blind 為 true 時整張地圖看不到
+function gmcpWorld(page, { at = 'a', blind = true, ...options } = {}) {
+  let last = at;
+  const game = world(page, {
+    at,
+    ...options,
+    script: (command, ctx) => {
+      if (page.gmcpSilent !== true && ctx.game.at !== last) { last = ctx.game.at; located(page, last); }
+      return options.script?.(command, ctx) ?? false;
+    },
+  });
+  if (blind) hide(page);
+  located(page, at);
+  return game;
+}
+const picks = page => { page.store.mapHuntPicks = { t: [MOB] }; };
+
+ui('gmcp: hunt follows room.location and finishes a round although the map window shows nothing at the anchor', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    picks(page);
+    const game = gmcpWorld(page);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
+    assert.deepEqual(game.log, ['e', 'e', 'l']);
+    assert.match(await huntLog(page), /定位：伺服器（GMCP）/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: the hunt works with the map area hidden (no visible area) because the area comes from room.location', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    picks(page);
+    const game = gmcpWorld(page);
+    page.w.document.getElementById('m-t').classList.add('invisible');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
+    assert.equal(game.at, 'c');
+  } finally { page.close(); }
+});
+
+ui('gmcp: before any room.location arrives the map window is used, and the log says so', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    const game = world(page, { at: 'a' });
+    picks(page);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
+    assert.equal(game.at, 'c');
+    assert.match(await huntLog(page), /定位：地圖視窗/);
+    assert.doesNotMatch(await huntLog(page), /定位：伺服器/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: with the switch off the map window decides even though room.location disagrees', async () => {
+  const page = await boot({ scale: SCALE, initialStore: { gmcpLocation: false } });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    picks(page);
+    const game = world(page, { at: 'a' });
+    located(page, 'z'); // 伺服器說在別的房間；開關關著不該理它
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
+    assert.equal(game.at, 'c');
+    assert.match(await huntLog(page), /定位：地圖視窗/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: a new connection (char.id) goes back to the map window until the first room.location arrives, and the hunt log records the drop once', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('d');
+    picks(page);
+    // 走到 b 之後模擬重連：送 char.id，之後不再送 room.location，巡怪靠地圖視窗走完
+    const game = gmcpWorld(page, {
+      blind: false,
+      script: (command, ctx) => {
+        if (command === 'e' && ctx.game.at === 'b' && page.gmcpSilent !== true) { page.gmcpSilent = true; gmcp(page, 'char.id', 'mukoda'); }
+        return false;
+      },
+    });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.equal(game.at, 'd');
+    const lines = (await huntLog(page)).split('\n').filter(line => /定位/.test(line));
+    assert.equal(lines.length, 2, lines.join('\n'));
+    assert.match(lines[0], /定位：伺服器（GMCP）$/);
+    assert.match(lines[1], /不再啟用，改看地圖視窗（這次連線還沒收到 room\.location）/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: turning the switch off in the middle of a hunt is logged as a drop back to the map window', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('d');
+    picks(page);
+    const game = gmcpWorld(page, {
+      blind: false,
+      script: (command, ctx) => {
+        if (command === 'e' && ctx.game.at === 'b') page.changeListeners.forEach(listener => listener({ gmcpLocation: { newValue: false } }, 'local'));
+        return false;
+      },
+    });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.equal(game.at, 'd');
+    assert.match(await huntLog(page), /不再啟用，改看地圖視窗（設定頁關掉了「使用伺服器資料」）/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: a non-zero instance is logged once per connection and value', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('b');
+    picks(page);
+    gmcpWorld(page, { blind: false });
+    located(page, 'a', 2);
+    click(page, '.hstart');
+    await sleep(100);
+    located(page, 'a', 2); // 同一連線同一個值
+    await sleep(100);
+    located(page, 'a', 3);
+    await sleep(100);
+    gmcp(page, 'char.id', 'mukoda');
+    located(page, 'a', 2); // 新的連線，同樣的值再記一次
+    assert.ok(await waitFor(async () => ((await huntLog(page)).match(/instance 是/g) ?? []).length === 3, 4000), await huntLog(page));
+    const log = await huntLog(page);
+    assert.equal((log.match(/instance 是 2/g) ?? []).length, 2);
+    assert.equal((log.match(/instance 是 3/g) ?? []).length, 1);
+  } finally { page.close(); }
+});
+
+// 蒐集、戶外、可 ride：假地圖 anchor 指向 wudon/2i，伺服器說在 wudon/2h
+const MAP = `<div id="map_table"><span id="map_header">地圖 (<span data-default-grid="□">武當派</span>)</span><div id="map_wrapper">
+<div id="m-wudon"><a id="m-wudon-2h">□</a><a id="m-wudon-2i">□</a></div></div><div id="map_anchor"></div></div>`;
+const rect = (left, top) => ({ left, top, right: left + 30, bottom: top + 30, width: 30, height: 30 });
+function setup(page) {
+  const doc = page.w.document;
+  doc.body.insertAdjacentHTML('beforeend', MAP);
+  const at = { 'm-wudon-2h': rect(0, 0), 'm-wudon-2i': rect(30, 0) };
+  Object.entries(at).forEach(([id, r]) => { doc.getElementById(id).getBoundingClientRect = () => r; });
+  doc.getElementById('map_anchor').getBoundingClientRect = () => rect(30, 0);
+}
+const saved = async (page, key) => (await page.w.chrome.storage.local.get(key))[key];
+const typeIn = (page, text) => {
+  const input = page.w.document.getElementById('input');
+  input.value = text;
+  input.form.requestSubmit();
+};
+
+ui('gmcp: monster collection and the manual outdoor record use the room the server gave, not the one under the anchor', async () => {
+  const page = await bootPage({ scale: 10 });
+  try {
+    setup(page);
+    gmcp(page, 'room.location', { map: 'wudon', code: '2h', instance: 0, timestamp: 1 });
+    page.output('<span>※地痞(dipi)</span>');
+    assert.ok(await waitFor(async () => (await saved(page, 'mapMonsters'))?.['wudon/2h'], 2000));
+    assert.equal((await saved(page, 'mapMonsters'))['wudon/2i'], undefined);
+    assert.equal((await saved(page, 'mapMonsters'))['wudon/2h'].areaName, '武當派', 'area name still comes from the map header when map.data has no title');
+
+    gmcp(page, 'map.data', { name: 'wudon', title: '武當山', map: [[]] });
+    typeIn(page, 'l');
+    page.output(`<span>${require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'fixtures', 'scholar', 'look-outdoor-plaza-clear.txt'), 'utf8')}\n</span>`);
+    assert.ok(await waitFor(async () => (await saved(page, 'mapOutdoor'))?.['wudon/2h']?.outdoor === true, 3000), JSON.stringify(await saved(page, 'mapOutdoor')));
+    assert.equal((await saved(page, 'mapOutdoor'))['wudon/2i'], undefined);
+
+    gmcp(page, 'room.location', { map: 'wudon', code: '2i', instance: 0, timestamp: 2 });
+    page.output('<span>※高手(gaoshou)</span>');
+    assert.ok(await waitFor(async () => (await saved(page, 'mapMonsters'))?.['wudon/2i'], 2000));
+    assert.equal((await saved(page, 'mapMonsters'))['wudon/2i'].areaName, '武當山', 'map.data title wins when it is known');
+  } finally { page.close(); }
+});
+
+ui('gmcp: the ride-cell button records the server room, and after char.id (new connection) it falls back to the anchor', async () => {
+  const page = await bootPage({ scale: 10 });
+  try {
+    setup(page);
+    const root = page.hosts()[0].shadowRoot;
+    gmcp(page, 'room.location', { map: 'wudon', code: '2h', instance: 0, timestamp: 1 });
+    root.querySelector('.hride').click();
+    assert.ok(await waitFor(() => page.store.mapHuntRideRooms?.wudon?.includes('wudon/2h'), 2000), JSON.stringify(page.store.mapHuntRideRooms));
+    gmcp(page, 'char.id', 'mukoda');
+    root.querySelector('.hride').click();
+    assert.ok(await waitFor(() => page.store.mapHuntRideRooms?.wudon?.includes('wudon/2i'), 2000), JSON.stringify(page.store.mapHuntRideRooms));
+  } finally { page.close(); }
+});
+
+ui('gmcp: room.location is kept even when the GMCP log switch is off, and the log stays empty', async () => {
+  const page = await bootPage({ scale: 10 });
+  try {
+    setup(page);
+    gmcp(page, 'room.location', { map: 'wudon', code: '2h', instance: 0, timestamp: 1 });
+    assert.equal(page.w.CatworldMapCollect.currentRoom(page.w.document).key, 'wudon/2h');
+    await sleep(300);
+    assert.equal('gmcpLog' in page.store, false);
+  } finally { page.close(); }
+});

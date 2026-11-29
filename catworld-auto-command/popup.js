@@ -1781,12 +1781,14 @@ showMoveArts().catch(() => {});
 // GMCP 紀錄（分析用，gmcp-tap.js 與 gmcp-log.js 記的、存在 gmcpLog）：開關、狀態、匯出、清除
 function gmcpMessage(text, level) { $('gmcpMsg').textContent = text; markLevel($('gmcpMsg'), level); }
 async function showGmcpLog() {
-  const data = await chrome.storage.local.get([CatworldGmcpLog.KEY, CatworldGmcpLog.ENABLED_KEY]);
+  const data = await chrome.storage.local.get([CatworldGmcpLog.KEY, CatworldGmcpLog.ENABLED_KEY, 'gmcpLocation']);
   $('gmcpEnabled').checked = data[CatworldGmcpLog.ENABLED_KEY] === true;
+  $('gmcpLocation').checked = data.gmcpLocation !== false;
   const stored = data[CatworldGmcpLog.KEY];
   $('gmcpStatus').textContent = CatworldGmcpLog.describe(stored);
   $('gmcpExport').disabled = $('gmcpClear').disabled = !(stored?.total > 0);
 }
+$('gmcpLocation').addEventListener('change', () => chrome.storage.local.set({ gmcpLocation: $('gmcpLocation').checked }));
 $('gmcpEnabled').addEventListener('change', () => chrome.storage.local.set({ [CatworldGmcpLog.ENABLED_KEY]: $('gmcpEnabled').checked }));
 $('gmcpExport').addEventListener('click', async () => {
   try {
@@ -2158,7 +2160,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.settingsBackup) refreshRestore();
   if (changes.moveArts) showMoveArts().catch(() => {});
-  if (changes[CatworldGmcpLog.KEY] || changes[CatworldGmcpLog.ENABLED_KEY]) showGmcpLog().catch(() => {});
+  if (changes[CatworldGmcpLog.KEY] || changes[CatworldGmcpLog.ENABLED_KEY] || changes.gmcpLocation) showGmcpLog().catch(() => {});
   if (changes.stopReason?.newValue) setStatus(changes.stopReason.newValue, stopLevel(changes.stopReason.newValue));
   else if (changes.running) setStatus(changes.running.newValue ? '執行中' : '已停止');
 });
