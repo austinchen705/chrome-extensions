@@ -294,15 +294,15 @@ const CORRECTION_WINDOW_MS = 15 * 1000; // 劇本剛收到對方一則的這段�
 let scriptHeardAt = 0;
 const characterName = () => (/ - /.test(document.title) ? document.title.split(' - ')[0].trim() : '');
 // 目前位置（伺服器的 GMCP room.location）：CatworldMapCollect.currentRoom 是全專案唯一的入口，開關開著、而且這次連線收過 room.location 才用它，
-// 否則看地圖視窗。連線界線＝收到 char.id（每次登入都會送）；規則見 docs/claude/gmcp-log.md「目前位置」。不論「GMCP 紀錄」開關都要維持，所以在這裡收
+// 否則看地圖視窗。連線界線＝收到 auto-login.username（登入提示時送，早於登入後的 room.location；實際順序 auto-login.username → room.location → map.update → char.id）；規則見 docs/claude/gmcp-log.md「目前位置」。不論「GMCP 紀錄」開關都要維持，所以在這裡收
 const GMCP_LOCATION_KEY = 'gmcpLocation';
 let gmcpLocationOn = true; // 儲存裡缺值＝開
 let gmcpPlace = null; // 這次連線最近一筆 room.location：{ area, room, instance }
-let gmcpConn = 0; // 連線序號：每收到 char.id 加一
+let gmcpConn = 0; // 連線序號：每收到 auto-login.username 加一
 const gmcpTitles = {}; // map.data 的 name → title（區域名稱）
 function gmcpTrackLocation(entry) {
+  if (entry.type === 'auto-login.username') { gmcpConn += 1; gmcpPlace = null; return; } // 隱藏的訊息只有類型，界線只需要類型
   if (entry.redacted || typeof entry.data !== 'string') return;
-  if (entry.type === 'char.id') { gmcpConn += 1; gmcpPlace = null; return; }
   if (entry.type !== 'room.location' && entry.type !== 'map.data') return;
   let data;
   try { data = JSON.parse(entry.data); } catch { return; }

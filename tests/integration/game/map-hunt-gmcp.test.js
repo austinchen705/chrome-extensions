@@ -9,6 +9,10 @@ const SOURCE = 'catworld-auto-command/gmcp';
 const gmcp = (page, type, data) => page.w.dispatchEvent(new page.w.MessageEvent('message', {
   data: { source: SOURCE, type, data: typeof data === 'string' ? data : JSON.stringify(data), t: Date.now() }, source: page.w,
 }));
+// gmcp-tap.js 對隱藏的類型（auto-login.* 等）送的格式：只有類型與長度
+const redacted = (page, type) => page.w.dispatchEvent(new page.w.MessageEvent('message', {
+  data: { source: SOURCE, type, redacted: true, length: 6, t: Date.now() }, source: page.w,
+}));
 const located = (page, code, instance = 0, map = 't') => gmcp(page, 'room.location', { map, code, instance, timestamp: 1 });
 const hide = page => page.w.document.querySelectorAll('#map_wrapper a[id]').forEach(node => { node.getBoundingClientRect = () => ({ left: -1000, top: -1000, width: 20, height: 20, right: -980, bottom: -980 }); });
 
@@ -83,16 +87,16 @@ ui('gmcp: with the switch off the map window decides even though room.location d
   } finally { page.close(); }
 });
 
-ui('gmcp: a new connection (char.id) goes back to the map window until the first room.location arrives, and the hunt log records the drop once', async () => {
+ui('gmcp: a new connection (auto-login.username) goes back to the map window until the first room.location arrives, and the hunt log records the drop once', async () => {
   const page = await boot({ scale: SCALE });
   try {
     page.store.mapMonsters = mobsAt('d');
     picks(page);
-    // 走到 b 之後模擬重連：送 char.id，之後不再送 room.location，巡怪靠地圖視窗走完
+    // 走到 b 之後模擬重連：送隱藏的 auto-login.username，之後不再送 room.location，巡怪靠地圖視窗走完
     const game = gmcpWorld(page, {
       blind: false,
       script: (command, ctx) => {
-        if (command === 'e' && ctx.game.at === 'b' && page.gmcpSilent !== true) { page.gmcpSilent = true; gmcp(page, 'char.id', 'mukoda'); }
+        if (command === 'e' && ctx.game.at === 'b' && page.gmcpSilent !== true) { page.gmcpSilent = true; redacted(page, 'auto-login.username'); }
         return false;
       },
     });
@@ -103,6 +107,25 @@ ui('gmcp: a new connection (char.id) goes back to the map window until the first
     assert.equal(lines.length, 2, lines.join('\n'));
     assert.match(lines[0], /定位：伺服器（GMCP）$/);
     assert.match(lines[1], /不再啟用，改看地圖視窗（這次連線還沒收到 room\.location）/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: the real login order (room.location, map.update, char.id in one batch) keeps GMCP active, char.id resets nothing', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    picks(page);
+    redacted(page, 'auto-login.username');
+    redacted(page, 'auto-login.password');
+    const game = gmcpWorld(page); // 內含登入後的第一筆 room.location
+    gmcp(page, 'map.update', { map: 't' });
+    gmcp(page, 'char.id', 'mukoda');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
+    assert.equal(game.at, 'c');
+    const log = await huntLog(page);
+    assert.match(log, /定位：伺服器（GMCP）/);
+    assert.doesNotMatch(log, /定位：地圖視窗|不再啟用/);
   } finally { page.close(); }
 });
 
@@ -138,7 +161,7 @@ ui('gmcp: a non-zero instance is logged once per connection and value', async ()
     await sleep(100);
     located(page, 'a', 3);
     await sleep(100);
-    gmcp(page, 'char.id', 'mukoda');
+    redacted(page, 'auto-login.username');
     located(page, 'a', 2); // 新的連線，同樣的值再記一次
     assert.ok(await waitFor(async () => ((await huntLog(page)).match(/instance 是/g) ?? []).length === 3, 4000), await huntLog(page));
     const log = await huntLog(page);
@@ -188,7 +211,7 @@ ui('gmcp: monster collection and the manual outdoor record use the room the serv
   } finally { page.close(); }
 });
 
-ui('gmcp: the ride-cell button records the server room, and after char.id (new connection) it falls back to the anchor', async () => {
+ui('gmcp: the ride-cell button records the server room, and after auto-login.username (new connection) it falls back to the anchor', async () => {
   const page = await bootPage({ scale: 10 });
   try {
     setup(page);
@@ -196,7 +219,7 @@ ui('gmcp: the ride-cell button records the server room, and after char.id (new c
     gmcp(page, 'room.location', { map: 'wudon', code: '2h', instance: 0, timestamp: 1 });
     root.querySelector('.hride').click();
     assert.ok(await waitFor(() => page.store.mapHuntRideRooms?.wudon?.includes('wudon/2h'), 2000), JSON.stringify(page.store.mapHuntRideRooms));
-    gmcp(page, 'char.id', 'mukoda');
+    redacted(page, 'auto-login.username');
     root.querySelector('.hride').click();
     assert.ok(await waitFor(() => page.store.mapHuntRideRooms?.wudon?.includes('wudon/2i'), 2000), JSON.stringify(page.store.mapHuntRideRooms));
   } finally { page.close(); }
