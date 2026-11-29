@@ -72,12 +72,17 @@ const entryFrom = (block, now) => ({
   name: block.name, category: block.category, kind: block.kind, primary: block.primary, attrs: block.attrs, needExp: block.needExp, seen: now,
 });
 
-// 內建的商人裝備（shop-data.js，由 tools/gen-shop-data.js 從 docs/data/shop-items.tsv 產生）和個人 check 的紀錄合併，個人的優先；
-// 只在讀取時合併、不寫回儲存。內建資料只有類別與佩帶經驗可靠（同名裝備的傷害、屬性不一定相同），list 的建議只看這兩個
+// 內建的商人裝備有兩份：shop-data.js（由 tools/gen-shop-data.js 從 docs/data/shop-items.tsv 產生）和 zap-equip-data.js
+// （由 tools/gen-zap-equip-data.js 從 zap 治裝篇產生，優先權最低：佩帶經驗是名義上的需求，可能比玩家實際 check 到的高）；
+// 再和個人 check 的紀錄合併，優先順序是個人 > shop-data.js > zap。只在讀取時合併、不寫回儲存。
+// 內建資料只有類別與佩帶經驗可靠（同名裝備的傷害、屬性不一定相同），list 的建議只看這兩個
 let builtinCache = null;
 function builtinDb() {
   if (builtinCache) return builtinCache;
   builtinCache = {};
+  (globalThis.CatworldZapEquipData || []).forEach(([name, category, primary, needExp]) => {
+    builtinCache[name] = { name, category, kind: category.endsWith('武器') ? 'weapon' : 'armor', primary, attrs: [], needExp, builtin: 'zap' };
+  });
   (globalThis.CatworldShopData || []).forEach(([name, category, primary, needExp, attrs]) => {
     builtinCache[name] = { name, category, kind: category.endsWith('武器') ? 'weapon' : 'armor', primary, attrs: attrs.map(([attr, value]) => ({ name: attr, value })), needExp, builtin: true };
   });

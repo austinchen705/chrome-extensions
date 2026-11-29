@@ -28,7 +28,7 @@ const waitFor = async (condition, ms = 3000) => {
 };
 
 // 一個遊戲頁（照真實頁面的結構）：#content 是輸出區，#uptime 是輸出區外每秒跳的時鐘，#input 在表單裡（送出的指令記在 sent）
-// builtin: true 才載入內建資料（map-data.js、shop-data.js、mentor-data.js）；其他測試要自己決定房間、商品與導師，不能被真實資料影響
+// builtin: true 才載入內建資料（map-data.js、shop-data.js、zap-equip-data.js、mentor-data.js）；其他測試要自己決定房間、商品與導師，不能被真實資料影響
 // initialStore：腳本啟動前就已經存在 chrome.storage.local 的內容（啟動時讀一次的設定要靠它）
 // preload：在所有腳本之前先在頁面執行的程式（測試自己放假的內建資料，例如 globalThis.CatworldMentorData = […]）
 // respond：假的 background，收到 chrome.runtime.sendMessage 的訊息就回它的回傳值（沒給就一律回 {}）
@@ -78,7 +78,7 @@ async function boot({ scale = 1, builtin = false, preload = '', initialStore = {
   // content.js 啟動時有一段非同步的初始化（重新整理後自動停止等），等它跑完才開始操作
   const install = files => files.forEach(file => w.eval(fs.readFileSync(path.join(root, file), 'utf8')));
   if (preload) w.eval(preload);
-  install(builtin ? SCRIPTS : SCRIPTS.filter(file => !/^(map|shop|mentor)-data.js$/.test(file)));
+  install(builtin ? SCRIPTS : SCRIPTS.filter(file => !/^(map|shop|zap-equip|mentor)-data.js$/.test(file)));
   await sleep(80);
   const ask = message => new Promise(resolve => {
     const handled = messageListeners.map(listener => listener(message, { id: 'ext', url: 'popup.html' }, resolve)).some(result => result === true);
