@@ -114,14 +114,20 @@ async function syncExtraGameSites() {
   for (const pattern of CatworldGameUrls.extraPatterns(extraGameUrls)) {
     if (await chrome.permissions.contains({ origins: [pattern] })) allowed.push(pattern);
   }
-  try {
-    await chrome.scripting.unregisterContentScripts({ ids: [EXTRA_SITES_ID] });
-  } catch {
-    // 本來就沒有註冊
+  const manifestScripts = chrome.runtime.getManifest().content_scripts;
+  // 一個一個移除：其中一個本來就不在（例如舊版只註冊過第一個）時，一次移除多個會整批失敗
+  for (const id of [EXTRA_SITES_ID, ...manifestScripts.slice(1).map((entry, index) => `${EXTRA_SITES_ID}-main${index}`)]) {
+    try {
+      await chrome.scripting.unregisterContentScripts({ ids: [id] });
+    } catch {
+      // 本來就沒有註冊
+    }
   }
   if (!allowed.length) return;
-  const declared = chrome.runtime.getManifest().content_scripts[0];
-  await chrome.scripting.registerContentScripts([{ id: EXTRA_SITES_ID, matches: allowed, js: declared.js, css: declared.css, runAt: declared.run_at, persistAcrossSessions: true }]);
+  const [declared, ...tapped] = manifestScripts;
+  // 第二筆以後是 MAIN world 的（gmcp-tap.js），額外網址也要有，不然那邊的 GMCP 紀錄是空的
+  const mainScripts = tapped.map((entry, index) => ({ id: `${EXTRA_SITES_ID}-main${index}`, matches: allowed, js: entry.js, runAt: entry.run_at, world: entry.world, persistAcrossSessions: true }));
+  await chrome.scripting.registerContentScripts([{ id: EXTRA_SITES_ID, matches: allowed, js: declared.js, css: declared.css, runAt: declared.run_at, persistAcrossSessions: true }, ...mainScripts]);
 }
 let extraSitesQueue = Promise.resolve();
 const queueExtraSitesSync = () => {

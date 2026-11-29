@@ -578,6 +578,14 @@
         <div id="extraMessage" class="hint tight"></div>
         <div id="extraList"></div>
       </details>
+      <details class="alertbox fold" id="sec-gmcp">
+        <summary>GMCP 紀錄（分析用）</summary>
+        <p class="hint tight">把伺服器送來、畫面上看不到的 GMCP 訊息記下來，玩一陣子後匯出檔案給開發者分析。只記不改，不影響遊戲；帳號、登入相關的訊息只記類型與長度。重新整理遊戲分頁、再連線後才開始記。只存在這台瀏覽器的本機，不會備份或同步。</p>
+        <label class="check"><input id="gmcpEnabled" type="checkbox"> 記錄 GMCP</label>
+        <div id="gmcpStatus" class="hint tight"></div>
+        <div class="addrow"><button id="gmcpExport" type="button">匯出</button><button id="gmcpClear" type="button">清除</button></div>
+        <div id="gmcpMsg" class="hint tight"></div>
+      </details>
       <details class="alertbox fold" id="sec-backup">
         <summary>設定備份</summary>
         <div class="hint tight">匯出哪些區塊：</div>
@@ -660,6 +668,7 @@
   <script src="mentor-data.js"></script>
   <script src="mentor-search.js"></script>
   <script src="move-arts.js"></script>
+  <script src="gmcp-log.js"></script>
   <script src="settings-backup.js"></script>
   <script src="cloud-sync.js"></script>
   <script src="force-cap.js"></script>

@@ -27,7 +27,7 @@ const EXCLUDED_KEYS = [
   'sharedCache', 'updateCheck', 'lineLastResult', 'lineThrottle', 'captchaSampleLastResult', 'chatScriptState', 'mapHuntChainTrial',
   'cloudSyncPassword', 'cloudSyncAccount', 'cloudSyncBlocks', 'cloudSyncMacros',
   'popupFolds', 'popupTab', 'panelUi', 'pipSize', 'macroWindowSize', 'statsCollapsed',
-  'macroBackup', 'macroNotesWriter', 'settingsBackup',
+  'macroBackup', 'macroNotesWriter', 'settingsBackup', 'gmcpLog', 'gmcpLogEnabled',
 ];
 
 const copy = value => JSON.parse(JSON.stringify(value));

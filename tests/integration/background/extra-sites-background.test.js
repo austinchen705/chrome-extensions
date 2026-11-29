@@ -78,7 +78,7 @@ async function load({ stored, granted = [], registered = false } = {}) {
 test('with nothing in the list no content script is registered for another site, and a leftover one is taken away', async () => {
   const none = await load({ registered: true });
   assert.equal(none.registers().length, 0);
-  assert.deepEqual(none.state.calls, [['unregister', { ids: ['extra-game-sites'] }]]);
+  assert.deepEqual(none.state.calls, [['unregister', { ids: ['extra-game-sites'] }], ['unregister', { ids: ['extra-game-sites-main0'] }]]);
   assert.equal(none.state.registered, false, 'the old registration is gone');
 });
 
@@ -88,6 +88,14 @@ test('a listed site the user has allowed gets the very same scripts and styles t
   const script = page.registers()[0];
   const declared = manifest.content_scripts[0];
   assert.deepEqual([script.id, script.matches, script.js, script.css, script.runAt, script.persistAcrossSessions], ['extra-game-sites', [NGROK], declared.js, declared.css, 'document_idle', true]);
+});
+
+test('a listed site also gets the MAIN-world GMCP tap, registered in the same call as the page scripts', async () => {
+  const page = await load({ stored: [NGROK], granted: [NGROK] });
+  const [, scripts] = page.state.calls.find(call => call[0] === 'register');
+  assert.equal(scripts.length, 2);
+  const tap = manifest.content_scripts[1];
+  assert.deepEqual([scripts[1].id, scripts[1].matches, scripts[1].js, scripts[1].runAt, scripts[1].world], ['extra-game-sites-main0', [NGROK], tap.js, 'document_start', 'MAIN']);
 });
 
 test('a listed site the user has not allowed (or has taken the permission back from) is not registered', async () => {
@@ -109,7 +117,7 @@ test('changing the list registers again for the new list; a change to anything e
   const before = page.state.calls.length;
   await page.changeList([NGROK, OTHER]);
   assert.deepEqual(page.lastMatches(), [NGROK, OTHER]);
-  assert.deepEqual(page.state.calls.slice(before).map(call => call[0]), ['unregister', 'register'], 'the old registration is removed first, then the new one made');
+  assert.deepEqual(page.state.calls.slice(before).map(call => call[0]), ['unregister', 'unregister', 'register'], 'the old registrations (page script, then the MAIN-world one) are removed first, then the new ones made');
   const quiet = page.state.calls.length;
   page.hooks.storage.forEach(fn => fn({ somethingElse: { newValue: 1 } }, 'local'));
   page.hooks.storage.forEach(fn => fn({ extraGameUrls: { newValue: [] } }, 'sync'));

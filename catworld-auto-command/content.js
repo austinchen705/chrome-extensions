@@ -1138,6 +1138,7 @@ function pumpQueue() {
     lastSentChat = isChatEntry(entry);
     if (isHuntEntry(entry)) hunt?.noteSent(entry.command);
     equipmentUI?.noteSent(entry.command);
+    gmcpNoteSent(entry.command);
     // 按下的遊戲巨集（pressed）由 noteManualSend 記成手動，其餘照來源記進巡怪紀錄；quiet 是巡怪的走路指令
     if (entry.run?.owner === PRESSED_MACRO_OWNER) noteManualSend(entry.command);
     else if (!entry.quiet) hunt?.noteCommand(entry.command, sourceLabel(entry.run?.owner ?? entry.source));
@@ -2182,6 +2183,7 @@ function noteManualSend(raw) {
 // 不靠回聲（巨集送出的指令在輸出裡是單獨一行，和一般輸出分不開；使用者貼的真實樣本）
 function noteManualMacro(text) {
   equipmentUI?.noteSent(text);
+  gmcpNoteSent(text);
   armManualOutdoor(text);
   text.split(/\s*;\s*/).forEach(noteManualSend);
 }
@@ -2191,6 +2193,7 @@ document.addEventListener('submit', event => {
   const input = document.querySelector('#input');
   if (!input || event.target !== input.form) return;
   equipmentUI?.noteSent(input.value);
+  gmcpNoteSent(input.value);
   armManualOutdoor(input.value);
   if (!manualRecord && !hunt?.on()) return;
   noteManualSend(input.value);
@@ -2954,6 +2957,62 @@ chrome.storage.local.get(['running', 'randomRunning', 'settings', 'triggerGroupS
   if (data.randomRunning) chrome.storage.local.set({ randomRunning: false, stopReason });
   renderPanel();
 });
+
+// GMCP 紀錄（分析用）：gmcp-tap.js（MAIN world）把伺服器送的 GMCP 轉成 window message；開關（gmcpLogEnabled）開著才累計，節流存進 gmcpLog（docs/claude/gmcp-log.md）
+const GMCP_FLUSH_MS = 5000;
+let gmcpOn = false;
+let gmcpState = null;
+let gmcpDirty = false;
+let gmcpTimer = null;
+function gmcpFlush() {
+  clearTimeout(gmcpTimer);
+  gmcpTimer = null;
+  if (!gmcpDirty || !gmcpState) return;
+  gmcpDirty = false;
+  try {
+    Promise.resolve(chrome.storage.local.set({ [CatworldGmcpLog.KEY]: gmcpState })).catch(() => {});
+  } catch {
+    // 存不進去這次就不存，下一次有新事件再試
+  }
+}
+function gmcpMark() {
+  gmcpDirty = true;
+  if (!gmcpTimer) gmcpTimer = setTimeout(gmcpFlush, GMCP_FLUSH_MS);
+}
+async function gmcpSetEnabled(on) {
+  if (on === gmcpOn) return;
+  if (!on) {
+    gmcpOn = false;
+    gmcpFlush();
+    return;
+  }
+  const stored = (await chrome.storage.local.get(CatworldGmcpLog.KEY))?.[CatworldGmcpLog.KEY];
+  gmcpState = CatworldGmcpLog.normalize(stored);
+  gmcpOn = true;
+}
+// 工具自己送出的指令也記進時間線；還沒有角色名（登入階段，可能在回密碼）不記
+function gmcpNoteSent(text) {
+  if (!gmcpOn || !gmcpState || !characterName()) return;
+  CatworldGmcpLog.addSent(gmcpState, text, Date.now());
+  gmcpMark();
+}
+window.addEventListener('message', event => {
+  if (!gmcpOn || !gmcpState || event.source !== window) return;
+  const entry = CatworldGmcpLog.fromMessage(event.data);
+  if (!entry) return;
+  CatworldGmcpLog.addEvent(gmcpState, entry);
+  gmcpMark();
+});
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes[CatworldGmcpLog.ENABLED_KEY]) gmcpSetEnabled(changes[CatworldGmcpLog.ENABLED_KEY].newValue === true).catch(() => {});
+  // 設定頁按了清除：記憶體裡的也清掉，不然下一次存檔又把舊的寫回去
+  if (changes[CatworldGmcpLog.KEY] && changes[CatworldGmcpLog.KEY].newValue === undefined && gmcpOn) {
+    gmcpState = CatworldGmcpLog.emptyState();
+    gmcpDirty = false;
+  }
+});
+Promise.resolve(chrome.storage.local.get(CatworldGmcpLog.ENABLED_KEY)).then(data => gmcpSetEnabled(data?.[CatworldGmcpLog.ENABLED_KEY] === true)).catch(() => {});
 
 initPanel();
 

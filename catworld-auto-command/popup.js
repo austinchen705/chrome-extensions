@@ -106,7 +106,7 @@ async function send(message) {
     if (String(e?.message || e).includes('Receiving end does not exist')) {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'move-arts.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'content.js']
+        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'move-arts.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'content.js']
       });
       await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['macro-notes.css'] });
       return await chrome.tabs.sendMessage(tab.id, message);
@@ -1778,6 +1778,38 @@ $('moveArtFile').addEventListener('change', () => {
 });
 showMoveArts().catch(() => {});
 
+// GMCP 紀錄（分析用，gmcp-tap.js 與 gmcp-log.js 記的、存在 gmcpLog）：開關、狀態、匯出、清除
+function gmcpMessage(text, level) { $('gmcpMsg').textContent = text; markLevel($('gmcpMsg'), level); }
+async function showGmcpLog() {
+  const data = await chrome.storage.local.get([CatworldGmcpLog.KEY, CatworldGmcpLog.ENABLED_KEY]);
+  $('gmcpEnabled').checked = data[CatworldGmcpLog.ENABLED_KEY] === true;
+  const stored = data[CatworldGmcpLog.KEY];
+  $('gmcpStatus').textContent = CatworldGmcpLog.describe(stored);
+  $('gmcpExport').disabled = $('gmcpClear').disabled = !(stored?.total > 0);
+}
+$('gmcpEnabled').addEventListener('change', () => chrome.storage.local.set({ [CatworldGmcpLog.ENABLED_KEY]: $('gmcpEnabled').checked }));
+$('gmcpExport').addEventListener('click', async () => {
+  try {
+    const stored = (await chrome.storage.local.get(CatworldGmcpLog.KEY))[CatworldGmcpLog.KEY];
+    const text = CatworldGmcpLog.exportText(stored, { version: chrome.runtime.getManifest().version });
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const link = element('a', { href: url, download: 'catworld-gmcp-log.json' });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    gmcpMessage(`已下載 ${stored?.total ?? 0} 筆`);
+  } catch (e) { gmcpMessage(`匯出失敗：${e.message}`, 'error'); }
+});
+$('gmcpClear').addEventListener('click', async () => {
+  try {
+    await chrome.storage.local.remove(CatworldGmcpLog.KEY);
+    gmcpMessage('已清除');
+    showGmcpLog();
+  } catch (e) { gmcpMessage(`清除失敗：${e.message}`, 'error'); }
+});
+showGmcpLog().catch(() => {});
+
 // 設定備份：匯出（區塊與機密的清單、格式在 settings-backup.js）
 function backupMessage(text, level) { $('backupMsg').textContent = text; markLevel($('backupMsg'), level); }
 $('backupBlocks').append(...CatworldSettingsBackup.BLOCKS.map(block => element('label', { style: 'display:block' },
@@ -2126,6 +2158,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.settingsBackup) refreshRestore();
   if (changes.moveArts) showMoveArts().catch(() => {});
+  if (changes[CatworldGmcpLog.KEY] || changes[CatworldGmcpLog.ENABLED_KEY]) showGmcpLog().catch(() => {});
   if (changes.stopReason?.newValue) setStatus(changes.stopReason.newValue, stopLevel(changes.stopReason.newValue));
   else if (changes.running) setStatus(changes.running.newValue ? '執行中' : '已停止');
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.175.0",
+  "version": "1.176.0",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
@@ -77,6 +77,7 @@
         "stats-block.js",
         "whisper-block.js",
         "move-arts.js",
+        "gmcp-log.js",
         "move-fx.js",
         "skill-moves.js",
         "force-cap.js",
@@ -86,6 +87,16 @@
         "macro-notes.css"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://catworld.muds.tw/web*"
+      ],
+      "js": [
+        "gmcp-tap.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ]
 }
