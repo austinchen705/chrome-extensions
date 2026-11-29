@@ -212,3 +212,46 @@ ui('gmcp: room.location is kept even when the GMCP log switch is off, and the lo
     assert.equal('gmcpLog' in page.store, false);
   } finally { page.close(); }
 });
+
+// 走一步沒換房間的等待：測試底座把計時器縮小 SCALE 倍，所以 GMCP 的 2 秒是約 100 ms、地圖視窗的 5 秒是約 250 ms
+// 假遊戲的 moves 是空的（e 走不動、人留在 a、不送 room.location），記下每個 e 送出的時間
+async function stuckSteps(page, setupWorld) {
+  const sent = [];
+  page.store.mapMonsters = mobsAt('b');
+  picks(page);
+  setupWorld(command => { if (command === 'e') sent.push(Date.now()); return false; });
+  click(page, '.hstart');
+  assert.ok(await waitFor(async () => /走不過去/.test(await huntLog(page)), 6000), await huntLog(page));
+  return { sent, log: await huntLog(page) };
+}
+
+ui('gmcp: a stuck step is sent again after about 2 s and given up after about 4 s, while the map window keeps the 5 s wait', async () => {
+  const gap = async setupWorld => {
+    const page = await boot({ scale: SCALE });
+    try {
+      const { sent, log } = await stuckSteps(page, setupWorld(page));
+      assert.equal(sent.length, 2, 'sent once and resent once');
+      assert.match(log, /重送 e 沒走成/);
+      return { gap: sent[1] - sent[0], log };
+    } finally { page.close(); }
+  };
+  const server = await gap(page => script => gmcpWorld(page, { moves: {}, script }));
+  assert.match(server.log, /定位：伺服器（GMCP）/);
+  const map = await gap(page => script => world(page, { at: 'a', moves: {}, script }));
+  assert.match(map.log, /定位：地圖視窗/);
+  // 計時器縮小 SCALE 倍：伺服器約 100 ms、地圖視窗約 250 ms；機器忙時兩邊一起變慢，比相對大小才不會偶發失敗
+  assert.ok(server.gap * 1.5 < map.gap, `server ${server.gap} ms, map ${map.gap} ms`);
+});
+
+ui('without gmcp a hidden map area leaves the hunt unable to read its room and it stops', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    picks(page);
+    world(page, { at: 'a' });
+    page.w.document.getElementById('m-t').classList.add('invisible');
+    click(page, '.hstart');
+    await sleep(300);
+    assert.doesNotMatch(huntText(page), /巡完了/);
+  } finally { page.close(); }
+});

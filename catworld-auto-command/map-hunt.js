@@ -19,6 +19,7 @@ const OPPOSITE = { n: 's', s: 'n', e: 'w', w: 'e', ne: 'sw', sw: 'ne', nw: 'se',
 const splitIds = text => String(text ?? '').split(/[、,，;；\s]+/).filter(Boolean);
 const TICK_MS = 200;
 const MOVE_TIMEOUT_TICKS = 25; // 5 秒
+const GMCP_STEP_TIMEOUT_TICKS = 10; // 位置從伺服器來時走一步的等待：房間一換伺服器馬上就說，約 2 秒沒換就是沒走成
 const MAX_SKIPS = 3;
 const MAX_WRONG = 3; // 同一個目標走錯房間幾次就略過
 const SAFE_ID = /^[A-Za-z][A-Za-z0-9 _.'-]*$/;
@@ -427,6 +428,8 @@ function create(deps) {
   const logLines = [];
   // 定位方式的紀錄：deps.locating() 回 { via: 'gmcp' | 'map', why, instance, conn }；GMCP 中途掉回地圖視窗記一行，instance 非 0 每次連線每個值記一次（房間鍵不含 instance）
   const instanceLogged = new Set();
+  // 走一步沒換房間要等多久才算沒走成：用伺服器位置（GMCP）約 2 秒，看地圖視窗約 5 秒；多步移動（換區、回程）與讀不到房間的等待不看這個
+  const stepTimeoutTicks = () => (deps.locating?.()?.via === 'gmcp' ? GMCP_STEP_TIMEOUT_TICKS : MOVE_TIMEOUT_TICKS);
   const noteLocating = () => {
     const loc = deps.locating?.();
     if (!loc || !state) return;
@@ -1517,7 +1520,7 @@ function create(deps) {
         state.trial = null; // 不論是不是預期的那一間，都用學到的邊重算
         state.phase = 'plan';
       } else if (here === trial.room) {
-        if (trial.waited > MOVE_TIMEOUT_TICKS) { trial.stage = 'pick'; trial.waited = 0; } // 沒走成，換下一個
+        if (trial.waited > stepTimeoutTicks()) { trial.stage = 'pick'; trial.waited = 0; } // 沒走成，換下一個
       } else if (trial.waited > 2 * MOVE_TIMEOUT_TICKS) {
         backOut(trial.room, trial.cmd, { exploring: true }); // 一直讀不到房間：多等一倍的時間才當成走進地圖上沒有的房間（地圖捲動可能慢）
       }
@@ -2630,7 +2633,7 @@ function create(deps) {
         if (here === state.expected) { state.skips = 0; state.tries = 0; }
         // 走到的不是路線上的下一間：重算；同一個目標一直走錯（門把人送回去）就略過它，不然會在兩間之間來回
         else if ((state.wrong += 1) >= MAX_WRONG) { skipTarget(state.goal, '走錯房間'); return; }
-      } else if (state.waited > MOVE_TIMEOUT_TICKS) {
+      } else if (state.waited > stepTimeoutTicks()) {
         // 第一次沒走成就重送一次，再沒走成就略過這間目標
         if (state.tries < 1) { state.tries += 1; record(state.from, '重送', `${state.cmd} 沒走成`); state.phase = 'plan'; } else { skipTarget(state.goal, '走不過去'); return; }
       } else return;
