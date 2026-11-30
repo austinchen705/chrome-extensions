@@ -51,6 +51,7 @@
 | 商人裝備資料庫 | `docs/claude/shop-collect.md` | `shop-collect.js` |
 | 內建資料（地圖怪物、商人裝備） | `docs/claude/builtin-data.md` | `map-data.js`、`shop-data.js`、`docs/data/*.tsv` |
 | 數值區塊 | `docs/claude/stats-block.md` | `stats-view.js`、`stats-block.js` |
+| 六系角色動畫 | `docs/claude/character-animation.md` | `character-animation.js`、`assets/characters.png`、面板動畫接線 |
 | 置頂浮窗、密語 | `docs/claude/pip-panel.md` | `pip-panel.js`、`whisper-block.js`、面板內容 |
 | 設定頁（摺疊、分頁、依賴提示、寬螢幕版面、自動存檔） | `docs/claude/settings-page.md` | `popup.html`、`popup.js` |
 

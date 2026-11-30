@@ -2906,6 +2906,13 @@ function create(deps) {
     const info = describe();
     return state ? { ...info, detail: [state.mobs.join('、'), state.goal ? `目標房間 ${state.goal}` : '', skippedDetail(state.skipped)].filter(Boolean).join('\n') } : info;
   };
+  // 只公開遊戲已確認開戰的對手；打錯順位時使用回應中的實際名稱。
+  const opponent = () => {
+    const fight = state?.fight;
+    if (!fight?.engaged) return null;
+    return fight.wrong ? { name: fight.name, id: '' }
+      : { name: fight.mob.name, id: fight.mob.id };
+  };
   const snapshot = () => ({ on: on(), note, targets: state ? [...state.targets] : [], skipped: state ? state.skipped : [] });
 
   const exportLog = () => logLines.join('\n');
@@ -2913,8 +2920,13 @@ function create(deps) {
   // 別的功能（手動紀錄）寫一行到同一份巡怪紀錄，和巡怪自己的紀錄共用上限
   const recordLine = (event, text) => record('-', event, text);
 
-  return { start, trialRun, stop, on, summary, snapshot, exportLog, noteSent, noteCommand, recordLine };
+  return { start, trialRun, stop, on, summary, snapshot, opponent, exportLog, noteSent, noteCommand, recordLine };
 }
 
-globalThis.CatworldMapHunt = { SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, normalizeSettings, bagList, habitList, habitText, normalizeVisited, normalizeChain, rearrangeChain, chainStatus, gapMs, splitIds, summaryLines, RESPAWN_MS, create };
+// 動畫與巡怪共用開戰句型；只接受行首，避免聊天引用造成誤判。
+function combatStart(text) {
+  const match = ENGAGE.exec(text) || ATTACKED.exec(text);
+  return match?.index === 0 ? match[1] : null;
+}
+globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, normalizeSettings, bagList, habitList, habitText, normalizeVisited, normalizeChain, rearrangeChain, chainStatus, gapMs, splitIds, summaryLines, RESPAWN_MS, create };
 })();

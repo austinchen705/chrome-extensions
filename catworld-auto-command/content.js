@@ -840,6 +840,7 @@ const captchaObserver = new MutationObserver(allRecords => {
   const meaningful = addedTexts.some(text => text.trim() && !isCommandEcho(text.trim()));
   if (meaningful && watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
   const addedText = addedTexts.join('');
+  if (animationCombat?.feed(addedText)) renderPanel();
   watchReward(addedText);
   watchScholar(addedText);
   if (scholarHelper.on) scholarStep(addedText);
@@ -2254,6 +2255,9 @@ document.addEventListener('submit', event => {
 }, true);
 // 面板最上方的「數值」區塊（stats-block.js）
 let statsBlock = null;
+let characterAnimation = null;
+const animationCombat = globalThis.CatworldCharacterAnimation?.createCombatTracker(
+  CatworldMapHunt.combatStart, CatworldMapHunt.normalizeSettings({}).endKeywords.split('、'));
 let statsRenderFailed = false;
 function initPanel() {
   // 頁面上殘留的面板（舊程式留下的孤兒）先拿掉，不要疊出第二個；它如果把面板搬進了置頂視窗，那個視窗也關掉
@@ -2365,6 +2369,15 @@ function initPanel() {
     scriptLine: $('.script-line'), scriptText: $('.script-text'),
     confirm: $('.confirm'),
   };
+  try {
+    characterAnimation = globalThis.CatworldCharacterAnimation?.attach(root, chrome.runtime.getURL('assets/characters.png'), chrome.runtime.getURL('assets/monsters.png'), chrome.runtime.getURL('assets/monsters-extra.png'));
+    chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);
+    });
+  } catch (error) {
+    console.error('[catworld] 角色動畫初始化失敗', error);
+  }
   // 「數值」區塊放在面板最上方；壞了不能牽連後面開始／停止按鈕的綁定
   try {
     statsBlock = CatworldStatsBlock.attach(root);
@@ -2720,6 +2733,12 @@ function renderPanel() {
     if (!statsRenderFailed) console.error('[catworld] 數值區塊更新失敗', error);
     statsRenderFailed = true;
   }
+  const animationOpponent = hunt?.opponent() || animationCombat?.opponent();
+  characterAnimation?.render({
+    combat: Boolean(animationOpponent),
+    opponent: animationOpponent,
+    paused: retired,
+  });
   const captchaStopped = !active() && /驗證/.test(stopReason);
   const summaries = groupList.map(group => triggerSummary(group));
   const anyAlert = summaries.some(summary => summary.alert);
@@ -3055,7 +3074,9 @@ window.addEventListener('message', event => {
   if (event.source !== window) return;
   const entry = CatworldGmcpLog.fromMessage(event.data);
   if (!entry) return;
+  const previousPlace = gmcpPlace;
   gmcpTrackLocation(entry);
+  if (entry.type === 'auto-login.username' || (previousPlace && (gmcpPlace?.area !== previousPlace.area || gmcpPlace?.room !== previousPlace.room || gmcpPlace?.instance !== previousPlace.instance))) animationCombat?.clear();
   if (!gmcpOn || !gmcpState) return;
   CatworldGmcpLog.addEvent(gmcpState, entry);
   gmcpMark();
