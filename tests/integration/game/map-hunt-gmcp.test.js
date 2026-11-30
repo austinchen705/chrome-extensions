@@ -354,11 +354,12 @@ ui('gmcp: map.update with players sets that room, and the own char.id is not cou
   } finally { page.close(); }
 });
 
-ui('gmcp: players from map.update (room not in the earlier snapshot) and from another area are treated correctly', async () => {
+ui('gmcp: players from map.update on top of an empty map.sync, and a snapshot of another area are treated correctly', async () => {
   const page = await boot({ scale: SCALE });
   try {
     playersWorld(page);
     sync(page, { b: ['someone'] }, 'other'); // 別的區域的人不影響這一區；這一區還沒有表，退回地圖視窗（沒有玩家）
+    sync(page, {});
     update(page, 'd', ['me', 'mahaha']);
     own(page, 'me');
     click(page, '.hstart');
@@ -376,6 +377,50 @@ ui('gmcp: a new connection (auto-login.username) drops the player tables and the
     sync(page, { d: ['mahaha'] });
     redacted(page, 'auto-login.username');
     located(page, 'a');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.doesNotMatch(await huntLog(page), /地圖顯示有玩家/);
+  } finally { page.close(); }
+});
+
+// 真實順序：進一區時 map.update（自己的房間）比 map.sync 早到，甚至比 room.location 早；重新進入已去過的區，舊表不能沿用
+ui('gmcp: on entering an area a map.update before map.sync makes no table, so the map window decides until the map.sync arrives', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    const { markPlayers } = require('../../helpers/map-hunt-world');
+    playersWorld(page);
+    located(page, 'x', 0, 'other');
+    update(page, 'a', ['me']); // 自己的房間，比 room.location 與 map.sync 早到
+    located(page, 'a');
+    markPlayers(page, 'd', 'domguy');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.match(await huntLog(page), /t\/d 延後 地圖顯示有玩家 domguy，/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: the real entering order (map.update, room.location, map.sync with another player) defers the target room', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    playersWorld(page);
+    located(page, 'x', 0, 'other');
+    update(page, 'a', ['me']);
+    located(page, 'a');
+    sync(page, { a: ['me'], d: ['mahaha'] });
+    own(page, 'me');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.match(await huntLog(page), /t\/d 延後 地圖顯示有玩家 mahaha，/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: re-entering an area drops its old player table until a new map.sync arrives', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    playersWorld(page);
+    sync(page, { d: ['mahaha'] });
+    located(page, 'x', 0, 'other');
+    located(page, 'a'); // 回到 t：舊表作廢，新的 map.sync 還沒到，改看地圖視窗（沒有玩家）
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
     assert.doesNotMatch(await huntLog(page), /地圖顯示有玩家/);

@@ -316,7 +316,7 @@ function gmcpTrackLocation(entry) {
     if (entry.type === 'map.sync') { // 整區的快照：換掉這一區的表
       gmcpPlayers[name] = Object.fromEntries(Object.entries(data.players && typeof data.players === 'object' ? data.players : {}).map(([room, list]) => [room, idsOf(list)]));
     } else if (typeof data.code === 'string' || typeof data.code === 'number') { // 單一房間目前完整的名單，空陣列＝沒人了
-      (gmcpPlayers[name] ??= {})[String(data.code)] = idsOf(data.players);
+      if (gmcpPlayers[name]) gmcpPlayers[name][String(data.code)] = idsOf(data.players); // 沒有這一區的快照就不建表（進區時 map.update 比 map.sync 早到，半張表不能當完整的）
     }
     return;
   }
@@ -327,6 +327,7 @@ function gmcpTrackLocation(entry) {
   const area = data?.map;
   const room = data?.code;
   if ((typeof area !== 'string' && typeof area !== 'number') || (typeof room !== 'string' && typeof room !== 'number') || area === '' || room === '') return;
+  if (gmcpPlace && gmcpPlace.area !== String(area)) delete gmcpPlayers[String(area)]; // 換區：這一區的舊表作廢，只有進來之後收到的 map.sync 才算
   gmcpPlace = { area: String(area), room: String(room), instance: Number(data.instance) || 0 };
 }
 function gmcpLocation() {
