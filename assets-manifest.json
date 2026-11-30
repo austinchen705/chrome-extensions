@@ -1,0 +1,82 @@
+{
+  "battle-forest": {
+    "file": "battle-forest.webp",
+    "sha256": "5b0e0b177f4d3698e33f37797e7246afec310a7855de787d69fb1c38be0d7678",
+    "size": 105214
+  },
+  "characters": {
+    "file": "characters.webp",
+    "sha256": "f4d94a709cdc6050a9ebe3c78c0fcb06756157c7ae5956c66931d3eec878c805",
+    "size": 512680
+  },
+  "monsters": {
+    "file": "monsters.webp",
+    "sha256": "6236d235c21a04b8bf67f925cc1a80767f629606b707b0a76f792890c95d8455",
+    "size": 81686
+  },
+  "monsters-batch3": {
+    "file": "monsters-batch3.webp",
+    "sha256": "61c38ec7ab1d58bf0577f3f39b4685124e28805f39594843bd704724ecbb50eb",
+    "size": 306042
+  },
+  "monsters-common": {
+    "file": "monsters-common.webp",
+    "sha256": "18714071388f9c582c114155aba1624eb2f88e17a947c84a432a0b56fc0fa3ef",
+    "size": 373916
+  },
+  "monsters-extra": {
+    "file": "monsters-extra.webp",
+    "sha256": "7d0fda3750387250591f38c96117b38c6009a6151dbcc1e67e2a17965f676d15",
+    "size": 267984
+  },
+  "monsters-wild": {
+    "file": "monsters-wild.webp",
+    "sha256": "3ae7e319e2dd1e2ec2ea98a9edbc2e27d7eebbf5c35fc457640c680ed536f4ff",
+    "size": 339870
+  },
+  "player-bamboo": {
+    "file": "player-bamboo.webp",
+    "sha256": "a06fcadfc746cac793da43c8cb93c768190b1bde913407883cbba39e97465df2",
+    "size": 479052
+  },
+  "player-bear": {
+    "file": "player-bear.webp",
+    "sha256": "596f35573a0bab4963fdb5fcbc906577f6836a4f1985500778b0140d9635ee23",
+    "size": 342080
+  },
+  "player-fenrir-combat": {
+    "file": "player-fenrir-combat.webp",
+    "sha256": "a261f4fa8cab1a37df83d0154df040c53c34729eb667f608fc5e56a7687e1bc7",
+    "size": 288284
+  },
+  "player-fenrir-practice": {
+    "file": "player-fenrir-practice.webp",
+    "sha256": "bb521c0ab1c984b9c06dde6a136e1a96a3b2eec4ff9b8f118e404b40acf94c8b",
+    "size": 496260
+  },
+  "player-horse": {
+    "file": "player-horse.webp",
+    "sha256": "f90723b1994cac681378ffe6ac0c25666ce8c3dca24511fea506b142b3beac64",
+    "size": 718004
+  },
+  "player-monkey": {
+    "file": "player-monkey.webp",
+    "sha256": "0cd415ab07dc44452a9e2dade411eba83fe2bab325e2ac6d429d43d221e42c31",
+    "size": 661576
+  },
+  "player-mukoda-combat": {
+    "file": "player-mukoda-combat.webp",
+    "sha256": "4a55802922dfe0d0e44285e47118d05f13d70cd1e5020543972e9cd04d7acecd",
+    "size": 326588
+  },
+  "player-mukoda-practice": {
+    "file": "player-mukoda-practice.webp",
+    "sha256": "498efb7ca23e7293658a999767f292a64e287f99015f0ffc61b37458a10c321e",
+    "size": 339216
+  },
+  "players-special": {
+    "file": "players-special.webp",
+    "sha256": "d90d09bab0643a1185dce6398e6f1075f23396d1c15657f6bc45ab3712fd80b2",
+    "size": 877948
+  }
+}
