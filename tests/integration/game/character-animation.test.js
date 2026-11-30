@@ -5,11 +5,36 @@ const { JSDOM } = require('jsdom');
 const { ui, boot, waitFor } = require('../../helpers/game-page');
 const Hunt = require('../../helpers/map-hunt-world');
 
+ui('重新載入恢復外觀、武器與播放選擇，主要武器不覆蓋手動選擇', async () => {
+  const page = await boot({initialStore:{mainWeapon:'劍',characterAnimationEnabled:true}});
+  let saved;
+  try {
+    const root=page.w.document.getElementById('catworld-character-panel').shadowRoot;
+    for(const [selector,value] of [['[aria-label="武器"]','鞭'],['[aria-label="角色外觀"]','小馬怪']]) {
+      const select=root.querySelector(selector);select.value=value;
+      select.dispatchEvent(new page.w.Event('change',{bubbles:true}));
+    }
+    const motion=root.querySelector('input[type=checkbox]');motion.checked=false;
+    motion.dispatchEvent(new page.w.Event('change',{bubbles:true}));
+    saved=JSON.parse(JSON.stringify(page.store));
+    assert.equal(saved.characterAnimationPreferences.weapon,'鞭');
+  } finally {page.close();}
+  const restored=await boot({initialStore:saved});
+  try {
+    const root=restored.w.document.getElementById('catworld-character-panel').shadowRoot;
+    assert.equal(root.querySelector('[aria-label="角色外觀"]').value,'小馬怪');
+    assert.equal(root.querySelector('[aria-label="武器"]').value,'鞭');
+    assert.equal(root.querySelector('input[type=checkbox]').checked,false);
+    restored.changeListeners.forEach(fn=>fn({mainWeapon:{newValue:'刀'}},'local'));
+    assert.equal(root.querySelector('[aria-label="武器"]').value,'鞭');
+  } finally {restored.close();}
+});
+
 test('四個外觀各有六系武器，切武器保留外觀且切外觀保留武器', () => {
   const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
   dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
   const api=dom.window.CatworldCharacterAnimation;
-  const appearances={'熊大':'bear.png','猴大':'monkey.png','馬大':'horse.png','筍大':'bamboo.png'};
+  const appearances={'熊大':'bear.png','猴大':'monkey.png','小馬怪':'horse.png','筍大':'bamboo.png'};
   const player=api.attach(dom.window.document.body,'hero.png','','','','','','',appearances);
   const sprite=dom.window.document.querySelector('.cw-character-sprite');
   const weapon=dom.window.document.querySelector('[aria-label="武器"]');
@@ -22,11 +47,14 @@ test('四個外觀各有六系武器，切武器保留外觀且切外觀保留�
       assert.ok(sprite.style.backgroundImage.includes(url));
       assert.equal(sprite.style.getPropertyValue('--row'),(-160*i)+'px');
       assert.equal(skin.value,name);
+      assert.equal(sprite.dataset.special,'true');
+      assert.equal(sprite.style.getPropertyValue('--character-scale'), ['熊大','小馬怪'].includes(name) ? '1.1' : '1.4');
       player.render({combat:true});
       assert.equal(weapon.value,type);
     });
   }
   player.setAppearance('預設');
+  assert.equal(sprite.dataset.special,'false');
   assert.ok(sprite.style.backgroundImage.includes('hero.png'));
   assert.equal(weapon.value,'暗器');
   dom.window.close();

@@ -2389,7 +2389,7 @@ function initPanel() {
     confirm: $('.confirm'),
   };
   try {
-    characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, chrome.runtime.getURL('assets/characters.png'), chrome.runtime.getURL('assets/monsters.png'), chrome.runtime.getURL('assets/monsters-extra.png'), chrome.runtime.getURL('assets/monsters-batch3.png'), chrome.runtime.getURL('assets/monsters-common.png'), chrome.runtime.getURL('assets/monsters-wild.png'), chrome.runtime.getURL('assets/battle-forest.png'), { '熊大':chrome.runtime.getURL('assets/player-bear.png'), '猴大':chrome.runtime.getURL('assets/player-monkey.png'), '馬大':chrome.runtime.getURL('assets/player-horse.png'), '筍大':chrome.runtime.getURL('assets/player-bamboo.png') });
+    characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, chrome.runtime.getURL('assets/characters.png'), chrome.runtime.getURL('assets/monsters.png'), chrome.runtime.getURL('assets/monsters-extra.png'), chrome.runtime.getURL('assets/monsters-batch3.png'), chrome.runtime.getURL('assets/monsters-common.png'), chrome.runtime.getURL('assets/monsters-wild.png'), chrome.runtime.getURL('assets/battle-forest.png'), { '熊大':chrome.runtime.getURL('assets/player-bear.png'), '猴大':chrome.runtime.getURL('assets/player-monkey.png'), '小馬怪':chrome.runtime.getURL('assets/player-horse.png'), '筍大':chrome.runtime.getURL('assets/player-bamboo.png') });
     chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'local' && changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);

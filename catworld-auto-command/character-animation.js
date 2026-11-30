@@ -97,6 +97,7 @@ const STYLE = `
 .cw-character summary { cursor:pointer; }
 .cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; }
 .cw-character-sprite { flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
+.cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
 .cw-enemy { width:128px; flex:0 0 128px; text-align:center; }
 .cw-enemy[hidden] { display:none; }
 .cw-enemy-art { width:128px; height:128px; border-radius:12px; background-size:384px 256px; background-repeat:no-repeat; }
@@ -153,6 +154,8 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   }
   function setAppearance(name) {
     appearanceSelect.value = Object.hasOwn(skins, name) ? name : '預設';
+    sprite.dataset.special = String(appearanceSelect.value !== '預設');
+    sprite.style.setProperty('--character-scale', ['熊大', '小馬怪'].includes(appearanceSelect.value) ? '1.1' : '1.4');
     sprite.style.backgroundImage = `url("${skins[appearanceSelect.value]}")`;
     setWeapon(select.value);
   }
@@ -191,6 +194,7 @@ function attachFloating(root, ...urls) {
   const win = doc.defaultView;
   const key = 'characterPanelUi';
   const enabledKey = 'characterAnimationEnabled';
+  const preferencesKey = 'characterAnimationPreferences';
   const store = win.chrome.storage.local;
   const host = doc.createElement('div');
   host.id = 'catworld-character-panel';
@@ -208,6 +212,30 @@ function attachFloating(root, ...urls) {
   const api = attach(frame, ...urls);
   frame.prepend(bar);
   const box = frame.querySelector('.cw-character');
+  const weaponSelect = box.querySelector('[aria-label="武器"]');
+  const skinSelect = box.querySelector('[aria-label="角色外觀"]');
+  const motionCheck = box.querySelector('input[type="checkbox"]');
+  let customWeapon = false;
+  let preferencesChanged = false;
+  box.addEventListener('change', event => {
+    if (![weaponSelect, skinSelect, motionCheck].includes(event.target)) return;
+    preferencesChanged = true;
+    if (event.target === weaponSelect) customWeapon = true;
+    store.set({ [preferencesKey]:{
+      weapon:customWeapon ? weaponSelect.value : null,
+      appearance:skinSelect.value,
+      motion:motionCheck.checked,
+    } }).catch(() => {});
+  });
+  store.get(preferencesKey).then(data => {
+    if (preferencesChanged) return;
+    const saved = data[preferencesKey];
+    if (!saved) return;
+    customWeapon = WEAPONS.includes(saved.weapon);
+    if (customWeapon) api.setWeapon(saved.weapon);
+    api.setAppearance(saved.appearance);
+    if (typeof saved.motion === 'boolean') api.setMotion(saved.motion);
+  }).catch(() => {});
   doc.documentElement.append(host);
   const ui = { left:null, top:null, collapsed:false };
   let enabled = false;
@@ -273,6 +301,7 @@ function attachFloating(root, ...urls) {
   show();
   return {
     ...api,
+    setWeapon(weapon) { if (!customWeapon) api.setWeapon(weapon); },
     render(state) { api.render(state); place(); },
     destroy() { win.removeEventListener('resize', place); win.chrome.storage.onChanged.removeListener?.(onChanged); host.remove(); },
   };
