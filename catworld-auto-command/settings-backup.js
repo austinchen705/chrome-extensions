@@ -11,7 +11,7 @@ const BLOCKS = [
   { id: 'timer', label: '定時與隨機', keys: ['settings', 'idleSettings'] },
   { id: 'trigger', label: '觸發', keys: ['triggerGroupSettings', 'triggerSettings', 'emoteSettings'] },
   { id: 'safety', label: '安全與警報', keys: ['stopKeywords', 'persistentAlert', 'autoReward'] },
-  { id: 'helpers', label: '輔助功能', keys: ['zapFeatures', 'zapThresholds', 'mainWeapon', 'forceExtras', 'equipmentKeep', 'equipmentScore', 'equipAutoRead', 'whisperColor', 'shopMinPrice', 'shopBuyNames', 'shopSkipNames'] },
+  { id: 'helpers', label: '輔助功能', keys: ['zapFeatures', 'characterAnimationEnabled', 'zapThresholds', 'mainWeapon', 'forceExtras', 'equipmentKeep', 'equipmentScore', 'equipAutoRead', 'whisperColor', 'shopMinPrice', 'shopBuyNames', 'shopSkipNames'] },
   { id: 'chat', label: '聊天', keys: ['chatReply', 'chatScript'] },
   { id: 'hunt', label: '巡怪', keys: ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntRideRooms', 'mapHuntProfile', 'gmcpLocation'] },
   { id: 'sources', label: '共用與網址', keys: ['sharedSources', 'extraGameUrls', 'cloudSyncUrl'] },
@@ -26,7 +26,7 @@ const EXCLUDED_KEYS = [
   'running', 'randomRunning', 'stopReason',
   'sharedCache', 'updateCheck', 'lineLastResult', 'lineThrottle', 'captchaSampleLastResult', 'chatScriptState', 'mapHuntChainTrial',
   'cloudSyncPassword', 'cloudSyncAccount', 'cloudSyncBlocks', 'cloudSyncMacros',
-  'popupFolds', 'popupTab', 'panelUi', 'pipSize', 'macroWindowSize', 'statsCollapsed',
+  'popupFolds', 'popupTab', 'panelUi', 'characterPanelUi', 'pipSize', 'macroWindowSize', 'statsCollapsed',
   'macroBackup', 'macroNotesWriter', 'settingsBackup', 'gmcpLog', 'gmcpLogEnabled',
 ];
 

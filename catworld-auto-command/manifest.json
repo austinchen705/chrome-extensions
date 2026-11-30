@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.180.0",
+  "version": "1.180.8",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
@@ -105,7 +105,15 @@
       "resources": [
         "assets/characters.png",
         "assets/monsters.png",
-        "assets/monsters-extra.png"
+        "assets/monsters-extra.png",
+        "assets/monsters-batch3.png",
+        "assets/monsters-common.png",
+        "assets/monsters-wild.png",
+        "assets/battle-forest.png",
+        "assets/player-bear.png",
+        "assets/player-monkey.png",
+        "assets/player-horse.png",
+        "assets/player-bamboo.png"
       ],
       "matches": [
         "http://*/*",

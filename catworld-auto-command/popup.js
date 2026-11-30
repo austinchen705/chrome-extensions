@@ -508,6 +508,12 @@ try {
 }
 
 // 輔助功能的開關（預設關閉）：存成一個物件，遊戲頁的面板監聽 storage 變化，馬上生效
+const animationSwitch = $('characterAnimationEnabled');
+chrome.storage.local.get('characterAnimationEnabled').then(data => { animationSwitch.checked = data.characterAnimationEnabled === true; });
+animationSwitch.addEventListener('change', () => chrome.storage.local.set({ characterAnimationEnabled:animationSwitch.checked }));
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.characterAnimationEnabled) animationSwitch.checked = changes.characterAnimationEnabled.newValue === true;
+});
 const FEATURE_BOXES = { mobs: 'featureMobs', items: 'featureItems', riddles: 'featureRiddles', shop: 'featureShop', skills: 'featureSkills', hunt: 'featureHunt', masters: 'featureMasters', whisper: 'featureWhisper', forceCap: 'featureForceCap', scholar: 'featureScholar' };
 // 缺值＝開的功能（其他都是缺值＝關）
 const FEATURE_DEFAULT_ON = new Set(['whisper', 'forceCap', 'scholar']);

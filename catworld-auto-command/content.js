@@ -63,6 +63,7 @@ function retire() {
     // 沒有置頂視窗
   }
   panelHost?.remove();
+  characterAnimation?.destroy();
 }
 let lastStateKey = null;
 function notifyStateChanged() {
@@ -1058,6 +1059,13 @@ function sendCommand(command, { answer = false } = {}) {
   }
   const typed = input.value;
   const selection = [input.selectionStart, input.selectionEnd];
+  // 自動送指令需要遊戲輸入框，但不能打斷面板搜尋或編輯（含置頂視窗）。
+  const focusedHost = [panelHost, document.getElementById('catworld-character-panel')]
+    .find(host => host && host.ownerDocument.activeElement === host);
+  const focused = focusedHost?.shadowRoot?.activeElement;
+  const restoreFocus = focused?.matches('input, textarea, select') ? focused : null;
+  const restoreSelection = restoreFocus && typeof restoreFocus.selectionStart === 'number'
+    ? [restoreFocus.selectionStart, restoreFocus.selectionEnd, restoreFocus.selectionDirection] : null;
   input.focus();
   input.value = CatworldTimer.commandText(command);
   input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1067,6 +1075,10 @@ function sendCommand(command, { answer = false } = {}) {
   if (typed) {
     input.value = typed;
     input.setSelectionRange(selection[0], selection[1]);
+  }
+  if (restoreFocus?.isConnected) {
+    restoreFocus.focus({ preventScroll:true });
+    if (restoreSelection) restoreFocus.setSelectionRange(...restoreSelection);
   }
   lastCommand = command.trim();
   // 驗證碼答案閒置時也送，看門狗同樣要上（沒回應＝答錯）。送出的是空白行（Enter：指令結尾多的 ;、<enter>）時不上：
@@ -2377,7 +2389,7 @@ function initPanel() {
     confirm: $('.confirm'),
   };
   try {
-    characterAnimation = globalThis.CatworldCharacterAnimation?.attach(root, chrome.runtime.getURL('assets/characters.png'), chrome.runtime.getURL('assets/monsters.png'), chrome.runtime.getURL('assets/monsters-extra.png'));
+    characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, chrome.runtime.getURL('assets/characters.png'), chrome.runtime.getURL('assets/monsters.png'), chrome.runtime.getURL('assets/monsters-extra.png'), chrome.runtime.getURL('assets/monsters-batch3.png'), chrome.runtime.getURL('assets/monsters-common.png'), chrome.runtime.getURL('assets/monsters-wild.png'), chrome.runtime.getURL('assets/battle-forest.png'), { '熊大':chrome.runtime.getURL('assets/player-bear.png'), '猴大':chrome.runtime.getURL('assets/player-monkey.png'), '馬大':chrome.runtime.getURL('assets/player-horse.png'), '筍大':chrome.runtime.getURL('assets/player-bamboo.png') });
     chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'local' && changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);
@@ -2759,6 +2771,7 @@ function renderPanel() {
   const animationOpponent = hunt?.opponent() || animationCombat?.opponent();
   characterAnimation?.render({
     combat: Boolean(animationOpponent),
+    practice: triggerGroups.practice.on && !idlePaused,
     opponent: animationOpponent,
     paused: retired,
   });

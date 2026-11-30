@@ -5,13 +5,114 @@ const { JSDOM } = require('jsdom');
 const { ui, boot, waitFor } = require('../../helpers/game-page');
 const Hunt = require('../../helpers/map-hunt-world');
 
+test('四個外觀各有六系武器，切武器保留外觀且切外觀保留武器', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const api=dom.window.CatworldCharacterAnimation;
+  const appearances={'熊大':'bear.png','猴大':'monkey.png','馬大':'horse.png','筍大':'bamboo.png'};
+  const player=api.attach(dom.window.document.body,'hero.png','','','','','','',appearances);
+  const sprite=dom.window.document.querySelector('.cw-character-sprite');
+  const weapon=dom.window.document.querySelector('[aria-label="武器"]');
+  const skin=dom.window.document.querySelector('[aria-label="角色外觀"]');
+  for(const [name,url] of Object.entries(appearances)) {
+    skin.value=name;skin.dispatchEvent(new dom.window.Event('change'));
+    api.WEAPONS.forEach((type,i)=>{
+      weapon.value=type;weapon.dispatchEvent(new dom.window.Event('change'));
+      player.render({practice:true});
+      assert.ok(sprite.style.backgroundImage.includes(url));
+      assert.equal(sprite.style.getPropertyValue('--row'),(-160*i)+'px');
+      assert.equal(skin.value,name);
+      player.render({combat:true});
+      assert.equal(weapon.value,type);
+    });
+  }
+  player.setAppearance('預設');
+  assert.ok(sprite.style.backgroundImage.includes('hero.png'));
+  assert.equal(weapon.value,'暗器');
+  dom.window.close();
+});
+
+ui('浮動角色選單不讓遊戲點擊處理搶走焦點，切換後更新不會重設角色', async () => {
+  const page = await boot({initialStore:{characterAnimationEnabled:true}});
+  try {
+    const root = page.w.document.getElementById('catworld-character-panel').shadowRoot;
+    const select = root.querySelector('select');
+    let gameClicks = 0;
+    page.w.addEventListener('click', () => { gameClicks++; page.w.document.querySelector('#input').focus(); });
+    select.dispatchEvent(new page.w.Event('click', {bubbles:true,composed:true}));
+    assert.equal(gameClicks,0);
+    select.value = '鞭';
+    select.dispatchEvent(new page.w.Event('change',{bubbles:true}));
+    page.output('<span>看起來野狼想殺死你！\n</span>');
+    assert.ok(await waitFor(() => root.querySelector('.cw-character').dataset.mode === 'combat',1000));
+    assert.equal(select.value,'鞭');
+    assert.equal(root.querySelector('.cw-character-sprite').style.getPropertyValue('--row'),'-480px');
+    assert.match(root.querySelector('.cw-character-stage').style.backgroundImage,/battle-forest\.png/);
+  } finally { page.close(); }
+});
+
+ui('角色浮動面板獨立於主面板，可關閉重開並保存拖曳與收合狀態', async () => {
+  const page = await boot({ initialStore:{ characterAnimationEnabled:true, characterPanelUi:{left:50,top:60,collapsed:false} } });
+  try {
+    const main = page.hosts()[0].shadowRoot;
+    const host = page.w.document.getElementById('catworld-character-panel');
+    const root = host.shadowRoot;
+    const box = root.querySelector('.cw-character');
+    assert.equal(main.querySelector('.cw-character'), null);
+    assert.equal(host.style.left, '50px');
+    main.querySelector('.toggle').click();
+    page.output('<span>看起來野狼想殺死你！\n</span>');
+    assert.ok(await waitFor(() => box.dataset.mode === 'combat', 1000));
+    assert.equal(box.open, true);
+    root.querySelector('[aria-label="關閉角色動畫"]').click();
+    assert.equal(host.hidden, true);
+    assert.equal(box.open, false);
+    assert.equal(page.store.characterAnimationEnabled, false);
+    page.output('<span>野狼死了。\n</span>');
+    assert.ok(await waitFor(() => box.dataset.mode === 'idle', 1000));
+    page.changeListeners.forEach(fn => fn({characterAnimationEnabled:{newValue:true}}, 'local'));
+    assert.equal(host.hidden, false);
+    assert.equal(box.open, true);
+    box.open = false;
+    assert.ok(await waitFor(() => page.store.characterPanelUi.collapsed, 1000));
+    const bar = root.querySelector('.bar');
+    bar.setPointerCapture = () => {};
+    bar.dispatchEvent(new page.w.MouseEvent('pointerdown', {button:0,clientX:10,clientY:20,bubbles:true}));
+    bar.dispatchEvent(new page.w.MouseEvent('pointermove', {clientX:110,clientY:140}));
+    assert.equal(host.style.left, '100px');
+    assert.equal(host.style.top, '120px');
+    host.getBoundingClientRect = () => ({left:100,top:120,width:310,height:40});
+    bar.dispatchEvent(new page.w.MouseEvent('pointerup'));
+    assert.equal(page.store.characterPanelUi.left, 100);
+    assert.equal(page.store.characterPanelUi.top, 120);
+    Object.defineProperty(page.w,'innerWidth',{value:200,configurable:true});
+    page.w.dispatchEvent(new page.w.Event('resize'));
+    assert.equal(host.style.left, '0px');
+  } finally { page.close(); }
+});
+
+ui('角色面板預設隱藏，設定即時開啟且主面板沒有動畫按鈕', async () => {
+  const page = await boot({initialStore:{characterPanelUi:{closed:true,left:70,top:80}}});
+  try {
+    const host = page.w.document.getElementById('catworld-character-panel');
+    assert.equal(host.hidden,true);
+    assert.equal(page.hosts()[0].shadowRoot.querySelector('.character-open'),null);
+    page.changeListeners.forEach(fn => fn({characterAnimationEnabled:{newValue:true}}, 'local'));
+    assert.equal(host.hidden,false);
+    assert.equal(host.style.left,'70px');
+    assert.equal(host.shadowRoot.querySelector('.cw-character').open,true);
+    page.w.chrome.runtime.id = undefined;
+    assert.ok(await waitFor(() => !host.isConnected, 2000), '擴充功能失效時移除舊浮動面板');
+  } finally { page.close(); }
+});
+
 ui('換房間清除舊對手，同房間位置更新不會中斷戰鬥', async () => {
   const page = await boot({ scale:10 });
   const locate = code => page.w.dispatchEvent(new page.w.MessageEvent('message', {
     source:page.w, data:{source:'catworld-auto-command/gmcp',type:'room.location',data:JSON.stringify({map:'t',code}),t:Date.now()},
   }));
   try {
-    const box = page.hosts()[0].shadowRoot.querySelector('.cw-character');
+    const box = page.w.document.getElementById('catworld-character-panel').shadowRoot.querySelector('.cw-character');
     locate('a');
     page.output('<span>看起來野狼想殺死你！\n</span>');
     assert.ok(await waitFor(() => box.dataset.mode === 'combat', 1000));
@@ -25,7 +126,7 @@ ui('換房間清除舊對手，同房間位置更新不會中斷戰鬥', async (
 ui('未開巡怪或任何 timer，手動開戰與怪物主動攻擊仍顯示戰鬥，無關聊天不影響', async () => {
   const page = await boot();
   try {
-    const box = page.hosts()[0].shadowRoot.querySelector('.cw-character');
+    const box = page.w.document.getElementById('catworld-character-panel').shadowRoot.querySelector('.cw-character');
     page.output('<span>【閒聊】路人：你對著野狼說道：請指教。\n</span>');
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.equal(box.dataset.mode, 'idle');
@@ -51,7 +152,7 @@ ui('巡怪收到開戰回應才顯示對手，怪死亡後回待機', async () =
       script: command => command === Hunt.FIGHT,
     });
     await Hunt.pick(page, Hunt.MOB);
-    const box = page.hosts()[0].shadowRoot.querySelector('.cw-character');
+    const box = page.w.document.getElementById('catworld-character-panel').shadowRoot.querySelector('.cw-character');
     Hunt.click(page, '.hstart');
     assert.ok(await waitFor(() => game.log.includes(Hunt.FIGHT), 3000));
     assert.equal(box.dataset.mode, 'idle', '送出指令尚未確認不能算開戰');
@@ -64,11 +165,11 @@ ui('巡怪收到開戰回應才顯示對手，怪死亡後回待機', async () =
   } finally { page.close(); }
 });
 
-ui('真實面板沿用主要武器，timer 開關不代表角色正在練功或戰鬥', async () => {
+ui('真實面板沿用主要武器，練功 timer 播放練功但戰鬥 timer 仍需真正開戰', async () => {
   const page = await boot({ initialStore: { mainWeapon: '鞭' } });
   try {
     const root = page.hosts()[0].shadowRoot;
-    const box = root.querySelector('.cw-character');
+    const box = page.w.document.getElementById('catworld-character-panel').shadowRoot.querySelector('.cw-character');
     assert.ok(box);
     assert.equal(box.querySelector('select').value, '鞭');
     await page.w.chrome.storage.local.set({ triggerGroupSettings: { practice: {
@@ -77,7 +178,11 @@ ui('真實面板沿用主要武器，timer 開關不代表角色正在練功或�
     } } });
     root.querySelector('[data-group="practice"] .tstart').click();
     assert.ok(await waitFor(async () => (await page.ask({type:'STATUS'})).triggerGroups.practice.on, 1000));
-    assert.equal(box.dataset.mode, 'idle');
+    assert.equal(box.dataset.mode, 'practice');
+    page.output('<span>看起來野狼想殺死你！\n</span>');
+    assert.ok(await waitFor(() => box.dataset.mode === 'combat',1000));
+    page.output('<span>野狼死了。\n</span>');
+    assert.ok(await waitFor(() => box.dataset.mode === 'practice',1000));
     await page.ask({ type:'STOP_TRIGGER', group:'practice' });
     assert.equal(box.dataset.mode, 'idle');
     await page.w.chrome.storage.local.set({ triggerGroupSettings:{ combat:{
@@ -109,6 +214,28 @@ test('對手名稱安全顯示、依已知名稱配圖，離開戰鬥清除對�
   player.render({});
   assert.equal(enemy.hidden, true);
   assert.equal(enemy.querySelector('.cw-enemy-name').textContent, '');
+  dom.window.close();
+});
+
+test('新增十二類圖優先於士兵與弟子，不誤套具名人物的動物稱號', () => {
+  const dom = new JSDOM('<div class="body"></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player = dom.window.CatworldCharacterAnimation.attach(dom.window.document.body, 'hero.png', 'monsters.png', 'extra.png', 'batch3.png');
+  const enemy = dom.window.document.querySelector('.cw-enemy');
+  const cases = [['和尚','monk'],['小沙彌','monk'],['初級伊賀忍者','ninja'],['初級峨嵋派 骷髏人(emei guard)','skeleton'],
+    ['黑熊','bear'],['萬獸山莊 花豹','leopard'],['沙蠍','scorpion'],['黑蜈蚣','centipede'],['鱷魚王','crocodile'],['大閘蟹','crab'],
+    ['樹精(tree ghost)','tree'],['岩石怪','golem'],['恐怖妖草 食人花(t-door eatflower)','plant']];
+  for (const [name, kind] of cases) {
+    player.render({combat:true,opponent:{name}});
+    assert.equal(enemy.dataset.kind, kind, name);
+    assert.match(enemy.querySelector('.cw-enemy-art').style.backgroundImage, /batch3\.png/);
+  }
+  for (const name of ['銅頭鱷魚 蔣四根(jia sz gen)', '九命錦豹子 衛春華(wei chuen hua)']) {
+    player.render({combat:true,opponent:{name}});
+    assert.equal(enemy.dataset.kind, 'unknown', name);
+  }
+  player.render({combat:true,opponent:{name:'霍都'}});
+  assert.equal(enemy.dataset.kind, 'huodu');
   dom.window.close();
 });
 
@@ -164,5 +291,46 @@ test('減少動態效果預設靜止，但使用者可以明確開啟播放', ()
   assert.equal(box.querySelector('input').checked, true);
   box.querySelector('input').click();
   assert.equal(box.dataset.animate, 'false');
+  dom.window.close();
+});
+
+ test('常見動物配圖與圖格正確，人物稱號和獸人不套用', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player = dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','monsters.png','extra.png','batch3.png','common.png');
+  const enemy=dom.window.document.querySelector('.cw-enemy');
+  const art=enemy.querySelector('.cw-enemy-art');
+  const cases=[["獅子","lion"],["白猿","ape"],["巨大山豬","boar"],["梅花鹿","deer"],["雪兔","rabbit"],["玉蜂","bee"],["巨蛾","moth"],["綠蜥","lizard"],["火龜","turtle"],["大肚蛙","frog"],["深海龍蝦","lobster"],["巨型寄居蟹","hermit-crab"]];
+  cases.forEach(([name,kind],i)=>{
+    player.render({combat:true,opponent:{name:name+'(test id)'}});
+    assert.equal(enemy.dataset.kind,kind,name);
+    assert.match(art.style.backgroundImage,/common\.png/);
+    assert.equal(art.style.backgroundPosition,(-i%3*128)+'px '+(-Math.floor(i/3)*128)+'px');
+  });
+  for(const name of ['金甲獅王 史叔剛(shi shu gang)','八手仙猿 史孟捷(shi meng jie)','玄冥二老 鹿杖客(deer staff man)','獅面人(lion man)']) {
+    player.render({combat:true,opponent:{name}});
+    assert.equal(enemy.dataset.kind,'unknown',name);
+  }
+  dom.window.close();
+});
+
+test('鳥類鬼怪獸人圖格正確，獸人優先於普通動物且不誤套鬼王', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player=dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','base.png','extra.png','batch.png','common.png','wild.png');
+  const enemy=dom.window.document.querySelector('.cw-enemy');
+  const art=enemy.querySelector('.cw-enemy-art');
+  const cases=[["禿鷹","vulture"],["小鸛鳥","stork"],["天堂鳥","paradise-bird"],["怨靈","ghost"],["食屍鬼","ghoul"],["獸人","orc"],["狼頭人","wolfman"],["狗頭人","dogman"],["虎頭人","tigerman"],["毒磨菇","mushroom"],["仙人掌","cactus"],["螳螂","mantis"]];
+  cases.forEach(([name,kind],i)=>{
+    const id=['','','','','','','wolf man','dog man','tiger man'][i]||'test id';
+    player.render({combat:true,opponent:{name:name+'('+id+')'}});
+    assert.equal(enemy.dataset.kind,kind,name);
+    assert.match(art.style.backgroundImage,/wild\.png/);
+    assert.equal(art.style.backgroundPosition,(-i%3*128)+'px '+(-Math.floor(i/3)*128)+'px');
+  });
+  for(const [name,kind] of [['半獸人(wildhuman)','orc'],['瘟鬼(plague ghost)','ghost'],['毒蘑菇','mushroom'],['幽冥鬼王(ghost king)','unknown'],['禿鷹王 張三(zhang san)','unknown'],['野狼(wolf)','wolf'],['野狗(dog)','dog'],['老虎(tiger)','tiger']]) {
+    player.render({combat:true,opponent:{name}});
+    assert.equal(enemy.dataset.kind,kind,name);
+  }
   dom.window.close();
 });

@@ -4,18 +4,54 @@ if (globalThis.CatworldCharacterAnimation) return;
 const WEAPONS = ['劍', '刀', '杖', '鞭', '拳套', '暗器'];
 // 外觀只是類型示意，沒有已知對應的名字不套用人形或獸類。
 const ENEMIES = [
-  ['huodu', /霍都|\bhuo du\b/i, 10, true],
-  ['captain', /隊長|\bcaptain\b/i, 11, true],
-  ['mongol', /蒙古兵|蒙古戰士|\bmongol\b/i, 9, true],
-  ['warrior', /戰士|武士|\bwarrior\b/i, 8, true],
-  ['junior-disciple', /第[四五六七八九十4-9]+代.*弟子/i, 6, true],
-  ['senior-disciple', /弟子|\bdisciple\b/i, 7, true],
-  ['dog', /野狗|\bdog\b/i, 0, true],
-  ['bat', /蝙蝠|\bbat\b/i, 1, true],
-  ['zombie', /腐屍|\bzombie\b|\bmarsh body\b/i, 2, true],
-  ['spider', /藍蜘|蜘蛛|\bspider\b/i, 3, true],
-  ['owl', /夜梟|貓頭鷹|\bowl\b/i, 4, true],
-  ['rat', /巨鼠|老鼠|\brat\b/i, 5, true],
+  ['vulture', /禿鷹(?=\s*(?:\(|$))/i, 0, 4],
+  ['stork', /鸛鳥(?=\s*(?:\(|$))/i, 1, 4],
+  ['paradise-bird', /天堂鳥(?=\s*(?:\(|$))/i, 2, 4],
+  ['ghost', /(?:怨靈|瘟鬼|餓死鬼|浴血鬼)(?=\s*(?:\(|$))/i, 3, 4],
+  ['ghoul', /食屍鬼(?=\s*(?:\(|$))/i, 4, 4],
+  ['orc', /獸人(?=\s*(?:\(|$))/i, 5, 4],
+  ['wolfman', /狼頭人(?=\s*(?:\(|$))/i, 6, 4],
+  ['dogman', /狗頭人(?=\s*(?:\(|$))/i, 7, 4],
+  ['tigerman', /虎頭人(?=\s*(?:\(|$))/i, 8, 4],
+  ['mushroom', /毒[磨蘑]菇(?=\s*(?:\(|$))/i, 9, 4],
+  ['cactus', /仙人掌(?=\s*(?:\(|$))/i, 10, 4],
+  ['mantis', /螳螂(?=\s*(?:\(|$))/i, 11, 4],
+  ['lion', /(?:獅子|獅王|狂獅)(?=\s*(?:\(|$))/i, 0, 3],
+  ['ape', /(?:猿猴|白猿|火猿)(?=\s*(?:\(|$))/i, 1, 3],
+  ['boar', /(?:山豬|野豬)(?=\s*(?:\(|$))/i, 2, 3],
+  ['deer', /(?:梅花鹿|小花鹿|野鹿|雪鹿)(?=\s*(?:\(|$))/i, 3, 3],
+  ['rabbit', /(?:雪兔|白兔|野兔)(?=\s*(?:\(|$))/i, 4, 3],
+  ['bee', /(?:玉蜂|殺人蜂)(?=\s*(?:\(|$))/i, 5, 3],
+  ['moth', /巨蛾(?=\s*(?:\(|$))/i, 6, 3],
+  ['lizard', /(?:綠蜥|蜥蜴)(?=\s*(?:\(|$))/i, 7, 3],
+  ['turtle', /(?:火龜|食人龜|魔龜)(?=\s*(?:\(|$))/i, 8, 3],
+  ['frog', /(?:青蛙|大肚蛙|毒蟾|蟾蜍)(?=\s*(?:\(|$))/i, 9, 3],
+  ['lobster', /龍蝦(?=\s*(?:\(|$))/i, 10, 3],
+  ['hermit-crab', /(?:寄居蟹|巨居蟹)(?=\s*(?:\(|$))/i, 11, 3],
+  ['skeleton', /骷髏|\bskeleton\b/i, 2, 2],
+  ['tree', /樹精(?!靈)|樹怪|\btree (?:ghost|monster)\b/i, 9, 2],
+  ['golem', /岩石怪|火焰石怪|守護石怪|唐家石人|\bstone (?:giant|man)\b/i, 10, 2],
+  ['plant', /食人花|嗜血花|\beatflower\b/i, 11, 2],
+  ['monk', /和尚|沙彌|掃地僧|知客僧|迎客僧|藥僧|僧人|頭陀|\b(?:monk|bonze)\b/i, 0, 2],
+  ['ninja', /忍者|浪人|\bninja\b|\bbakayaro\b/i, 1, 2],
+  ['bear', /黑熊|灰熊|\bbear\b/i, 3, 2],
+  ['leopard', /花豹|野豹|豹王|\bleopard\b/i, 4, 2],
+  ['scorpion', /沙蠍|火蠍|冰蠍|蠍子|魔蠍|\b(?:scorpion|scorpin)\b/i, 5, 2],
+  ['centipede', /蜈蚣|\bcentipede\b/i, 6, 2],
+  ['crocodile', /鱷魚(?:王)?(?=\s*(?:\(|$))|\bcrocodile\b/i, 7, 2],
+  ['crab', /^(?!.*(?:寄居蟹|巨居蟹|hermit crab)).*(?:螃蟹|招潮蟹|大閘蟹|花蟹|\bcrab\b)/i, 8, 2],
+  ['huodu', /霍都|\bhuo du\b/i, 10, 1],
+  ['captain', /隊長|\bcaptain\b/i, 11, 1],
+  ['mongol', /蒙古兵|蒙古戰士|\bmongol\b/i, 9, 1],
+  ['warrior', /戰士|武士|\bwarrior\b/i, 8, 1],
+  ['junior-disciple', /第[四五六七八九十4-9]+代.*弟子/i, 6, 1],
+  ['senior-disciple', /弟子|\bdisciple\b/i, 7, 1],
+  ['dog', /野狗|\bdog\b/i, 0, 1],
+  ['bat', /蝙蝠|\bbat\b/i, 1, 1],
+  ['zombie', /腐屍|\bzombie\b|\bmarsh body\b/i, 2, 1],
+  ['spider', /藍蜘|蜘蛛|\bspider\b/i, 3, 1],
+  ['owl', /夜梟|貓頭鷹|\bowl\b/i, 4, 1],
+  ['rat', /巨鼠|老鼠|\brat\b/i, 5, 1],
   ['wolf', /野狼|灰狼|白狼|黑狼|\bwolf\b/i, 0],
   ['tiger', /老虎|猛虎|白虎|\btiger\b/i, 1],
   ['snake', /毒蛇|青蛇|蟒蛇|眼鏡蛇|\bsnake\b/i, 2],
@@ -59,12 +95,12 @@ function createCombatTracker(startOf, endWords) {
 const STYLE = `
 .cw-character { margin:6px 0; border:1px solid #555; border-radius:8px; padding:6px; }
 .cw-character summary { cursor:pointer; }
-.cw-character-stage { display:flex; justify-content:center; background:#20232b; border-radius:6px; margin-top:6px; }
+.cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; }
 .cw-character-sprite { flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
 .cw-enemy { width:128px; flex:0 0 128px; text-align:center; }
 .cw-enemy[hidden] { display:none; }
 .cw-enemy-art { width:128px; height:128px; border-radius:12px; background-size:384px 256px; background-repeat:no-repeat; }
-.cw-enemy-name { font-size:12px; overflow-wrap:anywhere; }
+.cw-enemy-name { font-size:12px; overflow-wrap:anywhere; color:#fff; background:#18251bcc; border-radius:4px; }
 .cw-enemy-art:empty { line-height:128px; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-enemy-art { animation:cw-enemy .72s ease-in-out infinite; }
 @keyframes cw-enemy { 0%,100% {transform:translateX(0)} 55% {transform:translateX(5px) rotate(3deg)} }
@@ -73,7 +109,7 @@ const STYLE = `
 @keyframes cw-practice { from {background-position-x:0} to {background-position-x:-640px} }
 @keyframes cw-combat { from {background-position-x:-640px} to {background-position-x:-1280px} }
 `;
-function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '') {
+function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', sceneUrl = '', appearances = {}) {
   const doc = root.ownerDocument || root;
   const make = (tag, text) => { const node = doc.createElement(tag); if (text) node.textContent = text; return node; };
   const style = make('style', STYLE);
@@ -81,14 +117,23 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '') {
   box.className = 'cw-character';
   box.open = true;
   const title = make('summary', '角色動畫・待機');
-  const label = make('label', '角色：');
+  const label = make('label', '武器：');
   const select = make('select');
+  select.setAttribute('aria-label', '武器');
   WEAPONS.forEach(weapon => { const option = make('option', weapon); option.value = weapon; select.append(option); });
   label.append(select);
+  const appearanceLabel = make('label', '外觀：');
+  const appearanceSelect = make('select');
+  appearanceSelect.setAttribute('aria-label', '角色外觀');
+  const skins = { '預設':imageUrl, ...appearances };
+  Object.keys(skins).forEach(name => { const option = make('option', name); option.value = name; appearanceSelect.append(option); });
+  appearanceLabel.append(appearanceSelect);
+  appearanceLabel.hidden = Object.keys(appearances).length === 0;
   const motionLabel = make('label');
   const motion = make('input'); motion.type = 'checkbox';
   motionLabel.append(motion, doc.createTextNode('播放動畫'));
   const stage = make('div'); stage.className = 'cw-character-stage';
+  if (sceneUrl) stage.style.backgroundImage = `url("${sceneUrl}")`;
   const sprite = make('div'); sprite.className = 'cw-character-sprite';
   sprite.style.backgroundImage = `url("${imageUrl}")`;
   sprite.setAttribute('role', 'img');
@@ -96,7 +141,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '') {
   const enemyArt = make('div'); enemyArt.className = 'cw-enemy-art';
   const enemyName = make('div'); enemyName.className = 'cw-enemy-name';
   enemy.append(enemyArt, enemyName);
-  stage.append(sprite, enemy); box.append(title, label, motionLabel, stage);
+  stage.append(sprite, enemy); box.append(title, label, appearanceLabel, motionLabel, stage);
   root.append(style);
   (root.querySelector('.body') || root.body || root).prepend(box);
   let currentMode = 'idle';
@@ -104,7 +149,12 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '') {
     const index = Math.max(0, WEAPONS.indexOf(weapon));
     select.value = WEAPONS[index];
     sprite.style.setProperty('--row', `${-160 * index}px`);
-    sprite.setAttribute('aria-label', `${WEAPONS[index]}系角色`);
+    sprite.setAttribute('aria-label', `${appearanceSelect.value === '預設' ? '' : appearanceSelect.value}${WEAPONS[index]}系角色`);
+  }
+  function setAppearance(name) {
+    appearanceSelect.value = Object.hasOwn(skins, name) ? name : '預設';
+    sprite.style.backgroundImage = `url("${skins[appearanceSelect.value]}")`;
+    setWeapon(select.value);
   }
   function render({ combat = false, practice = false, paused = false, opponent = null } = {}) {
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
@@ -114,17 +164,18 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '') {
     enemy.hidden = !name;
     enemyName.textContent = name;
     const entry = ENEMIES.find(([, pattern]) => pattern.test(`${name} ${opponent?.id || ''}`));
-    const [kind, , frame = 0, extra = false] = entry || ['unknown'];
-    const url = extra ? extraMonsterUrl : monsterUrl;
+    const [kind, , frame = 0, sheet = 0] = entry || ['unknown'];
+    const url = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl][Number(sheet)];
     enemy.dataset.kind = kind;
     enemyArt.style.backgroundImage = entry && url ? `url("${url}")` : 'none';
-    enemyArt.style.backgroundSize = `384px ${extra ? 512 : 256}px`;
+    enemyArt.style.backgroundSize = `384px ${sheet ? 512 : 256}px`;
     enemyArt.style.backgroundPosition = `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px`;
     enemyArt.textContent = entry && url ? '' : '外觀待補';
     enemyArt.setAttribute('role', 'img');
     enemyArt.setAttribute('aria-label', entry && url ? `${name}（外觀示意）` : '外觀待補');
   }
   select.addEventListener('change', () => setWeapon(select.value));
+  appearanceSelect.addEventListener('change', () => setAppearance(appearanceSelect.value));
   function setMotion(enabled) {
     motion.checked = Boolean(enabled);
     box.dataset.animate = String(motion.checked);
@@ -132,7 +183,99 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '') {
   motion.addEventListener('change', () => setMotion(motion.checked));
   setMotion(!doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   setWeapon('劍'); render();
-  return { setWeapon, render, setMotion };
+  return { setWeapon, setAppearance, render, setMotion };
 }
-globalThis.CatworldCharacterAnimation = { WEAPONS, attach, createCombatTracker };
+// 動畫留在遊戲頁，主控制面板收合或移入置頂視窗都不會帶走它。
+function attachFloating(root, ...urls) {
+  const doc = root.ownerDocument;
+  const win = doc.defaultView;
+  const key = 'characterPanelUi';
+  const enabledKey = 'characterAnimationEnabled';
+  const store = win.chrome.storage.local;
+  const host = doc.createElement('div');
+  host.id = 'catworld-character-panel';
+  host.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483646;max-width:100vw;';
+  const shadow = host.attachShadow({ mode:'open' });
+  // 遊戲的 window.onclick 會把焦點搶回指令列，不能讓它關掉原生下拉選單。
+  shadow.addEventListener('click', event => event.stopPropagation());
+  const style = doc.createElement('style');
+  style.textContent = ':host{color:#eee;font:13px Arial,sans-serif} .window{width:310px;max-width:100vw;background:#252830;border:1px solid #666;border-radius:8px;box-sizing:border-box;box-shadow:0 3px 16px #0008;max-height:100vh;overflow:auto} .bar{display:flex;align-items:center;gap:8px;padding:7px;cursor:move;touch-action:none;user-select:none} .bar span{flex:1} button,select{font:inherit} button{cursor:pointer} .cw-character{margin:0 6px 6px}';
+  const frame = doc.createElement('div'); frame.className = 'window';
+  const bar = doc.createElement('div'); bar.className = 'bar';
+  const label = doc.createElement('span'); label.textContent = '角色動畫';
+  const close = doc.createElement('button'); close.textContent = '×'; close.setAttribute('aria-label','關閉角色動畫');
+  bar.append(label, close); frame.append(bar); shadow.append(style, frame);
+  const api = attach(frame, ...urls);
+  frame.prepend(bar);
+  const box = frame.querySelector('.cw-character');
+  doc.documentElement.append(host);
+  const ui = { left:null, top:null, collapsed:false };
+  let enabled = false;
+  let changed = false;
+  const save = () => { changed = true; store.set({ [key]:{ ...ui } }).catch(() => {}); };
+  function place() {
+    if (host.hidden) return;
+    const r = host.getBoundingClientRect();
+    const width = doc.documentElement.clientWidth || win.innerWidth;
+    const height = doc.documentElement.clientHeight || win.innerHeight;
+    if (Number.isFinite(ui.left) && Number.isFinite(ui.top)) {
+      host.style.left = `${Math.max(0, Math.min(ui.left, width - r.width))}px`;
+      host.style.top = `${Math.max(0, Math.min(ui.top, height - r.height))}px`;
+      host.style.right = host.style.bottom = 'auto';
+    }
+  }
+  function show() {
+    host.hidden = !enabled;
+    box.open = enabled && !ui.collapsed;
+    place();
+  }
+  close.addEventListener('click', () => {
+    enabled = false; show();
+    store.set({ [enabledKey]:false }).catch(() => {});
+  });
+  box.addEventListener('toggle', () => {
+    if (enabled && ui.collapsed === box.open) { ui.collapsed = !box.open; save(); }
+    place();
+  });
+  bar.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    e.preventDefault();
+    const r = host.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    bar.setPointerCapture(e.pointerId);
+    const move = ev => { ui.left = ev.clientX - x; ui.top = ev.clientY - y; place(); };
+    const end = () => {
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', end);
+      bar.removeEventListener('pointercancel', end);
+      const r = host.getBoundingClientRect(); ui.left = r.left; ui.top = r.top; save();
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', end);
+    bar.addEventListener('pointercancel', end);
+  });
+  win.addEventListener('resize', place);
+  const onChanged = (changes, area) => {
+    if (area !== 'local' || !changes[enabledKey]) return;
+    changed = true;
+    enabled = changes[enabledKey].newValue === true;
+    if (enabled) ui.collapsed = false;
+    show();
+  };
+  win.chrome.storage.onChanged.addListener(onChanged);
+  store.get([key, enabledKey]).then(data => {
+    if (!changed) {
+      Object.assign(ui, data[key]);
+      enabled = data[enabledKey] === true;
+      show();
+    }
+  }).catch(() => {});
+  show();
+  return {
+    ...api,
+    render(state) { api.render(state); place(); },
+    destroy() { win.removeEventListener('resize', place); win.chrome.storage.onChanged.removeListener?.(onChanged); host.remove(); },
+  };
+}
+globalThis.CatworldCharacterAnimation = { WEAPONS, attach, attachFloating, createCombatTracker };
 })();

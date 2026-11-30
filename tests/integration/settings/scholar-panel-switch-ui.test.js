@@ -58,6 +58,18 @@ async function boot(store = {}, { game = null } = {}) {
 const box = doc => doc.getElementById('featureScholar');
 const fire = (doc, el) => el.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
 
+ui('角色動畫預設關閉，輔助功能開關可保存開啟與關閉', async () => {
+  const { dom, doc, store } = await boot();
+  try {
+    const animation = doc.getElementById('characterAnimationEnabled');
+    assert.equal(animation.checked, false);
+    animation.checked = true; fire(doc, animation);
+    assert.ok(await waitFor(() => store.characterAnimationEnabled === true));
+    animation.checked = false; fire(doc, animation);
+    assert.ok(await waitFor(() => store.characterAnimationEnabled === false));
+  } finally { dom.window.close(); }
+});
+
 ui('the checkbox sits in the 六脈神劍 group and is on when the key is missing', async () => {
   const { dom, doc } = await boot();
   try {
