@@ -256,3 +256,12 @@ test('the captured move arts are part of the exported accumulated data', () => {
   const data = B.exportData({ moveArts: { 'a/b': { skill: 'a' } } }, { blocks: ['data'] });
   assert.deepEqual(data.blocks.data.moveArts, { 'a/b': { skill: 'a' } });
 });
+
+test('downloaded character images (index and per-image keys) are never exported or imported', () => {
+  const images = { characterAssets: { files: { a: { sha256: 'x', size: 1 } } }, 'characterAsset:a': 'data:image/png;base64,AAAA', settings: { a: 1 } };
+  const text = B.exportText(images, { secrets: true, version: '1', now: FIXED_NOW });
+  assert.ok(!text.includes('characterAsset'));
+  const imported = check(exported({ blocks: { timer: { settings: { a: 1 }, characterAssets: {}, 'characterAsset:a': 'x' } } }));
+  assert.equal(imported.ok, true);
+  assert.deepEqual(Object.keys(imported.data.blocks.timer), ['settings']);
+});

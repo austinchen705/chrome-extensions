@@ -514,6 +514,24 @@ animationSwitch.addEventListener('change', () => chrome.storage.local.set({ char
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.characterAnimationEnabled) animationSwitch.checked = changes.characterAnimationEnabled.newValue === true;
 });
+// 已下載的角色圖存在 chrome.storage.local（索引＋每張圖一個鍵）；關掉動畫不刪，只有這顆按鈕會清
+const CA = globalThis.CatworldCharacterAssets;
+const assetsSizeText = $('characterAssetsSize');
+const showAssetsSize = index => {
+  const bytes = Object.values(index?.files ?? {}).reduce((sum, file) => sum + (Number(file?.size) || 0), 0);
+  assetsSizeText.textContent = bytes > 0 ? `已下載 ${(bytes / 1048576).toFixed(1)} MB` : '尚未下載';
+};
+chrome.storage.local.get(CA.INDEX_KEY).then(data => showAssetsSize(data[CA.INDEX_KEY]));
+$('characterAssetsDelete').addEventListener('click', async () => {
+  const data = await chrome.storage.local.get(CA.INDEX_KEY);
+  // 索引可能漏記或殘留，所以名單與索引兩邊的圖鍵都清
+  const names = new Set([...CA.NAMES, ...Object.keys(data[CA.INDEX_KEY]?.files ?? {})]);
+  await chrome.storage.local.remove([CA.INDEX_KEY, ...[...names].map(CA.imageKey)]);
+  showAssetsSize(null);
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[CA.INDEX_KEY]) showAssetsSize(changes[CA.INDEX_KEY].newValue);
+});
 const FEATURE_BOXES = { mobs: 'featureMobs', items: 'featureItems', riddles: 'featureRiddles', shop: 'featureShop', skills: 'featureSkills', hunt: 'featureHunt', masters: 'featureMasters', whisper: 'featureWhisper', forceCap: 'featureForceCap', scholar: 'featureScholar' };
 // 缺值＝開的功能（其他都是缺值＝關）
 const FEATURE_DEFAULT_ON = new Set(['whisper', 'forceCap', 'scholar']);

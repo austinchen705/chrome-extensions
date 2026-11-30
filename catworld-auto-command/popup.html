@@ -299,6 +299,7 @@
         <summary>輔助功能（預設全部關閉）</summary>
         <div class="hint tight">勾了遊戲頁面板才會出現對應的列，改了馬上生效：</div>
         <label class="check"><input id="characterAnimationEnabled" type="checkbox"> 顯示角色動畫（獨立浮動面板，可拖曳與收合；預設關閉）</label>
+        <div class="hint tight"><span id="characterAssetsSize">尚未下載</span> <button id="characterAssetsDelete" type="button">刪除已下載的圖</button></div>
         <label class="check"><input id="featureMobs" type="checkbox"> 怪物查詢（適合的怪、怪物出現提示、走過去）</label>
         <label class="check"><input id="featureItems" type="checkbox"> 無名物品鑑定提示與裝備比較</label>
         <label class="check"><input id="featureRiddles" type="checkbox"> 解謎清單</label>
@@ -680,6 +681,7 @@
   <script src="cloud-sync.js"></script>
   <script src="force-cap.js"></script>
   <script src="update-check.js"></script>
+  <script src="character-assets.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
