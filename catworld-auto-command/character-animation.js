@@ -103,6 +103,8 @@ const STYLE = `
 .cw-enemy-art { width:128px; height:128px; border-radius:12px; background-size:384px 256px; background-repeat:no-repeat; }
 .cw-enemy-name { font-size:12px; overflow-wrap:anywhere; color:#fff; background:#18251bcc; border-radius:4px; }
 .cw-enemy-art:empty { line-height:128px; }
+/* 沒有對應圖時顯示「外觀待補」：深底白字加虛線框，疊在山林背景上也看得清楚 */
+.cw-enemy-art:not(:empty) { box-sizing:border-box; display:flex; align-items:center; justify-content:center; margin:28px auto; width:96px; height:72px; color:#fff; font-size:15px; font-weight:700; background:#18251bd9; border:2px dashed #ffffffaa; border-radius:8px; text-shadow:0 1px 2px #000; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-enemy-art { animation:cw-enemy .72s ease-in-out infinite; }
 @keyframes cw-enemy { 0%,100% {transform:translateX(0)} 55% {transform:translateX(5px) rotate(3deg)} }
 .cw-character[open][data-animate="true"][data-mode="practice"] .cw-character-sprite { animation:cw-practice 1.2s steps(4) infinite; }
