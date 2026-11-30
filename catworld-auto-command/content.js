@@ -2328,6 +2328,8 @@ function initPanel() {
       .hunt-pick-list { max-height: 150px; overflow-y: auto; font-size: 14px; }
       .hunt-pick-list label { display: block; cursor: pointer; }
       .collapsed .body { display: none; }
+      .controls-collapsed .controls { display: none; }
+      .sum-line .ctl-toggle { all: unset; cursor: pointer; width: 18px; text-align: center; padding-top: 3px; }
       /* 面板在置頂浮窗裡（宿主帶 data-pip）：拖曳與收合沒有意義（視窗可以自己縮放），而且收合過的面板在浮窗裡不能卡在收合 */
       :host([data-pip]) .toggle { display: none; }
       :host([data-pip]) .head { cursor: default; }
@@ -2336,6 +2338,8 @@ function initPanel() {
     <div class="panel">
       <div class="head"><span class="dot"></span><span class="label"></span><button class="confirm" hidden title="停止提示音與標題閃爍">確認</button><button class="pip" title="用永遠置頂的小視窗顯示面板" aria-label="置頂"><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H3.5a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V9"/><path d="M9.5 2.5h4v4M13.5 2.5l-6 6"/></svg><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H3.5a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V9"/><path d="M11.5 8.5h-4v-4M7.5 8.5l6-6"/></svg></button><button class="gear" title="開啟／關閉設定頁">⚙</button><button class="toggle" title="收合／展開">–</button></div>
       <div class="body">
+        <div class="line sum-line"><button class="ctl-toggle" title="收合／展開定時、隨機、Idle、觸發">▾</button><span class="t">定時／隨機／Idle／觸發</span><span class="s sum-text"></span></div>
+        <div class="controls">
         <div class="line"><span class="t">定時</span><span class="s timer-text"></span>
           <span class="mini"><button class="start">開始</button><button class="stop">停止</button></span></div>
         <div class="line"><span class="t">隨機</span><span class="s random-text"></span>
@@ -2344,6 +2348,7 @@ function initPanel() {
           <span class="mini"><button class="istart">開始</button><button class="istop">停止</button></span></div>
         ${groupList.map(group => `<div class="line" data-group="${group.id}"><span class="t">${group.name}</span><span class="s trigger-text"></span>
           <span class="mini"><button class="tstart">開始</button><button class="tstop">停止</button></span></div>`).join('\n        ')}
+        </div>
         <div class="line macro-line"><span class="t">巨集</span><span class="s macro-text"></span>
           <span class="mini"><button class="mstop">停止</button></span></div>
         <div class="line hunt-line"><span class="t">巡怪</span><span class="s hunt-text"></span>
@@ -2356,7 +2361,7 @@ function initPanel() {
   const $ = selector => root.querySelector(selector);
   panel = {
     box: $('.panel'), dot: $('.dot'), label: $('.label'),
-    timerText: $('.timer-text'),
+    timerText: $('.timer-text'), sumText: $('.sum-text'),
     groups: Object.fromEntries(groupList.map(group => {
       const row = $(`[data-group="${group.id}"]`);
       return [group.id, { text: row.querySelector('.trigger-text'), start: row.querySelector('.tstart'), stop: row.querySelector('.tstop') }];
@@ -2562,7 +2567,11 @@ function initPanel() {
   $('.gear').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'TOGGLE_SETTINGS' }));
 
   const saveUi = ui => chrome.storage.local.set({ [PANEL_UI_KEY]: { ...ui } });
-  const ui = { left: null, top: null, collapsed: false };
+  const ui = { left: null, top: null, collapsed: false, controlsCollapsed: false };
+  const showControls = () => {
+    panel.box.classList.toggle('controls-collapsed', ui.controlsCollapsed);
+    $('.ctl-toggle').textContent = ui.controlsCollapsed ? '▸' : '▾';
+  };
   // 依面板目前的實際大小夾在可視範圍內（收合後尺寸會變）
   const place = (left, top) => {
     const { width, height } = host.getBoundingClientRect();
@@ -2646,6 +2655,12 @@ function initPanel() {
     replace();
     saveUi(ui);
   });
+  $('.ctl-toggle').addEventListener('click', () => {
+    ui.controlsCollapsed = !ui.controlsCollapsed;
+    showControls();
+    replace();
+    saveUi(ui);
+  });
   $('.head').addEventListener('pointerdown', e => {
     if (e.target.closest('.toggle, .gear, .confirm, .pip')) return;
     // 面板在置頂浮窗裡時不能拖：座標是浮窗的，會被存成面板位置、之後主頁面的位置就壞了
@@ -2673,6 +2688,7 @@ function initPanel() {
     if (ui.left !== null && ui.top !== null) place(ui.left, ui.top);
     panel.box.classList.toggle('collapsed', ui.collapsed);
     $('.toggle').textContent = ui.collapsed ? '+' : '–';
+    showControls();
   });
 
   document.documentElement.append(host);
@@ -2777,6 +2793,12 @@ function renderPanel() {
     row.start.disabled = group.on;
     row.stop.disabled = !group.on;
   });
+  // 摘要列：沿用上面各列的「在跑」判斷（running、randomRunning、idleState、group.on），警報沿用觸發摘要的 anyAlert
+  const runningNames = [running && '定時', randomRunning && '隨機', idleState && 'Idle', ...groupList.filter(group => group.on).map(group => group.name)].filter(Boolean);
+  const sumText = runningNames.length ? `${runningNames.join('、')} 執行中` : '都沒在跑';
+  if (panel.sumText.textContent !== sumText) changed = true;
+  panel.sumText.textContent = sumText;
+  panel.sumText.classList.toggle('alert', anyAlert);
   if (changed) panel.replace();
   const macro = macroSummary();
   const macroText = macro?.text ?? '';
