@@ -2277,7 +2277,8 @@ function initPanel() {
       :host { all: initial; }
       .panel { width: 310px; background: rgba(28,28,30,.93); color: #eee; border-radius: 12px;
         font: 16px/1.5 system-ui, -apple-system, "Microsoft JhengHei", sans-serif;
-        box-shadow: 0 4px 16px rgba(0,0,0,.4); user-select: none; }
+        box-shadow: 0 4px 16px rgba(0,0,0,.4); user-select: none;
+        display: flex; flex-direction: column; max-height: calc(100vh - 24px); }
       .head { display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: move; }
       .dot { width: 12px; height: 12px; border-radius: 50%; background: #777; flex: none; }
       .dot.on { background: #3ecf6e; }
@@ -2295,7 +2296,8 @@ function initPanel() {
       .confirm[hidden] { display: none; }
       .gear { font-size: 18px; }
       .gear:hover, .toggle:hover, .pip:hover { color: #fff; }
-      .body { padding: 0 12px 12px; }
+      /* 面板比視窗高時標題列固定、內容捲動（動畫、裝備比較、怪清單展開都可能超過一個畫面） */
+      .body { padding: 0 12px 12px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #666 transparent; }
       .line { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
       .line .t { font-weight: 600; min-width: 40px; padding-top: 3px; }
       .line .s { flex: 1; min-width: 0; color: #bbb; font-size: 15px; overflow-wrap: anywhere; white-space: pre-line; padding-top: 4px; }
