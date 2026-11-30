@@ -299,13 +299,27 @@ const GMCP_LOCATION_KEY = 'gmcpLocation';
 let gmcpLocationOn = true; // 儲存裡缺值＝開
 let gmcpPlace = null; // 這次連線最近一筆 room.location：{ area, room, instance }
 let gmcpConn = 0; // 連線序號：每收到 auto-login.username 加一
+let gmcpPlayers = {}; // 這次連線 map.sync／map.update 給的玩家：{ 區域: { 房間: [ID…] } }（收過的區域才有表）
+let gmcpOwnId = ''; // char.id：自己的 ID，map.update 的名單裡也有自己，要排除
 const gmcpTitles = {}; // map.data 的 name → title（區域名稱）
 function gmcpTrackLocation(entry) {
-  if (entry.type === 'auto-login.username') { gmcpConn += 1; gmcpPlace = null; return; } // 隱藏的訊息只有類型，界線只需要類型
+  if (entry.type === 'auto-login.username') { gmcpConn += 1; gmcpPlace = null; gmcpPlayers = {}; gmcpOwnId = ''; return; } // 隱藏的訊息只有類型，界線只需要類型
   if (entry.redacted || typeof entry.data !== 'string') return;
-  if (entry.type !== 'room.location' && entry.type !== 'map.data') return;
+  if (entry.type === 'char.id') { gmcpOwnId = entry.data.trim(); return; } // 裸字串，不是 JSON
+  if (entry.type !== 'room.location' && entry.type !== 'map.data' && entry.type !== 'map.sync' && entry.type !== 'map.update') return;
   let data;
   try { data = JSON.parse(entry.data); } catch { return; }
+  if (entry.type === 'map.sync' || entry.type === 'map.update') {
+    const name = data?.name;
+    if (typeof name !== 'string' || !name) return;
+    const idsOf = list => (Array.isArray(list) ? list.filter(id => typeof id === 'string' && id) : []);
+    if (entry.type === 'map.sync') { // 整區的快照：換掉這一區的表
+      gmcpPlayers[name] = Object.fromEntries(Object.entries(data.players && typeof data.players === 'object' ? data.players : {}).map(([room, list]) => [room, idsOf(list)]));
+    } else if (typeof data.code === 'string' || typeof data.code === 'number') { // 單一房間目前完整的名單，空陣列＝沒人了
+      (gmcpPlayers[name] ??= {})[String(data.code)] = idsOf(data.players);
+    }
+    return;
+  }
   if (entry.type === 'map.data') {
     if (typeof data?.name === 'string' && typeof data.title === 'string' && data.title) gmcpTitles[data.name] = data.title;
     return;
@@ -2006,6 +2020,11 @@ hunt = CatworldMapHunt.create({
   locating: gmcpLocating,
   // 地圖視窗上那一格有玩家（B5 粉紅底、title 是玩家 ID 以逗號隔開）：回 ID 陣列（可能是空的）；沒有玩家、找不到那一格、那一區沒顯示都回 null（沒有資訊不算有人）
   mapPlayers: (area, room) => {
+    // 有伺服器的位置、而且這次連線收過這一區的玩家表、這一區就是角色所在的區：讀伺服器的名單（排除自己）；否則看地圖視窗
+    if (gmcpLocation()?.area === area && gmcpPlayers[area]) {
+      const ids = (gmcpPlayers[area][room] ?? []).filter(id => id !== gmcpOwnId);
+      return ids.length ? ids : null;
+    }
     const cell = document.getElementById(`m-${area}-${room}`);
     if (!cell || cell.closest('.invisible')) return null;
     const ids = (cell.getAttribute('title') ?? '').split(',').map(id => id.trim()).filter(Boolean);
@@ -2487,6 +2506,7 @@ function initPanel() {
       readPicks: async () => (await chrome.storage.local.get(CatworldMapHuntUI.PICKS_KEY))[CatworldMapHuntUI.PICKS_KEY],
       writePicks: picks => chrome.storage.local.set({ [CatworldMapHuntUI.PICKS_KEY]: picks }),
       relayout: () => panel.replace(),
+      currentArea: () => gmcpLocation()?.area,
     });
   } catch (error) {
     console.error('[catworld] 選怪清單初始化失敗', error);

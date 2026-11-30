@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { ui, boot: bootPage, sleep, waitFor } = require('../../helpers/game-page');
-const { SCALE, boot, MOB, mobsAt, world, huntText, click, huntLog } = require('../../helpers/map-hunt-world');
+const { SCALE, boot, MOB, mobsAt, world, huntText, click, huntLog, panelRoot, pickBoxes, openPicker } = require('../../helpers/map-hunt-world');
 
 const SOURCE = 'catworld-auto-command/gmcp';
 const gmcp = (page, type, data) => page.w.dispatchEvent(new page.w.MessageEvent('message', {
@@ -276,5 +276,108 @@ ui('without gmcp a hidden map area leaves the hunt unable to read its room and i
     click(page, '.hstart');
     await sleep(300);
     assert.doesNotMatch(huntText(page), /巡完了/);
+  } finally { page.close(); }
+});
+
+// ---- 「選怪」清單與「有玩家就延後」讀伺服器的資料（map.sync、map.update、char.id）----
+const MOB_LINE = `${MOB} 在這裡`;
+const sync = (page, players, name = 't') => gmcp(page, 'map.sync', { players, name });
+const update = (page, code, players, name = 't') => gmcp(page, 'map.update', { players, name, code });
+const own = (page, id = 'me') => gmcp(page, 'char.id', id); // 真實的 char.id 是裸字串，不是 JSON
+
+ui('gmcp: the picking list uses the area the server gave, so it works with the map window hidden', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    world(page, { at: 'a' });
+    page.w.document.getElementById('m-t').classList.add('invisible');
+    located(page, 'a');
+    await openPicker(page, MOB);
+  } finally { page.close(); }
+});
+
+ui('without gmcp a hidden map window leaves the picking list with the no-area message', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    world(page, { at: 'a' });
+    page.w.document.getElementById('m-t').classList.add('invisible');
+    click(page, '.hpick');
+    assert.ok(await waitFor(() => /讀不到目前的區域/.test(panelRoot(page).querySelector('.hunt-pick-list').textContent), 2000));
+    assert.equal(pickBoxes(page).length, 0);
+  } finally { page.close(); }
+});
+
+// 地圖視窗看不到、位置與玩家都從伺服器來；d 是目標，b 是另一個目標（沒人）
+const playersWorld = (page, extra = {}) => {
+  page.store.mapMonsters = mobsAt('b', 'd');
+  picks(page);
+  return gmcpWorld(page, { looks: { b: { lines: [MOB_LINE] }, d: { lines: [MOB_LINE] } }, ...extra });
+};
+
+ui('gmcp: map.sync players in a target room defer it and the hunt log says so, with the map window hidden', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    const game = playersWorld(page);
+    sync(page, { d: ['mahaha'], zz: ['x'] });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.ok(!game.log.includes('gc') || game.at !== 'd', huntText(page));
+    const log = await huntLog(page);
+    assert.match(log, /t\/d 延後 地圖顯示有玩家 mahaha，這一輪最後再看/);
+    assert.match(log, /t\/d 略過 地圖顯示有玩家 mahaha/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: map.update with an empty list clears the room, so it is not deferred', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    playersWorld(page);
+    sync(page, { d: ['mahaha'] });
+    update(page, 'd', []);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.doesNotMatch(await huntLog(page), /地圖顯示有玩家/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: map.update with players sets that room, and the own char.id is not counted as another player', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    playersWorld(page);
+    sync(page, {});
+    own(page, 'me');
+    update(page, 'd', ['me']);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.doesNotMatch(await huntLog(page), /地圖顯示有玩家/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: players from map.update (room not in the earlier snapshot) and from another area are treated correctly', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    playersWorld(page);
+    sync(page, { b: ['someone'] }, 'other'); // 別的區域的人不影響這一區；這一區還沒有表，退回地圖視窗（沒有玩家）
+    update(page, 'd', ['me', 'mahaha']);
+    own(page, 'me');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    const log = await huntLog(page);
+    assert.match(log, /t\/d 延後 地圖顯示有玩家 mahaha，/);
+    assert.doesNotMatch(log, /someone/);
+  } finally { page.close(); }
+});
+
+ui('gmcp: a new connection (auto-login.username) drops the player tables and the map window decides again', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    playersWorld(page);
+    sync(page, { d: ['mahaha'] });
+    redacted(page, 'auto-login.username');
+    located(page, 'a');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
+    assert.doesNotMatch(await huntLog(page), /地圖顯示有玩家/);
   } finally { page.close(); }
 });

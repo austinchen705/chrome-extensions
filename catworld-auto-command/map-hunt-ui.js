@@ -44,13 +44,13 @@ function attach(root, deps) {
   showCount();
 
   async function refresh() {
-    area = visibleArea(document);
+    area = deps.currentArea?.() || visibleArea(document); // 有伺服器的位置就用它的區域，地圖視窗關著也行
     const store = await deps.readStore();
     const mobs = area ? mobsOfArea(store, area) : [];
     picked = pickedFor(await deps.readPicks(), area).filter(name => mobs.includes(name));
     showCount();
     if (!mobs.length) {
-      list.textContent = area ? '這個區域還沒有蒐集到怪（走過去、看到怪物行就會記下來）' : '地圖視窗沒有開，或讀不到目前的區域';
+      list.textContent = area ? '這個區域還沒有蒐集到怪（走過去、看到怪物行就會記下來）' : '讀不到目前的區域（地圖視窗沒有開，伺服器也還沒給位置）';
       deps.relayout();
       return;
     }
