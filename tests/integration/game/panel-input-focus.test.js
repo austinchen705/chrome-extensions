@@ -1,6 +1,31 @@
 const assert = require('node:assert/strict');
 const { ui, boot } = require('../../helpers/game-page');
 
+ui('角色選單在自動送指令期間不失焦，遊戲全選指令也不關閉選單', async () => {
+  const page = await boot({initialStore:{characterAnimationEnabled:true}});
+  try {
+    const root = page.w.document.getElementById('catworld-character-panel').shadowRoot;
+    const input = page.w.document.querySelector('#input');
+    const originalFocus = input.focus;
+    const originalSelect = input.select;
+    input.form.addEventListener('submit', () => { input.focus(); input.select(); });
+    for (const label of ['角色外觀', '武器']) {
+      const select = root.querySelector(`[aria-label="${label}"]`);
+      select.focus();
+      let blurs = 0;
+      select.addEventListener('blur', () => { blurs++; });
+      const result = await page.ask({type:'TEST',command:'look'});
+      assert.equal(result.ok,true);
+      assert.equal(blurs,0,`${label} 不可先失焦再恢復`);
+      assert.equal(root.activeElement,select);
+      assert.equal(page.sent.at(-1),'look');
+      assert.equal(input.focus,originalFocus);
+      assert.equal(input.select,originalSelect);
+      assert.equal(input.disabled,false);
+    }
+  } finally { page.close(); }
+});
+
 ui('怪物、解謎、拜師搜尋在新輸出及自動送指令後保留焦點與選取文字', async () => {
   const page = await boot({initialStore:{zapFeatures:{mobs:true,riddles:true,masters:true}}});
   try {

@@ -1066,11 +1066,18 @@ function sendCommand(command, { answer = false } = {}) {
   const restoreFocus = focused?.matches('input, textarea, select') ? focused : null;
   const restoreSelection = restoreFocus && typeof restoreFocus.selectionStart === 'number'
     ? [restoreFocus.selectionStart, restoreFocus.selectionEnd, restoreFocus.selectionDirection] : null;
-  input.focus();
+  if (!restoreFocus) input.focus();
   input.value = CatworldTimer.commandText(command);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   sendingOwn = true;
-  try { input.form.requestSubmit(); } finally { sendingOwn = false; }
+  // 原生下拉選單失焦就會關閉，事後 focus 無法復原；送出期間也阻止遊戲的全選動作搶焦點。
+  // disabled 是跨 isolated/main world 共用的 DOM 狀態；遊戲仍直接讀取 input.value 送出。
+  const inputDisabled = input.disabled;
+  if (restoreFocus) input.disabled = true;
+  try { input.form.requestSubmit(); } finally {
+    input.disabled = inputDisabled;
+    sendingOwn = false;
+  }
   // 遊戲送出後會清空輸入框或全選剛送出的指令，把使用者原本正在輸入的文字還回去
   if (typed) {
     input.value = typed;
@@ -2389,7 +2396,7 @@ function initPanel() {
     confirm: $('.confirm'),
   };
   try {
-    characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, chrome.runtime.getURL('assets/characters.png'), chrome.runtime.getURL('assets/monsters.png'), chrome.runtime.getURL('assets/monsters-extra.png'), chrome.runtime.getURL('assets/monsters-batch3.png'), chrome.runtime.getURL('assets/monsters-common.png'), chrome.runtime.getURL('assets/monsters-wild.png'), chrome.runtime.getURL('assets/battle-forest.png'), { '熊大':chrome.runtime.getURL('assets/player-bear.png'), '猴大':chrome.runtime.getURL('assets/player-monkey.png'), '小馬怪':chrome.runtime.getURL('assets/player-horse.png'), '筍大':chrome.runtime.getURL('assets/player-bamboo.png') });
+    characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, chrome.runtime.getURL('assets/characters.png'), chrome.runtime.getURL('assets/monsters.png'), chrome.runtime.getURL('assets/monsters-extra.png'), chrome.runtime.getURL('assets/monsters-batch3.png'), chrome.runtime.getURL('assets/monsters-common.png'), chrome.runtime.getURL('assets/monsters-wild.png'), chrome.runtime.getURL('assets/battle-forest.png'), { '熊大':chrome.runtime.getURL('assets/player-bear.png'), '猴大':chrome.runtime.getURL('assets/player-monkey.png'), '小馬怪':chrome.runtime.getURL('assets/player-horse.png'), '筍大':chrome.runtime.getURL('assets/player-bamboo.png'), 'Fenrir':{practice:chrome.runtime.getURL('assets/player-fenrir-practice.png'),combat:chrome.runtime.getURL('assets/player-fenrir-combat.png')}, 'Mukoda':{practice:chrome.runtime.getURL('assets/player-mukoda-practice.png'),combat:chrome.runtime.getURL('assets/player-mukoda-combat.png')} });
     chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'local' && changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);

@@ -5,6 +5,34 @@ const { JSDOM } = require('jsdom');
 const { ui, boot, waitFor } = require('../../helpers/game-page');
 const Hunt = require('../../helpers/map-hunt-world');
 
+test('八格角色依模式換圖，六系列不變，切回舊角色仍為四格', () => {
+  const dom=new JSDOM('<div></div>',{runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const api=dom.window.CatworldCharacterAnimation;
+  const skins={Fenrir:{practice:'wolf-practice.png',combat:'wolf-combat.png'},Mukoda:{practice:'cook-practice.png',combat:'cook-combat.png'},'熊大':'bear.png'};
+  const player=api.attach(dom.window.document.body,'hero.png','','','','','','',skins);
+  const sprite=dom.window.document.querySelector('.cw-character-sprite');
+  for(const name of ['Fenrir','Mukoda']) {
+    player.setAppearance(name);
+    api.WEAPONS.forEach((weapon,i)=>{
+      player.setWeapon(weapon);
+      for(const [state,url] of [[{practice:true},skins[name].practice],[{combat:true},skins[name].combat],[{combat:true,paused:true},skins[name].practice],[{},skins[name].practice]]) {
+        player.render(state);
+        assert.equal(sprite.dataset.frames,'8');
+        assert.ok(sprite.style.backgroundImage.includes(url));
+        assert.equal(sprite.style.getPropertyValue('--row'),(-160*i)+'px');
+      }
+    });
+  }
+  player.render({combat:true});player.setAppearance('熊大');
+  assert.equal(sprite.dataset.frames,'4');
+  assert.ok(sprite.style.backgroundImage.includes('bear.png'));
+  player.setAppearance('預設');
+  assert.equal(sprite.dataset.frames,'4');
+  assert.ok(sprite.style.backgroundImage.includes('hero.png'));
+  dom.window.close();
+});
+
 ui('重新載入恢復外觀、武器與播放選擇，主要武器不覆蓋手動選擇', async () => {
   const page = await boot({initialStore:{mainWeapon:'劍',characterAnimationEnabled:true}});
   let saved;

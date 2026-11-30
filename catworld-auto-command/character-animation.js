@@ -96,7 +96,7 @@ const STYLE = `
 .cw-character { margin:6px 0; border:1px solid #555; border-radius:8px; padding:6px; }
 .cw-character summary { cursor:pointer; }
 .cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; }
-.cw-character-sprite { flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
+.cw-character-sprite { pointer-events:none; flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
 .cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
 .cw-enemy { width:128px; flex:0 0 128px; text-align:center; }
 .cw-enemy[hidden] { display:none; }
@@ -111,6 +111,9 @@ const STYLE = `
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite { animation:cw-combat .72s steps(4) infinite; }
 @keyframes cw-practice { from {background-position-x:0} to {background-position-x:-640px} }
 @keyframes cw-combat { from {background-position-x:-640px} to {background-position-x:-1280px} }
+.cw-character[open][data-animate="true"][data-mode="practice"] .cw-character-sprite[data-frames="8"] { animation:cw-eight 1.6s steps(8) infinite; }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"] { animation:cw-eight .96s steps(8) infinite; }
+@keyframes cw-eight { from {background-position-x:0} to {background-position-x:-1280px} }
 `;
 function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', sceneUrl = '', appearances = {}) {
   const doc = root.ownerDocument || root;
@@ -148,6 +151,14 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   root.append(style);
   (root.querySelector('.body') || root.body || root).prepend(box);
   let currentMode = 'idle';
+  function updateAtlas() {
+    const skin = skins[appearanceSelect.value];
+    const separate = typeof skin === 'object';
+    sprite.dataset.frames = separate ? '8' : '4';
+    const url = separate ? (currentMode === 'combat' ? skin.combat : skin.practice) : skin;
+    const image = `url("${url}")`;
+    if (sprite.style.backgroundImage !== image) sprite.style.backgroundImage = image;
+  }
   function setWeapon(weapon) {
     const index = Math.max(0, WEAPONS.indexOf(weapon));
     select.value = WEAPONS[index];
@@ -158,11 +169,12 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     appearanceSelect.value = Object.hasOwn(skins, name) ? name : '預設';
     sprite.dataset.special = String(appearanceSelect.value !== '預設');
     sprite.style.setProperty('--character-scale', ['熊大', '小馬怪'].includes(appearanceSelect.value) ? '1.1' : '1.4');
-    sprite.style.backgroundImage = `url("${skins[appearanceSelect.value]}")`;
+    updateAtlas();
     setWeapon(select.value);
   }
   function render({ combat = false, practice = false, paused = false, opponent = null } = {}) {
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
+    updateAtlas();
     box.dataset.mode = currentMode;
     title.textContent = `角色動畫・${{ idle:'待機', combat:'戰鬥', practice:'練功' }[currentMode]}`;
     const name = combat && opponent ? String(opponent.name || opponent.full || '').slice(0, 120) : '';

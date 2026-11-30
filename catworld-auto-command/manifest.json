@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.180.11",
+  "version": "1.180.14",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
@@ -113,7 +113,11 @@
         "assets/player-bear.png",
         "assets/player-monkey.png",
         "assets/player-horse.png",
-        "assets/player-bamboo.png"
+        "assets/player-bamboo.png",
+        "assets/player-fenrir-practice.png",
+        "assets/player-fenrir-combat.png",
+        "assets/player-mukoda-practice.png",
+        "assets/player-mukoda-combat.png"
       ],
       "matches": [
         "http://*/*",
