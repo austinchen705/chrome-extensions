@@ -1,0 +1,93 @@
+// 設定頁「六脈神劍」組的「面板顯示書生助手」勾選框（zapFeatures.scholar，缺值＝勾選）：預設、存檔、讀回，位置在六脈神劍組裡。需要 jsdom；沒裝就跳過。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+let JSDOM = null;
+try {
+  ({ JSDOM } = require('jsdom'));
+} catch {
+  // 沒裝 jsdom：整批跳過
+}
+const ui = JSDOM ? test : test.skip;
+
+const root = path.join(__dirname, '..', '..', '..', 'catworld-auto-command');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const waitFor = async (condition, ms = 3000) => {
+  const start = Date.now();
+  while (Date.now() - start < ms) {
+    if (condition()) return true;
+    await sleep(5);
+  }
+  return condition();
+};
+
+async function boot(store = {}, { game = null } = {}) {
+  const dom = await JSDOM.fromFile(path.join(root, 'popup.html'), {
+    runScripts: 'dangerously',
+    resources: 'usable',
+    url: `file://${root.split(path.sep).join('/')}/popup.html`,
+    beforeParse(window) {
+      window.chrome = {
+        runtime: { getManifest: () => ({ version: '0.0.0' }), getURL: file => file, onMessage: { addListener() {} }, sendMessage: async () => ({}) },
+        storage: {
+          local: {
+            get: async keys => Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, JSON.parse(JSON.stringify(store[key]))])),
+            set: async values => { Object.assign(store, JSON.parse(JSON.stringify(values))); },
+            remove: async keys => { [].concat(keys).forEach(key => { delete store[key]; }); },
+          },
+          sync: { get: async () => ({}), set: async () => {} },
+          session: { get: async () => ({}), set: async () => {} },
+          onChanged: { addListener() {} },
+        },
+        tabs: game
+          ? { query: async () => [{ id: 7, url: 'https://catworld.muds.tw/web' }], get: async () => ({ id: 7, url: 'https://catworld.muds.tw/web' }), sendMessage: async (id, message) => game(message), create: async () => {}, update: async () => {} }
+          : { query: async () => [], get: async () => { throw new Error('no tab'); }, sendMessage: async () => { throw new Error('no tab'); }, create: async () => {}, update: async () => {} },
+        permissions: { contains: async () => true, request: async () => true, remove: async () => true, onAdded: { addListener() {} }, onRemoved: { addListener() {} } },
+        scripting: {},
+        windows: { update: async () => {} },
+      };
+    },
+  });
+  const doc = dom.window.document;
+  assert.ok(await waitFor(() => doc.getElementById('fold-hunt-scholar')), 'the hunt groups were drawn');
+  return { dom, doc, store };
+}
+
+
+const box = doc => doc.getElementById('featureScholar');
+const fire = (doc, el) => el.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
+
+ui('the checkbox sits in the 六脈神劍 group and is on when the key is missing', async () => {
+  const { dom, doc } = await boot();
+  try {
+    assert.ok(doc.getElementById('fold-hunt-scholar').contains(box(doc)));
+    assert.equal(box(doc).checked, true);
+  } finally {
+    dom.window.close();
+  }
+});
+
+ui('only an explicit false unchecks it', async () => {
+  const { dom, doc } = await boot({ zapFeatures: { scholar: false, whisper: true } });
+  try {
+    assert.equal(box(doc).checked, false);
+  } finally {
+    dom.window.close();
+  }
+});
+
+ui('unchecking saves zapFeatures.scholar false and checking again saves true, keeping the other switches', async () => {
+  const { dom, doc, store } = await boot({ zapFeatures: { hunt: true } });
+  try {
+    box(doc).checked = false;
+    fire(doc, box(doc));
+    assert.ok(await waitFor(() => store.zapFeatures?.scholar === false));
+    assert.equal(store.zapFeatures.hunt, true);
+    box(doc).checked = true;
+    fire(doc, box(doc));
+    assert.ok(await waitFor(() => store.zapFeatures.scholar === true));
+  } finally {
+    dom.window.close();
+  }
+});

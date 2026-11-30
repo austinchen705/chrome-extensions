@@ -15,5 +15,6 @@
 | 找書生模式 | 面板「找書生」：每個重生整點起，時間窗內照最近的先走巡戶外格子、只讀描述，遇到書生就停；窗到了送待命指令 | `map-hunt.js` 的 `start({ scholar: true })`、設定頁「六脈神劍」組 | `map-hunt-scan.md` |
 | 巡怪中遇到書生 | 一般巡怪與掃描遇到書生暫停，助手處理完接著巡；被帶出巡怪區用 `restReturnCommand` 走回來 | `map-hunt.js` 的 `scholarHoldTick` | `map-hunt.md` |
 
+- 面板那一列（`.scholar-line`，書生助手按鈕與狀態文字）可在設定頁「六脈神劍」組取消勾選「面板顯示書生助手」藏起來：開關是 `zapFeatures.scholar`（缺值＝顯示，設定頁 `featureScholar` 靠 `FEATURE_DEFAULT_ON`，勾選框由 `popup.js` 搬進該組最上面），`content.js` 的 `applyZapFeatures` 用 `!== false` 決定 `hidden` 並呼叫 `panel.replace()`；藏起來時助手開著就呼叫 `toggleScholarHelper` 的關閉路徑（`scholarStop`、重設狀態、`renderPanel`）。巡怪列的「找書生」不受影響。`zapFeatures` 已在設定備份的 `helpers` 區塊，不新增儲存鍵。
 - 備份：`scholarSuccess`、`scholarSightings`、`scholarBuyMacros`、`mapOutdoor` 都在設定備份的鍵裡（`settings-backup.md`）。
-- 測試：`tests/unit/scholar.test.js`、`tests/unit/scholar-items.test.js`；整合 `tests/integration/game/scholar*.test.js`、`map-hunt-scholar.test.js`、`zap-riddle-ui.test.js`。
+- 測試：`tests/unit/scholar.test.js`、`tests/unit/scholar-items.test.js`；整合 `tests/integration/game/scholar*.test.js`、`tests/integration/settings/scholar-panel-switch-ui.test.js`、`map-hunt-scholar.test.js`、`zap-riddle-ui.test.js`。

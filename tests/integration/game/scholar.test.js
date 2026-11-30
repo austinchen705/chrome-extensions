@@ -409,3 +409,43 @@ ui('bag: the body already has another item with the same id -> i is read again a
     page.close();
   }
 });
+
+// ---- 設定頁「面板顯示書生助手」（zapFeatures.scholar，缺值＝顯示）----
+const scholarLine = page => panelRoot(page).querySelector('.scholar-line');
+const features = (page, value) => {
+  page.store.zapFeatures = value;
+  page.changeListeners.forEach(listener => listener({ zapFeatures: { newValue: value } }, 'local'));
+};
+
+ui('panel switch: missing key shows the scholar row, zapFeatures.scholar false at load hides it', async () => {
+  const shown = await boot();
+  try {
+    assert.equal(scholarLine(shown).hidden, false);
+  } finally {
+    shown.close();
+  }
+  const hidden = await boot({ initialStore: { zapFeatures: { scholar: false } } });
+  try {
+    assert.equal(scholarLine(hidden).hidden, true);
+  } finally {
+    hidden.close();
+  }
+});
+
+ui('panel switch: turning it off while the helper is on hides the row and turns the helper off like the button does; turning it back on shows the row (helper stays off)', async () => {
+  const page = await boot({ initialStore: { scholarSuccess: { 山本由伸: 0 } } });
+  try {
+    await helperOn(page);
+    assert.ok(button(page).classList.contains('on'));
+    features(page, { scholar: false });
+    assert.equal(scholarLine(page).hidden, true);
+    assert.ok(await waitFor(() => !button(page).classList.contains('on'), 3000));
+    assert.equal(button(page).textContent, '書生助手');
+    assert.equal(text(page).textContent, '');
+    features(page, { scholar: true });
+    assert.equal(scholarLine(page).hidden, false);
+    assert.ok(!button(page).classList.contains('on'));
+  } finally {
+    page.close();
+  }
+});

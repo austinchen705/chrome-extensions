@@ -508,9 +508,9 @@ try {
 }
 
 // 輔助功能的開關（預設關閉）：存成一個物件，遊戲頁的面板監聽 storage 變化，馬上生效
-const FEATURE_BOXES = { mobs: 'featureMobs', items: 'featureItems', riddles: 'featureRiddles', shop: 'featureShop', skills: 'featureSkills', hunt: 'featureHunt', masters: 'featureMasters', whisper: 'featureWhisper', forceCap: 'featureForceCap' };
+const FEATURE_BOXES = { mobs: 'featureMobs', items: 'featureItems', riddles: 'featureRiddles', shop: 'featureShop', skills: 'featureSkills', hunt: 'featureHunt', masters: 'featureMasters', whisper: 'featureWhisper', forceCap: 'featureForceCap', scholar: 'featureScholar' };
 // 缺值＝開的功能（其他都是缺值＝關）
-const FEATURE_DEFAULT_ON = new Set(['whisper', 'forceCap']);
+const FEATURE_DEFAULT_ON = new Set(['whisper', 'forceCap', 'scholar']);
 $('whisperColor').addEventListener('change', () => { chrome.storage.local.set({ whisperColor: $('whisperColor').value }); });
 Object.values(FEATURE_BOXES).forEach(id => $(id).addEventListener('change', () => {
   chrome.storage.local.set({ zapFeatures: Object.fromEntries(Object.entries(FEATURE_BOXES).map(([key, box]) => [key, $(box).checked])) });
@@ -1400,6 +1400,8 @@ CatworldMapHunt.GROUPS.forEach(group => {
   huntGroups[group.id] = { box, summary, fields };
   $('huntFields').append(box);
 });
+// 「面板顯示書生助手」的勾選框（featureScholar，存在 zapFeatures，和輔助功能同一條存取路徑）寫在 popup.html 的輔助功能區，這裡搬進「六脈神劍」組的最上面
+huntGroups.scholar.fields.prepend($('featureScholar').closest('label'));
 const huntRows = {};
 CatworldMapHunt.FIELDS.forEach(item => {
   const cell = document.createElement('div');

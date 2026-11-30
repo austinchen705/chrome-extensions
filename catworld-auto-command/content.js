@@ -2453,6 +2453,11 @@ function initPanel() {
     riddleUI?.setEnabled(features?.riddles === true);
     mentorUI?.setEnabled(features?.masters === true);
     whisperBlock?.setEnabled(features?.whisper !== false);
+    // 書生助手那一列：缺值＝顯示；藏起來時助手開著就一起關掉（和按鈕的關閉同一條路），免得看不見卻還在跑
+    const scholarShown = features?.scholar !== false;
+    root.querySelector('.scholar-line').hidden = !scholarShown;
+    if (!scholarShown && scholarHelper.on) toggleScholarHelper();
+    panel.replace?.();
     // 地圖巡怪：預設關閉，關著時整個「巡怪」列（含選怪清單）藏起來；關掉時正在巡就停下來
     const huntOn = features?.hunt === true;
     root.querySelector('.hunt-line').hidden = !huntOn;
