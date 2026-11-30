@@ -77,10 +77,14 @@ function replaceRange(line, from, length, repl) {
   return out;
 }
 
-// 悟招人名換成「你」：先看「<人名(id)悟出了新武功>」那一行（人名與 id 可能分在好幾個 span）；
-// 沒有那一行就找至少兩行開頭（跳過左邊的字元圖）相同的 2–8 字，換掉那些行的人名。換成功或沒有人名回 lines，換不掉回 null（人名絕不存）
+// 悟招人名換成「你」，換不掉人名回 null（別人的人名絕不存）；成功回 lines。依序看：
+// 1. 「<人名(id)悟出了新武功>」那一行（人名與 id 可能分在好幾個 span；有那一行卻換不掉就回 null）
+// 2. 「只見 人名 揮出了」那一句（雪山劍法；人名可能分在好幾個 span）
+// 3. 至少兩行開頭（跳過左邊的字元圖）相同的 2–8 字
+// 4. 以上都沒有：有 ownName（玩家自己的角色名）且出現在文字裡就全換成「你」；沒有 ownName 或不在裡面就回 null，因為分不出裡面是不是別人的人名
 const WORDY = /^[^\p{L}\p{N}_]*/u;
-function anonymise(lines) {
+const SEEN = /只見\s+(\S+?)\s+揮出了/;
+function anonymise(lines, ownName = '') {
   const at = lines.findIndex(line => textOf(line).includes(MARK));
   if (at >= 0) {
     const first = lines[at];
@@ -97,6 +101,13 @@ function anonymise(lines) {
       ...first.slice(markAt + 1),
     ]));
   }
+  const seen = lines.findIndex(line => SEEN.test(textOf(line)));
+  if (seen >= 0) {
+    const text = textOf(lines[seen]);
+    const match = SEEN.exec(text);
+    const from = [...text.slice(0, match.index + match[0].indexOf(match[1], 2))].length;
+    return lines.map((line, index) => (index === seen ? replaceRange(line, from, [...match[1]].length, '你') : line));
+  }
   const starts = lines.map(line => {
     const text = textOf(line);
     const offset = WORDY.exec(text)[0].length;
@@ -111,12 +122,20 @@ function anonymise(lines) {
       return lines.map((line, index) => (starts[index].rest.startsWith(name) ? replaceRange(line, starts[index].offset, n, '你') : line));
     }
   }
-  return lines;
+  if (!ownName || !lines.some(line => textOf(line).includes(ownName))) return null;
+  const length = [...ownName].length;
+  return lines.map(line => {
+    let out = line;
+    for (let from = textOf(out).indexOf(ownName); from >= 0; from = textOf(out).indexOf(ownName, from + 1)) {
+      out = replaceRange(out, [...textOf(out).slice(0, from)].length, length, '你');
+    }
+    return out;
+  });
 }
 
-// 片段 + 比對到的招式 → 悟招圖 { skill, move, lines, nameCodes } 或 null（招式名不在這一塊裡、人名換不掉、超過行數與大小限制）
-function buildArt(spans, skill, move) {
-  const lines = anonymise(linesOf(spans));
+// 片段 + 比對到的招式（+ 玩家自己的角色名）→ 悟招圖 { skill, move, lines, nameCodes } 或 null（招式名不在這一塊裡、人名換不掉、超過行數與大小限制）
+function buildArt(spans, skill, move, ownName = '') {
+  const lines = anonymise(linesOf(spans), ownName);
   if (!lines || !move) return null;
   const want = [...move];
   const found = [];
@@ -191,6 +210,10 @@ const isX = node => node?.nodeType === 1 && node.classList.contains('X');
 const done = new WeakSet();
 let timer = null;
 
+// 玩家自己的角色名取自分頁標題「角色名 - …」（content.js 的 characterName 同一種讀法）；警報閃爍時標題會被暫時換掉，所以記住最後一次讀到的
+let knownName = '';
+const ownName = () => (knownName = (/ - /.test(document.title) ? document.title.split(' - ')[0].trim() : '') || knownName);
+
 // 以觸發的 span 為中心，往前、往後接上連續帶 X 的 span
 function runAround(trigger) {
   const before = [];
@@ -211,7 +234,7 @@ async function scan() {
       const text = blockText(spans);
       const reply = await chrome.runtime.sendMessage({ type: 'MOVE_FIND', text, quoted: quotedIn(text) });
       if (!reply?.ok || !reply.found) continue;
-      const learned = buildArt(spans, reply.found.skill, reply.found.move);
+      const learned = buildArt(spans, reply.found.skill, reply.found.move, ownName());
       if (!learned) continue;
       const { moveArts } = await chrome.storage.local.get('moveArts');
       const next = addCapture(moveArts, learned);
@@ -225,6 +248,7 @@ async function scan() {
 const hasX = node => node.nodeType === 1 && !isOwn(node) && (isX(node) || Boolean(node.querySelector?.('span.X')));
 new MutationObserver(records => {
   if (!records.some(record => Array.from(record.addedNodes).some(hasX))) return;
+  ownName();
   clearTimeout(timer);
   timer = setTimeout(scan, SETTLE_MS);
 }).observe(content, { subtree: true, childList: true });

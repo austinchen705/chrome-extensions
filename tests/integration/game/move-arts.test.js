@@ -120,3 +120,35 @@ ui('a captured 對牛彈琴 comes back in the careers list with the art and the 
     page.close();
   }
 });
+
+ui('another player\'s name in 「只見 X 揮出了」 is stored as 你', async () => {
+  const page = await movesPage();
+  try {
+    page.output(fixture('learn-xueshan'));
+    assert.ok(await waitFor(() => page.store.moveArts?.['雪山劍法/雲竹皓月'], 3000), 'the art is stored');
+    assert.ok(!JSON.stringify(page.store.moveArts).includes('自由自在'));
+    assert.ok(JSON.stringify(page.store.moveArts).includes('只見 你 揮出了'));
+  } finally {
+    page.close();
+  }
+});
+
+ui('an announcement with no recognised name pattern is stored only with the own name read from the page title (the last non-empty one survives a flashing title)', async () => {
+  const block = '<span class="H3 X">周杰倫看著『對牛彈琴』發呆\n</span>';
+  const page = await movesPage();
+  try {
+    page.output(block);
+    await sleep(900);
+    assert.equal(page.store.moveArts, undefined, 'no own name known: not stored');
+    page.w.document.title = '周杰倫 - Catworld';
+    page.output('<span>分隔\n</span><span class="H3 X">別的\n</span><span>分隔\n</span>');
+    await sleep(900);
+    page.w.document.title = '【新訊息】';
+    page.output(`<span>分隔\n</span>${block}`);
+    assert.ok(await waitFor(() => page.store.moveArts?.[KEY], 3000), 'stored with the remembered own name');
+    assert.ok(JSON.stringify(page.store.moveArts[KEY].lines).includes('你看著'));
+    assert.ok(!JSON.stringify(page.store.moveArts).includes('周杰倫'));
+  } finally {
+    page.close();
+  }
+});

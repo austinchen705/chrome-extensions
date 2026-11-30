@@ -19,6 +19,7 @@ const fixture = name => spansFromHtml(fs.readFileSync(path.join(__dirname, '..',
 const COW = fixture('learn-cow');
 const LIANCHENG_4 = fixture('learn-liancheng-4');
 const LIANCHENG_3 = fixture('learn-liancheng-3');
+const XUESHAN = fixture('learn-xueshan');
 // 整條流程：整塊文字 → 招式比對 → 悟招圖（遊戲頁的做法）
 const learn = spans => {
   const text = A.blockText(spans);
@@ -73,11 +74,29 @@ test('buildArt reads the 連城劍法 announcement: the poem is the move, the le
   }
 });
 
-test('buildArt keeps the art as it is when no learner name can be found, and gives null when it cannot be read safely', () => {
+test('buildArt replaces the name in 「只見 X 揮出了」 (another player learning 雪山劍法) with 你, with or without ownName', () => {
+  const learned = learn(XUESHAN);
+  assert.deepEqual({ skill: learned.skill, move: learned.move }, { skill: '雪山劍法', move: '雲竹皓月' });
+  const texts = learned.lines.map(line => line.map(segment => segment[0]).join(''));
+  assert.ok(texts.some(text => text.includes('只見 你 揮出了雪山劍失傳已久的')));
+  assert.ok(!JSON.stringify(learned).includes('自由自在'));
+  assert.ok(A.buildArt(XUESHAN, '雪山劍法', '雲竹皓月', '別人'));
+  const split = [{ text: '只見 自由', classes: ['H1', 'X'] }, { text: '自在 揮出了\n', classes: ['H2', 'X'] }, { text: '『甲乙』\n', classes: ['H5', 'X'] }];
+  assert.deepEqual(A.buildArt(split, '甲功', '甲乙').lines[0], [['只見 你', 'H1'], [' 揮出了', 'H2']], 'a name split over two spans');
+});
+
+test('buildArt with no recognised pattern: the own name is replaced and stored, no own name means null', () => {
   const plain = [{ text: '★ 甲乙丙丁 ★\n', classes: ['H3', 'X'] }, { text: '「天地同壽」\n', classes: ['H5', 'X'] }];
-  const learned = A.buildArt(plain, '甲功', '天地同壽');
-  assert.deepEqual(learned.lines, [[['★ 甲乙丙丁 ★', 'H3']], [['「天地同壽」', 'H5']]]);
+  assert.equal(A.buildArt(plain, '甲功', '天地同壽'), null, 'cannot tell whose name is in it');
+  assert.equal(A.buildArt(plain, '甲功', '天地同壽', ''), null);
+  assert.equal(A.buildArt(plain, '甲功', '天地同壽', '不在'), null, 'own name not in it');
+  const learned = A.buildArt(plain, '甲功', '天地同壽', '甲乙');
+  assert.deepEqual(learned.lines, [[['★ 你丙丁 ★', 'H3']], [['「天地同壽」', 'H5']]]);
   assert.deepEqual(learned.nameCodes, ['H5', 'H5', 'H5', 'H5']);
+});
+
+test('buildArt gives null when it cannot be read safely', () => {
+  const plain = [{ text: '★ 甲乙丙丁 ★\n', classes: ['H3', 'X'] }, { text: '「天地同壽」\n', classes: ['H5', 'X'] }];
   assert.equal(A.buildArt(plain, '甲功', '不在其中'), null, 'the move is not in the block');
   assert.equal(A.buildArt([], '甲功', '天地同壽'), null);
   assert.equal(A.buildArt([{ text: '悟出了新牛蛇生死搏>\n之中的一招:『對牛彈琴』\n', classes: ['H5', 'X'] }], '牛蛇生死搏', '對牛彈琴'), null, 'a 悟出了新 line with no "<" before it: the learner cannot be replaced');
