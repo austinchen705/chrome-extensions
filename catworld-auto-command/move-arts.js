@@ -84,6 +84,17 @@ function replaceRange(line, from, length, repl) {
 // 4. 以上都沒有：有 ownName（玩家自己的角色名）且出現在文字裡就全換成「你」；沒有 ownName 或不在裡面就回 null，因為分不出裡面是不是別人的人名
 const WORDY = /^[^\p{L}\p{N}_]*/u;
 const SEEN = /只見\s+(\S+?)\s+揮出了/;
+// 「只見 人名 揮出了」那一行的人名換成「你」：沒有那一句、或人名已經是「你」就回 null
+function renameSeen(lines) {
+  const seen = lines.findIndex(line => SEEN.test(textOf(line)));
+  if (seen < 0) return null;
+  const text = textOf(lines[seen]);
+  const match = SEEN.exec(text);
+  if (match[1] === '你') return null;
+  const from = [...text.slice(0, match.index + match[0].indexOf(match[1], 2))].length;
+  return lines.map((line, index) => (index === seen ? replaceRange(line, from, [...match[1]].length, '你') : line));
+}
+
 function anonymise(lines, ownName = '') {
   const at = lines.findIndex(line => textOf(line).includes(MARK));
   if (at >= 0) {
@@ -101,13 +112,8 @@ function anonymise(lines, ownName = '') {
       ...first.slice(markAt + 1),
     ]));
   }
-  const seen = lines.findIndex(line => SEEN.test(textOf(line)));
-  if (seen >= 0) {
-    const text = textOf(lines[seen]);
-    const match = SEEN.exec(text);
-    const from = [...text.slice(0, match.index + match[0].indexOf(match[1], 2))].length;
-    return lines.map((line, index) => (index === seen ? replaceRange(line, from, [...match[1]].length, '你') : line));
-  }
+  const renamed = renameSeen(lines);
+  if (renamed) return renamed;
   const starts = lines.map(line => {
     const text = textOf(line);
     const offset = WORDY.exec(text)[0].length;
@@ -149,6 +155,19 @@ function buildArt(spans, skill, move, ownName = '') {
   if (!pick) return null;
   const checked = checkEntry(keyOf(skill, move), { skill, move, lines, nameCodes: pick.codes });
   return checked.ok ? { skill, move, lines: checked.entry.lines, nameCodes: checked.entry.nameCodes } : null;
+}
+
+// 修正修好之前存下來的圖：「只見 人名 揮出了」的人名換成「你」。有改動回新的整份，沒有就回 null
+function fixStoredNames(arts) {
+  if (!isObject(arts)) return null;
+  let changed = false;
+  const next = {};
+  for (const [key, entry] of Object.entries(arts)) {
+    const lines = isObject(entry) && Array.isArray(entry.lines) ? renameSeen(entry.lines) : null;
+    if (lines) changed = true;
+    Object.defineProperty(next, key, { value: lines ? { ...entry, lines } : entry, enumerable: true, writable: true, configurable: true });
+  }
+  return changed ? next : null;
 }
 
 // 新抓到的一筆放進現有的：已有同一招就回 null（圖都一樣，留第一次的）
@@ -198,7 +217,7 @@ function mergeArts(existing, incoming) {
   return { next, added, skipped };
 }
 
-globalThis.CatworldMoveArts = { FORMAT, VERSION, MAX_ENTRIES, keyOf, checkEntry, blockText, quotedIn, buildArt, addCapture, exportText, checkImport, mergeArts };
+globalThis.CatworldMoveArts = { FORMAT, VERSION, MAX_ENTRIES, keyOf, checkEntry, blockText, quotedIn, buildArt, addCapture, fixStoredNames, exportText, checkImport, mergeArts };
 
 const content = typeof document === 'undefined' ? null : document.getElementById('content');
 if (!content || !globalThis.chrome?.storage?.local || !globalThis.chrome?.runtime?.sendMessage) return;
@@ -244,6 +263,17 @@ async function scan() {
     // 連不上 background 或儲存（孤兒程式）：什麼都不做
   }
 }
+
+// 啟動時一次：修正修好之前存下來的別人人名
+(async () => {
+  try {
+    const { moveArts } = await chrome.storage.local.get('moveArts');
+    const fixed = fixStoredNames(moveArts);
+    if (fixed) await chrome.storage.local.set({ moveArts: fixed });
+  } catch {
+    // 連不上儲存（孤兒程式）：什麼都不做
+  }
+})();
 
 const hasX = node => node.nodeType === 1 && !isOwn(node) && (isX(node) || Boolean(node.querySelector?.('span.X')));
 new MutationObserver(records => {

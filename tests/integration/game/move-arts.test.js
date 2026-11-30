@@ -152,3 +152,15 @@ ui('an announcement with no recognised name pattern is stored only with the own 
     page.close();
   }
 });
+
+ui('arts stored before the name was replaced get 你 in place of another player\'s name when the page loads', async () => {
+  const stored = { skill: '雪山劍法', move: '雲竹皓月', nameCodes: ['H5', 'H7', 'N7', 'N7'], at: 5, lines: [[['只見 自由自在 揮出了雪山劍失傳已久的', 'H1']], [['『雲竹皓月』', 'H5']]] };
+  const page = await movesPage({ moveArts: { '雪山劍法/雲竹皓月': stored } });
+  try {
+    assert.ok(await waitFor(() => JSON.stringify(page.store.moveArts).includes('只見 你 揮出了'), 3000), 'the stored name is replaced');
+    assert.ok(!JSON.stringify(page.store.moveArts).includes('自由自在'));
+    assert.equal(page.store.moveArts['雪山劍法/雲竹皓月'].at, 5);
+  } finally {
+    page.close();
+  }
+});

@@ -180,3 +180,22 @@ test('mergeArts adds the moves it does not have and skips the ones it has, never
   assert.deepEqual(have, { '牛蛇生死搏/對牛彈琴': entry({ at: 1 }) }, 'the input is not changed');
   assert.deepEqual(A.mergeArts(undefined, {}), { next: {}, added: 0, skipped: 0 });
 });
+
+test('fixStoredNames turns another player\'s name in a stored 「只見 X 揮出了」 into 你, keeping colours and other fields; null when nothing to fix', () => {
+  const bad = entry({ skill: '雪山劍法', move: '雲竹皓月', nameCodes: ['H5', 'H7', 'N7', 'N7'], at: 7, lines: [[['只見 自由', 'H1'], ['自在 揮出了', 'H2']], [['『雲竹皓月』', 'H5']]] });
+  const whole = entry({ skill: '雪山劍法', move: '回風拂柳', nameCodes: ['H5', 'H7', 'N7', 'N7'], lines: [[['只見 自由自在 揮出了雪山劍', 'H3']]] });
+  const fine = entry({ at: 3 });
+  const store = { '雪山劍法/雲竹皓月': bad, '雪山劍法/回風拂柳': whole, '牛蛇生死搏/對牛彈琴': fine };
+  const before = JSON.stringify(store);
+  const next = A.fixStoredNames(store);
+  assert.deepEqual(next['雪山劍法/雲竹皓月'].lines[0], [['只見 你', 'H1'], [' 揮出了', 'H2']]);
+  assert.deepEqual(next['雪山劍法/雲竹皓月'].lines[1], [['『雲竹皓月』', 'H5']]);
+  assert.deepEqual(next['雪山劍法/回風拂柳'].lines[0], [['只見 你 揮出了雪山劍', 'H3']]);
+  assert.equal(next['雪山劍法/雲竹皓月'].at, 7);
+  assert.deepEqual(next['雪山劍法/雲竹皓月'].nameCodes, ['H5', 'H7', 'N7', 'N7']);
+  assert.equal(next['牛蛇生死搏/對牛彈琴'], fine, 'untouched entries stay as they were');
+  assert.equal(JSON.stringify(store), before, 'the input is not changed');
+  assert.equal(A.fixStoredNames(next), null, 'already 你: nothing to fix');
+  assert.equal(A.fixStoredNames({ k: fine }), null);
+  assert.equal(A.fixStoredNames(undefined), null);
+});
