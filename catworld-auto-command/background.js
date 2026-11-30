@@ -1,5 +1,5 @@
 // content script 不能直接彈系統通知、也不能開分頁，由這裡代為處理
-importScripts('chat-script-data.js', 'zap-mobs.js', 'zap-items.js', 'zap-riddles.js', 'shared-data.js', 'line-notify.js', 'game-urls.js', 'update-check.js', 'skills-data.js', 'skill-moves.js');
+importScripts('chat-script-data.js', 'zap-mobs.js', 'zap-items.js', 'zap-riddles.js', 'shared-data.js', 'line-notify.js', 'game-urls.js', 'update-check.js', 'character-assets.js', 'skills-data.js', 'skill-moves.js');
 // 面板上的 ⚙：按一下在新分頁開啟設定頁（popup.html 當成分頁開，?tab= 帶遊戲分頁的 id），再按一次關閉並切回遊戲分頁。
 // 「遊戲分頁 → 設定分頁」的對應放在 storage.session，service worker 被收掉再醒來也還在
 const settingsKey = gameTabId => `settingsTab:${gameTabId}`;
@@ -346,7 +346,74 @@ if (chrome.alarms) {
   maybeCheckForUpdate().catch(() => {});
 }
 
+// 角色動畫的圖（character-assets.js）：動畫開關從關變開時，從 GitHub 的 catworld-assets 分支下載清單裡的全部圖，驗過 sha256 才存。
+// 本機 assets/ 有的圖（開發模式）不下載；探測在這裡做，遊戲頁拿結果就好，不自己 fetch 本機網址（缺檔會在一般玩家的 console 留 ERR_FILE_NOT_FOUND）
+async function probeLocalCharacterAssets() {
+  const found = [];
+  for (const name of CatworldCharacterAssets.NAMES) {
+    try {
+      const response = await fetch(chrome.runtime.getURL(`assets/${name}.png`));
+      if (response.ok) found.push(name);
+    } catch {
+      // 沒有這個檔：不是開發模式，之後走下載
+    }
+  }
+  return found;
+}
+async function sha256Hex(buffer) {
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+function toDataUrl(buffer, file) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const type = /.png$/i.test(file) ? 'image/png' : 'image/webp';
+  return `data:${type};base64,${btoa(binary)}`;
+}
+let characterAssetsRunning = null;
+function downloadCharacterAssets() {
+  if (characterAssetsRunning) return characterAssetsRunning;
+  characterAssetsRunning = (async () => {
+    const assets = CatworldCharacterAssets;
+    const local = new Set(await probeLocalCharacterAssets());
+    const response = await fetch(assets.MANIFEST_URL, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const manifest = assets.parseManifest(await response.json());
+    if (!manifest) throw new Error('清單格式不對');
+    const index = (await chrome.storage.local.get(assets.INDEX_KEY))[assets.INDEX_KEY] ?? {};
+    const files = { ...index.files };
+    let failed = null;
+    try {
+      for (const [name, entry] of Object.entries(manifest)) {
+        if (local.has(name)) continue;
+        // 檔案內容和清單的 sha256 不符（raw.githubusercontent 有快取，剛發布時清單與檔可能不一致）就當失敗，不存
+        const file = await fetch(assets.BASE_URL + entry.file, { cache: 'no-store' });
+        if (!file.ok) throw new Error(`${entry.file} HTTP ${file.status}`);
+        const buffer = await file.arrayBuffer();
+        if (await sha256Hex(buffer) !== entry.sha256) throw new Error(`${entry.file} sha256 不符`);
+        await chrome.storage.local.set({ [assets.imageKey(name)]: toDataUrl(buffer, entry.file) });
+        files[name] = { sha256: entry.sha256, size: buffer.byteLength };
+      }
+    } catch (error) {
+      failed = error;
+    }
+    // 索引最後才寫：遊戲頁只在索引變動時換圖，不會每存一張就重畫一次
+    await chrome.storage.local.set({ [assets.INDEX_KEY]: { ...index, files } });
+    if (failed) throw failed;
+  })().finally(() => { characterAssetsRunning = null; });
+  return characterAssetsRunning;
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.characterAnimationEnabled?.newValue === true && changes.characterAnimationEnabled.oldValue !== true) downloadCharacterAssets().catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // 遊戲頁問哪些角色圖在本機 assets/ 裡（開發模式）；只接受擴充功能自己的 content script
+  if (message?.type === CatworldCharacterAssets.PROBE_MESSAGE && sender.id === chrome.runtime.id) {
+    probeLocalCharacterAssets().then(local => sendResponse({ ok: true, local }), () => sendResponse({ ok: false, local: [] }));
+    return true;
+  }
   // 設定頁的「立即檢查」新版本：只接受擴充功能自己的頁面
   if (message?.type === 'UPDATE_CHECK' && sender.id === chrome.runtime.id && sender.url?.startsWith(chrome.runtime.getURL(''))) {
     checkForUpdate({ manual: true }).then(state => sendResponse({ ok: true, state }), error => sendResponse({ ok: false, error: error.message }));

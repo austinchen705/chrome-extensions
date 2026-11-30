@@ -2396,10 +2396,34 @@ function initPanel() {
     confirm: $('.confirm'),
   };
   try {
-    characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, chrome.runtime.getURL('assets/characters.png'), chrome.runtime.getURL('assets/monsters.png'), chrome.runtime.getURL('assets/monsters-extra.png'), chrome.runtime.getURL('assets/monsters-batch3.png'), chrome.runtime.getURL('assets/monsters-common.png'), chrome.runtime.getURL('assets/monsters-wild.png'), chrome.runtime.getURL('assets/battle-forest.png'), { '熊大':chrome.runtime.getURL('assets/player-bear.png'), '猴大':chrome.runtime.getURL('assets/player-monkey.png'), '小馬怪':chrome.runtime.getURL('assets/player-horse.png'), '筍大':chrome.runtime.getURL('assets/player-bamboo.png'), 'Fenrir':{practice:chrome.runtime.getURL('assets/player-fenrir-practice.png'),combat:chrome.runtime.getURL('assets/player-fenrir-combat.png')}, 'Mukoda':{practice:chrome.runtime.getURL('assets/player-mukoda-practice.png'),combat:chrome.runtime.getURL('assets/player-mukoda-combat.png')} });
-    chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
+    // 圖片網址：本機 assets/ 有就用本機（開發模式，由 background 探測），否則用 background 下載存進 storage 的 data URL，都沒有就不給（顯示外觀待補）。
+    // 動畫沒開就不讀圖鍵；打開或下載完成（索引變動）時重新建一次動畫
+    let mountSeq = 0;
+    let mountedUrls = null;
+    const mountCharacterAnimation = async () => {
+      const assets = globalThis.CatworldCharacterAssets;
+      const seq = ++mountSeq;
+      let local = [];
+      let stored = {};
+      if ((await chrome.storage.local.get('characterAnimationEnabled')).characterAnimationEnabled === true) {
+        local = (await chrome.runtime.sendMessage({ type: assets.PROBE_MESSAGE }).catch(() => null))?.local ?? [];
+        stored = await chrome.storage.local.get(assets.NAMES.filter(name => !local.includes(name)).map(assets.imageKey));
+      }
+      if (seq !== mountSeq) return;
+      const url = name => assets.resolveUrl(name, { local, stored, getURL: file => chrome.runtime.getURL(file) });
+      // 圖沒變就不重建（重建會丟掉拖曳中的狀態，也不必每次開關都重畫）
+      const urls = assets.NAMES.map(url).join('|');
+      if (characterAnimation && urls === mountedUrls) return;
+      mountedUrls = urls;
+      characterAnimation?.destroy();
+      characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('battle-forest'), { '熊大':url('player-bear'), '猴大':url('player-monkey'), '小馬怪':url('player-horse'), '筍大':url('player-bamboo'), 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-combat')} });
+      chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
+    };
+    mountCharacterAnimation().catch(error => console.error('[catworld] 角色動畫初始化失敗', error));
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);
+      if (area !== 'local') return;
+      if (changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);
+      if (changes.characterAssets || changes.characterAnimationEnabled?.newValue === true) mountCharacterAnimation().catch(() => {});
     });
   } catch (error) {
     console.error('[catworld] 角色動畫初始化失敗', error);

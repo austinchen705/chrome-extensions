@@ -8,7 +8,8 @@
     "activeTab",
     "scripting",
     "notifications",
-    "alarms"
+    "alarms",
+    "unlimitedStorage"
   ],
   "background": {
     "service_worker": "background.js"
@@ -76,6 +77,7 @@
         "stats-view.js",
         "stats-block.js",
         "whisper-block.js",
+        "character-assets.js",
         "character-animation.js",
         "move-arts.js",
         "gmcp-log.js",

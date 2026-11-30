@@ -141,7 +141,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   const stage = make('div'); stage.className = 'cw-character-stage';
   if (sceneUrl) stage.style.backgroundImage = `url("${sceneUrl}")`;
   const sprite = make('div'); sprite.className = 'cw-character-sprite';
-  sprite.style.backgroundImage = `url("${imageUrl}")`;
+  sprite.style.backgroundImage = imageUrl ? `url("${imageUrl}")` : 'none';
   sprite.setAttribute('role', 'img');
   const enemy = make('div'); enemy.className = 'cw-enemy'; enemy.hidden = true;
   const enemyArt = make('div'); enemyArt.className = 'cw-enemy-art';
@@ -156,7 +156,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     const separate = typeof skin === 'object';
     sprite.dataset.frames = separate ? '8' : '4';
     const url = separate ? (currentMode === 'combat' ? skin.combat : skin.practice) : skin;
-    const image = `url("${url}")`;
+    const image = url ? `url("${url}")` : 'none';
     if (sprite.style.backgroundImage !== image) sprite.style.backgroundImage = image;
   }
   function setWeapon(weapon) {

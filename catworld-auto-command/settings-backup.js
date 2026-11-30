@@ -24,7 +24,7 @@ const BLOCKS = [
 const SECRET_KEYS = ['lineNotify', 'captchaSampleUrl'];
 const EXCLUDED_KEYS = [
   'running', 'randomRunning', 'stopReason',
-  'sharedCache', 'updateCheck', 'lineLastResult', 'lineThrottle', 'captchaSampleLastResult', 'chatScriptState', 'mapHuntChainTrial',
+  'sharedCache', 'updateCheck', 'characterAssets', 'lineLastResult', 'lineThrottle', 'captchaSampleLastResult', 'chatScriptState', 'mapHuntChainTrial',
   'cloudSyncPassword', 'cloudSyncAccount', 'cloudSyncBlocks', 'cloudSyncMacros',
   'popupFolds', 'popupTab', 'panelUi', 'characterPanelUi', 'pipSize', 'macroWindowSize', 'statsCollapsed',
   'macroBackup', 'macroNotesWriter', 'settingsBackup', 'gmcpLog', 'gmcpLogEnabled',

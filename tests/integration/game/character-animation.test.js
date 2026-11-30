@@ -89,7 +89,7 @@ test('四個外觀各有六系武器，切武器保留外觀且切外觀保留�
 });
 
 ui('浮動角色選單不讓遊戲點擊處理搶走焦點，切換後更新不會重設角色', async () => {
-  const page = await boot({initialStore:{characterAnimationEnabled:true}});
+  const page = await boot({initialStore:{characterAnimationEnabled:true},respond:localAssets(['battle-forest'])});
   try {
     const root = page.w.document.getElementById('catworld-character-panel').shadowRoot;
     const select = root.querySelector('select');
@@ -389,4 +389,61 @@ test('鳥類鬼怪獸人圖格正確，獸人優先於普通動物且不誤套�
     assert.equal(enemy.dataset.kind,kind,name);
   }
   dom.window.close();
+});
+
+// ---- 圖片來源：本機（開發模式）、已下載的 data URL、都沒有 ----
+// 假的 background：被問到哪些圖在本機 assets/ 時回傳指定名單
+function localAssets(names) {
+  return message => (message?.type === 'CHARACTER_ASSETS_PROBE' ? { ok:true, local:names } : {});
+}
+const DATA_URL = name => `data:image/webp;base64,${Buffer.from(name).toString('base64')}`;
+const panel = page => page.w.document.getElementById('catworld-character-panel').shadowRoot;
+
+ui('動畫開著：本機有圖的用本機網址，其他用已下載的 data URL', async () => {
+  const page = await boot({ initialStore:{ characterAnimationEnabled:true, 'characterAsset:monsters':DATA_URL('monsters'), 'characterAsset:battle-forest':DATA_URL('forest') }, respond:localAssets(['characters','battle-forest']) });
+  try {
+    const root = panel(page);
+    assert.ok(await waitFor(() => root.querySelector('.cw-character-sprite')?.style.backgroundImage.includes('assets/characters.png'), 1000));
+    assert.match(root.querySelector('.cw-character-stage').style.backgroundImage, /assets\/battle-forest\.png/, '本機優先於已下載的');
+    page.output('<span>看起來野狼想殺死你！\n</span>');
+    assert.ok(await waitFor(() => root.querySelector('.cw-enemy-art').style.backgroundImage.includes(DATA_URL('monsters')), 1000));
+  } finally { page.close(); }
+});
+
+ui('動畫開著但本機與下載都沒有：不給圖、不出現 undefined，對手顯示外觀待補', async () => {
+  const page = await boot({ initialStore:{ characterAnimationEnabled:true }, respond:localAssets([]) });
+  try {
+    const root = panel(page);
+    page.output('<span>看起來野狼想殺死你！\n</span>');
+    assert.ok(await waitFor(() => root.querySelector('.cw-character').dataset.mode === 'combat', 1000));
+    assert.equal(root.querySelector('.cw-enemy-art').textContent, '外觀待補');
+    assert.equal(root.querySelector('.cw-character-stage').style.backgroundImage, '');
+    assert.equal(root.querySelector('.cw-character-sprite').style.backgroundImage, 'none');
+    root.querySelector('select[aria-label="角色外觀"]').value = 'Fenrir';
+    root.querySelector('select[aria-label="角色外觀"]').dispatchEvent(new page.w.Event('change', { bubbles:true }));
+    assert.equal(root.querySelector('.cw-character-sprite').style.backgroundImage, 'none');
+  } finally { page.close(); }
+});
+
+ui('動畫沒開：不問 background 本機有哪些圖，也不用存起來的圖', async () => {
+  const page = await boot({ initialStore:{ 'characterAsset:battle-forest':DATA_URL('forest') }, respond:localAssets(['characters']) });
+  try {
+    assert.equal(page.messages.some(message => message.type === 'CHARACTER_ASSETS_PROBE'), false);
+    assert.equal(panel(page).querySelector('.cw-character-stage').style.backgroundImage, '');
+  } finally { page.close(); }
+});
+
+ui('下載完成（索引變動）後換上新圖，打開動畫時也會讀已下載的圖', async () => {
+  const page = await boot({ initialStore:{ characterPanelUi:{ closed:true } }, respond:localAssets([]) });
+  try {
+    assert.equal(panel(page).querySelector('.cw-character-stage').style.backgroundImage, '');
+    page.store['characterAsset:battle-forest'] = DATA_URL('forest');
+    page.store.characterAnimationEnabled = true;
+    page.changeListeners.forEach(fn => fn({ characterAnimationEnabled:{ newValue:true } }, 'local'));
+    assert.ok(await waitFor(() => panel(page).querySelector('.cw-character-stage').style.backgroundImage.includes(DATA_URL('forest')), 1000));
+    page.store['characterAsset:monsters'] = DATA_URL('monsters');
+    page.changeListeners.forEach(fn => fn({ characterAssets:{ newValue:{ files:{ monsters:{} } } } }, 'local'));
+    page.output('<span>看起來野狼想殺死你！\n</span>');
+    assert.ok(await waitFor(() => panel(page).querySelector('.cw-enemy-art').style.backgroundImage.includes(DATA_URL('monsters')), 1000));
+  } finally { page.close(); }
 });
