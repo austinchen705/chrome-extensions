@@ -372,37 +372,68 @@ function toDataUrl(buffer, file) {
   return `data:${type};base64,${btoa(binary)}`;
 }
 let characterAssetsRunning = null;
+// 索引 characterAssets = { files, checkedAt, error: { at, message }, downloading: { done, total, at } }：
+// checkedAt 與 error 的形狀和 updateCheck 一樣，節流直接用 CatworldUpdateCheck.shouldCheck；downloading 只在下載中存在，每存一張圖就更新一次進度
 function downloadCharacterAssets() {
   if (characterAssetsRunning) return characterAssetsRunning;
   characterAssetsRunning = (async () => {
     const assets = CatworldCharacterAssets;
-    const local = new Set(await probeLocalCharacterAssets());
-    const response = await fetch(assets.MANIFEST_URL, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const manifest = assets.parseManifest(await response.json());
-    if (!manifest) throw new Error('清單格式不對');
-    const index = (await chrome.storage.local.get(assets.INDEX_KEY))[assets.INDEX_KEY] ?? {};
-    const files = { ...index.files };
-    let failed = null;
+    const previous = (await chrome.storage.local.get(assets.INDEX_KEY))[assets.INDEX_KEY] ?? {};
+    const state = { files: { ...previous.files } };
+    if (previous.checkedAt !== undefined) state.checkedAt = previous.checkedAt;
+    const save = (extra = {}) => chrome.storage.local.set({ [assets.INDEX_KEY]: state, ...extra });
+    let failure = null;
     try {
-      for (const [name, entry] of Object.entries(manifest)) {
-        if (local.has(name)) continue;
-        // 檔案內容和清單的 sha256 不符（raw.githubusercontent 有快取，剛發布時清單與檔可能不一致）就當失敗，不存
-        const file = await fetch(assets.BASE_URL + entry.file, { cache: 'no-store' });
-        if (!file.ok) throw new Error(`${entry.file} HTTP ${file.status}`);
-        const buffer = await file.arrayBuffer();
-        if (await sha256Hex(buffer) !== entry.sha256) throw new Error(`${entry.file} sha256 不符`);
-        await chrome.storage.local.set({ [assets.imageKey(name)]: toDataUrl(buffer, entry.file) });
-        files[name] = { sha256: entry.sha256, size: buffer.byteLength };
+      const local = new Set(await probeLocalCharacterAssets());
+      const response = await fetch(assets.MANIFEST_URL, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const manifest = assets.parseManifest(await response.json());
+      if (!manifest) throw new Error('清單格式不對');
+      // 清單已經沒有的圖從 storage 刪掉；只補缺的或 sha256 和清單不同的
+      const removed = Object.keys(state.files).filter(name => !(name in manifest));
+      for (const name of removed) delete state.files[name];
+      if (removed.length) await chrome.storage.local.remove(removed.map(assets.imageKey));
+      const todo = Object.entries(manifest).filter(([name, entry]) => !local.has(name) && state.files[name]?.sha256 !== entry.sha256);
+      if (todo.length) {
+        state.downloading = { done: 0, total: todo.length, at: Date.now() };
+        await save();
+      }
+      let done = 0;
+      for (const [name, entry] of todo) {
+        // 一張失敗不影響其他張：已成功的照存，最後把第一個錯誤記進索引
+        try {
+          // 檔案內容和清單的 sha256 不符（raw.githubusercontent 有快取，剛發布時清單與檔可能不一致）就當失敗，不存
+          const file = await fetch(assets.BASE_URL + entry.file, { cache: 'no-store' });
+          if (!file.ok) throw new Error(`${entry.file} HTTP ${file.status}`);
+          const buffer = await file.arrayBuffer();
+          if (await sha256Hex(buffer) !== entry.sha256) throw new Error(`${entry.file} sha256 不符`);
+          state.files[name] = { sha256: entry.sha256, size: buffer.byteLength };
+          state.downloading = { ...state.downloading, done: ++done };
+          // 圖與索引同一次寫入，進度和內容不會對不上
+          await save({ [assets.imageKey(name)]: toDataUrl(buffer, entry.file) });
+        } catch (error) {
+          failure ??= error;
+        }
       }
     } catch (error) {
-      failed = error;
+      failure = error;
     }
-    // 索引最後才寫：遊戲頁只在索引變動時換圖，不會每存一張就重畫一次
-    await chrome.storage.local.set({ [assets.INDEX_KEY]: { ...index, files } });
-    if (failed) throw failed;
+    delete state.downloading;
+    if (failure) state.error = { at: Date.now(), message: failure.message };
+    else state.checkedAt = Date.now();
+    await save();
   })().finally(() => { characterAssetsRunning = null; });
   return characterAssetsRunning;
+}
+// 遊戲頁載入時問要不要檢查：一天一次、失敗一小時內不重試（shouldCheck）；已下載的檔不齊、或索引停在下載中但這個 worker 沒有進行中的下載（service worker 被終止過）時不受節流
+async function checkCharacterAssets() {
+  const assets = CatworldCharacterAssets;
+  if ((await chrome.storage.local.get('characterAnimationEnabled')).characterAnimationEnabled !== true) return;
+  if (characterAssetsRunning) return;
+  const index = (await chrome.storage.local.get(assets.INDEX_KEY))[assets.INDEX_KEY] ?? {};
+  const local = await probeLocalCharacterAssets();
+  const incomplete = assets.NAMES.some(name => !local.includes(name) && !index.files?.[name]);
+  if (incomplete || index.downloading || CatworldUpdateCheck.shouldCheck(index, Date.now())) await downloadCharacterAssets();
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.characterAnimationEnabled?.newValue === true && changes.characterAnimationEnabled.oldValue !== true) downloadCharacterAssets().catch(() => {});
@@ -412,6 +443,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // 遊戲頁問哪些角色圖在本機 assets/ 裡（開發模式）；只接受擴充功能自己的 content script
   if (message?.type === CatworldCharacterAssets.PROBE_MESSAGE && sender.id === chrome.runtime.id) {
     probeLocalCharacterAssets().then(local => sendResponse({ ok: true, local }), () => sendResponse({ ok: false, local: [] }));
+    return true;
+  }
+  if (message?.type === CatworldCharacterAssets.CHECK_MESSAGE && sender.id === chrome.runtime.id) {
+    checkCharacterAssets().then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }
   // 設定頁的「立即檢查」新版本：只接受擴充功能自己的頁面

@@ -2400,25 +2400,36 @@ function initPanel() {
     // 動畫沒開就不讀圖鍵；打開或下載完成（索引變動）時重新建一次動畫
     let mountSeq = 0;
     let mountedUrls = null;
+    let localNames = null;
     const mountCharacterAnimation = async () => {
       const assets = globalThis.CatworldCharacterAssets;
       const seq = ++mountSeq;
       let local = [];
       let stored = {};
       if ((await chrome.storage.local.get('characterAnimationEnabled')).characterAnimationEnabled === true) {
-        local = (await chrome.runtime.sendMessage({ type: assets.PROBE_MESSAGE }).catch(() => null))?.local ?? [];
-        stored = await chrome.storage.local.get(assets.NAMES.filter(name => !local.includes(name)).map(assets.imageKey));
+        // 本機有哪些圖整個分頁生命週期不會變，問一次就好（下載中每存一張索引都會觸發這裡）
+        if (!localNames) localNames = (await chrome.runtime.sendMessage({ type: assets.PROBE_MESSAGE }).catch(() => null))?.local ?? null;
+        local = localNames ?? [];
+        stored = await chrome.storage.local.get([assets.INDEX_KEY, ...assets.NAMES.filter(name => !local.includes(name)).map(assets.imageKey)]);
       }
       if (seq !== mountSeq) return;
       const url = name => assets.resolveUrl(name, { local, stored, getURL: file => chrome.runtime.getURL(file) });
-      // 圖沒變就不重建（重建會丟掉拖曳中的狀態，也不必每次開關都重畫）
+      // 圖沒變就不重建（重建會丟掉拖曳中的狀態，也不必每次開關都重畫），只更新下載狀態文字
       const urls = assets.NAMES.map(url).join('|');
-      if (characterAnimation && urls === mountedUrls) return;
+      const index = stored[assets.INDEX_KEY];
+      const status = index?.downloading ? { text: `角色圖下載中 ${Math.floor(100 * index.downloading.done / Math.max(1, index.downloading.total))}%` }
+        : index?.error ? { text: '角色圖下載失敗，稍後重試', level: 'warn' } : {};
+      if (characterAnimation && urls === mountedUrls) { characterAnimation.setStatus(status.text, status.level); return; }
       mountedUrls = urls;
       characterAnimation?.destroy();
       characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('battle-forest'), { '熊大':url('player-bear'), '猴大':url('player-monkey'), '小馬怪':url('player-horse'), '筍大':url('player-bamboo'), 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-combat')} });
+      characterAnimation?.setStatus(status.text, status.level);
       chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
     };
+    // 動畫開著時遊戲頁一載入就請 background 檢查角色圖要不要更新（節流與補檔由 background 判斷）
+    chrome.storage.local.get('characterAnimationEnabled').then(data => {
+      if (data.characterAnimationEnabled === true) chrome.runtime.sendMessage({ type: globalThis.CatworldCharacterAssets.CHECK_MESSAGE }).catch(() => {});
+    }).catch(() => {});
     mountCharacterAnimation().catch(error => console.error('[catworld] 角色動畫初始化失敗', error));
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;

@@ -217,14 +217,16 @@ function attachFloating(root, ...urls) {
   // 遊戲的 window.onclick 會把焦點搶回指令列，不能讓它關掉原生下拉選單。
   shadow.addEventListener('click', event => event.stopPropagation());
   const style = doc.createElement('style');
-  style.textContent = ':host{color:#eee;font:13px Arial,sans-serif} .window{width:310px;max-width:100vw;background:#252830;border:1px solid #666;border-radius:8px;box-sizing:border-box;box-shadow:0 3px 16px #0008;max-height:100vh;overflow:auto} .bar{display:flex;align-items:center;gap:8px;padding:7px;cursor:move;touch-action:none;user-select:none} .bar span{flex:1} button,select{font:inherit} button{cursor:pointer} .cw-character{margin:0 6px 6px}';
+  style.textContent = ':host{color:#eee;font:13px Arial,sans-serif} .window{width:310px;max-width:100vw;background:#252830;border:1px solid #666;border-radius:8px;box-sizing:border-box;box-shadow:0 3px 16px #0008;max-height:100vh;overflow:auto} .bar{display:flex;align-items:center;gap:8px;padding:7px;cursor:move;touch-action:none;user-select:none} .bar span{flex:1} button,select{font:inherit} button{cursor:pointer} .cw-character{margin:0 6px 6px} .cw-asset-status{margin:0 8px 6px;font-size:12px} .cw-asset-status.warn{color:#ffb347}';
   const frame = doc.createElement('div'); frame.className = 'window';
   const bar = doc.createElement('div'); bar.className = 'bar';
   const label = doc.createElement('span'); label.textContent = '角色動畫';
   const close = doc.createElement('button'); close.textContent = '×'; close.setAttribute('aria-label','關閉角色動畫');
+  const assetStatus = doc.createElement('div'); assetStatus.className = 'cw-asset-status'; assetStatus.hidden = true;
   bar.append(label, close); frame.append(bar); shadow.append(style, frame);
   const api = attach(frame, ...urls);
   frame.prepend(bar);
+  bar.after(assetStatus);
   const box = frame.querySelector('.cw-character');
   const weaponSelect = box.querySelector('[aria-label="武器"]');
   const skinSelect = box.querySelector('[aria-label="角色外觀"]');
@@ -317,6 +319,12 @@ function attachFloating(root, ...urls) {
     ...api,
     setWeapon(weapon) { if (!customWeapon) api.setWeapon(weapon); },
     render(state) { api.render(state); place(); },
+    // 角色圖下載狀態：空字串就隱藏；level 'warn' 用琥珀色，換訊息時舊的上色一併清掉
+    setStatus(text, level) {
+      assetStatus.textContent = text || '';
+      assetStatus.hidden = !text;
+      assetStatus.classList.toggle('warn', level === 'warn');
+    },
     destroy() { win.removeEventListener('resize', place); win.chrome.storage.onChanged.removeListener?.(onChanged); host.remove(); },
   };
 }

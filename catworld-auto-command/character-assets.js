@@ -1,6 +1,6 @@
 // 角色動畫的圖不放在擴充功能裡，打開動畫才從 GitHub 的 catworld-assets 分支下載。
 // 純常數與函式，不碰 DOM、不碰 chrome.*，background 與遊戲頁共用；下載在 background.js，結果存在 chrome.storage.local：
-// characterAssets = { files: { <名稱>: { sha256, size } } }（索引，下載完才寫）、`characterAsset:<名稱>` = data URL（每張圖一個鍵）。
+// characterAssets = { files: { <名稱>: { sha256, size } }, checkedAt, error, downloading }（索引，每存一張圖更新一次）、`characterAsset:<名稱>` = data URL（每張圖一個鍵）。
 (() => {
 if (globalThis.CatworldCharacterAssets) return;
 
@@ -9,6 +9,7 @@ const MANIFEST_URL = `${BASE_URL}assets-manifest.json`;
 const INDEX_KEY = 'characterAssets';
 const IMAGE_KEY_PREFIX = 'characterAsset:';
 const PROBE_MESSAGE = 'CHARACTER_ASSETS_PROBE';
+const CHECK_MESSAGE = 'CHARACTER_ASSETS_CHECK';
 // 清單的邏輯名稱，同時是本機 assets/<名稱>.png 的檔名；開發模式的本機探測靠這份名單逐檔試
 const NAMES = Object.freeze([
   'characters', 'monsters', 'monsters-extra', 'monsters-batch3', 'monsters-common', 'monsters-wild', 'battle-forest',
@@ -35,5 +36,5 @@ function resolveUrl(name, { local = [], stored = {}, getURL }) {
   return stored[imageKey(name)] || undefined;
 }
 
-globalThis.CatworldCharacterAssets = Object.freeze({ BASE_URL, MANIFEST_URL, INDEX_KEY, IMAGE_KEY_PREFIX, PROBE_MESSAGE, NAMES, imageKey, parseManifest, resolveUrl });
+globalThis.CatworldCharacterAssets = Object.freeze({ BASE_URL, MANIFEST_URL, INDEX_KEY, IMAGE_KEY_PREFIX, PROBE_MESSAGE, CHECK_MESSAGE, NAMES, imageKey, parseManifest, resolveUrl });
 })();

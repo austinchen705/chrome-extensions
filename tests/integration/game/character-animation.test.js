@@ -447,3 +447,57 @@ ui('下載完成（索引變動）後換上新圖，打開動畫時也會讀已�
     assert.ok(await waitFor(() => panel(page).querySelector('.cw-enemy-art').style.backgroundImage.includes(DATA_URL('monsters')), 1000));
   } finally { page.close(); }
 });
+
+// ---- 下載狀態提示 ----
+const status = page => panel(page).querySelector('.cw-asset-status');
+const setIndex = (page, index) => {
+  page.store.characterAssets = index;
+  page.changeListeners.forEach(fn => fn({ characterAssets:{ newValue:index } }, 'local'));
+};
+
+ui('下載中顯示「角色圖下載中 NN%」不上色，失敗改成琥珀色提示並清掉舊上色，完成後隱藏', async () => {
+  const page = await boot({ initialStore:{ characterAnimationEnabled:true, characterAssets:{ files:{}, downloading:{ done:1, total:4, at:1 } } }, respond:localAssets([]) });
+  try {
+    assert.ok(await waitFor(() => status(page).textContent === '角色圖下載中 25%', 1000));
+    assert.equal(status(page).hidden, false);
+    assert.equal(status(page).classList.contains('warn'), false);
+    setIndex(page, { files:{}, downloading:{ done:3, total:4, at:1 } });
+    assert.ok(await waitFor(() => status(page).textContent === '角色圖下載中 75%', 1000));
+    setIndex(page, { files:{}, error:{ at:1, message:'x' } });
+    assert.ok(await waitFor(() => status(page).textContent === '角色圖下載失敗，稍後重試', 1000));
+    assert.equal(status(page).classList.contains('warn'), true);
+    setIndex(page, { files:{}, downloading:{ done:0, total:4, at:2 } });
+    assert.ok(await waitFor(() => status(page).textContent === '角色圖下載中 0%', 1000));
+    assert.equal(status(page).classList.contains('warn'), false, '換成下載中要清掉琥珀色');
+    setIndex(page, { files:{}, checkedAt:3 });
+    assert.ok(await waitFor(() => status(page).hidden === true, 1000));
+  } finally { page.close(); }
+});
+
+ui('下載狀態只在動畫開著時顯示；進度變動不重建動畫', async () => {
+  const off = await boot({ initialStore:{ characterAssets:{ files:{}, error:{ at:1, message:'x' } } }, respond:localAssets([]) });
+  try {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(status(off).hidden, true);
+  } finally { off.close(); }
+  const page = await boot({ initialStore:{ characterAnimationEnabled:true, characterAssets:{ files:{}, downloading:{ done:0, total:2, at:1 } } }, respond:localAssets([]) });
+  try {
+    assert.ok(await waitFor(() => status(page).textContent === '角色圖下載中 0%', 1000));
+    const sprite = panel(page).querySelector('.cw-character-sprite');
+    setIndex(page, { files:{}, downloading:{ done:1, total:2, at:1 } });
+    assert.ok(await waitFor(() => status(page).textContent === '角色圖下載中 50%', 1000));
+    assert.equal(panel(page).querySelector('.cw-character-sprite'), sprite, '圖網址沒變就不重建');
+  } finally { page.close(); }
+});
+
+ui('動畫開著的遊戲頁載入時請 background 檢查角色圖，沒開就不請', async () => {
+  const on = await boot({ initialStore:{ characterAnimationEnabled:true }, respond:localAssets([]) });
+  try {
+    assert.ok(await waitFor(() => on.messages.some(message => message.type === 'CHARACTER_ASSETS_CHECK'), 1000));
+  } finally { on.close(); }
+  const off = await boot({ respond:localAssets([]) });
+  try {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(off.messages.some(message => message.type === 'CHARACTER_ASSETS_CHECK'), false);
+  } finally { off.close(); }
+});
