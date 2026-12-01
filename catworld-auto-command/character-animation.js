@@ -136,16 +136,16 @@ const STYLE = `
 .cw-character[open][data-animate="true"][data-mode="practice"] .cw-character-sprite[data-frames="8"] { animation:cw-eight 1.6s steps(8) infinite; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"] { animation:cw-eight .96s steps(8) infinite; }
 @keyframes cw-eight { from {background-position-x:0} to {background-position-x:-1280px} }
-.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-special-attack="true"] { animation:cw-special-attack .96s steps(1,end) 1 forwards; transform:scale(1.1); }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-special-attack="true"] { animation:cw-special-attack .96s steps(1,end) 1 forwards; transform:scale(.95); }
 @keyframes cw-special-attack {
-  0% {background-position:10px -85px}
-  12.5% {background-position:-130px -85px}
-  25% {background-position:-270px -85px}
-  37.5% {background-position:10px -299px}
-  50% {background-position:-130px -304px}
-  62.5% {background-position:-270px -297px}
-  75% {background-position:-410px -297px}
-  87.5%,100% {background-position:-410px -297px}
+  0% {background-position:0 -120px}
+  12.5% {background-position:-160px -120px}
+  25% {background-position:-320px -120px}
+  37.5% {background-position:0 -364px}
+  50% {background-position:-160px -370px}
+  62.5% {background-position:-320px -362px}
+  75% {background-position:-480px -362px}
+  87.5%,100% {background-position:-480px -362px}
 }
 `;
 function sceneForRoom(room) {
@@ -247,8 +247,8 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     finishSpecialAttack();
     sprite.dataset.specialAttack = 'true';
     sprite.style.backgroundImage = `url("${url}")`;
-    sprite.style.backgroundSize = '560px 560px';
-    sprite.style.backgroundPosition = '10px -85px';
+    sprite.style.backgroundSize = '640px 640px';
+    sprite.style.backgroundPosition = '0 -120px';
     specialAttackTimer = setTimeout(finishSpecialAttack, 1200);
     return true;
   }
