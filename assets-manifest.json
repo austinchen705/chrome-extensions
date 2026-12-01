@@ -64,6 +64,16 @@
     "sha256": "a06fcadfc746cac793da43c8cb93c768190b1bde913407883cbba39e97465df2",
     "size": 479052
   },
+  "player-bamboo-faint": {
+    "file": "player-bamboo-faint.webp",
+    "sha256": "5de96e28dee2a8f737c91117e6e896e3b82c3b8a2ff95ecb68b73518d350d2c2",
+    "size": 476782
+  },
+  "player-bamboo-tired": {
+    "file": "player-bamboo-tired.webp",
+    "sha256": "d4c207be2bf6fc011c07a64a221e96f8745b38bd4eb3f6bcb5160c3fd5cee4bd",
+    "size": 477020
+  },
   "player-bear": {
     "file": "player-bear.webp",
     "sha256": "596f35573a0bab4963fdb5fcbc906577f6836a4f1985500778b0140d9635ee23",
