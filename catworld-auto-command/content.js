@@ -841,7 +841,9 @@ const captchaObserver = new MutationObserver(allRecords => {
   const meaningful = addedTexts.some(text => text.trim() && !isCommandEcho(text.trim()));
   if (meaningful && watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
   const addedText = addedTexts.join('');
-  if (animationCombat?.feed(addedText)) renderPanel();
+  const combatChanged = animationCombat?.feed(addedText);
+  const faintChanged = animationFaint?.feed(addedText);
+  if (combatChanged || faintChanged) renderPanel();
   watchReward(addedText);
   watchScholar(addedText);
   if (scholarHelper.on) scholarStep(addedText);
@@ -1395,6 +1397,13 @@ function readMonitorTheme() {
 function cooldownRunning(id) {
   const inner = document.getElementById(id)?.firstElementChild;
   try { return Boolean(inner?.getAnimations?.().some(animation => animation.playState === 'running')); } catch { return false; }
+}
+function watchSpecialAttackCooldown() {
+  const perform = document.getElementById('perform');
+  if (!perform) return;
+  perform.addEventListener('animationstart', event => {
+    if (event.target === perform.firstElementChild && event.animationName === 'cooldown' && cooldownRunning('perform')) characterAnimation?.specialAttack();
+  });
 }
 // 角色忙碌：狀態欄（#status）是「忙碌」開頭（遊戲可能寫「忙碌:3」），或忙碌冷卻條（#busy）在跑
 const charBusy = () => /^忙碌/.test(readStatus() ?? '') || cooldownRunning('busy');
@@ -2277,6 +2286,7 @@ let statsBlock = null;
 let characterAnimation = null;
 const animationCombat = globalThis.CatworldCharacterAnimation?.createCombatTracker(
   CatworldMapHunt.combatStart, CatworldMapHunt.normalizeSettings({}).endKeywords.split('、'));
+const animationFaint = globalThis.CatworldCharacterAnimation?.createFaintTracker();
 let statsRenderFailed = false;
 function initPanel() {
   // 頁面上殘留的面板（舊程式留下的孤兒）先拿掉，不要疊出第二個；它如果把面板搬進了置頂視窗，那個視窗也關掉
@@ -2422,7 +2432,7 @@ function initPanel() {
       if (characterAnimation && urls === mountedUrls) { characterAnimation.setStatus(status.text, status.level); return; }
       mountedUrls = urls;
       characterAnimation?.destroy();
-      characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('battle-forest'), { '猴大':{practice:url('player-monkey-cute'),combat:url('player-monkey-cute'),tired:{practice:url('player-monkey-tired-practice'),combat:url('player-monkey-tired-combat')},faint:{practice:url('player-monkey-faint-practice'),combat:url('player-monkey-faint-combat')}}, '小馬怪':{practice:url('player-horse'),combat:url('player-horse'),tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')},faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')}}, '筍大':{practice:url('player-bamboo'),combat:url('player-bamboo'),frames:4,tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')},faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')}}, 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-combat'),tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')},faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')}} }, { scenes:Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url('battle-' + name)])), unknownMonsterUrl:url('enemy-unknown') });
+      characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('battle-forest'), { '猴大':{practice:url('player-monkey-cute'),combat:url('player-monkey-cute'),tired:{practice:url('player-monkey-tired-practice'),combat:url('player-monkey-tired-combat')},faint:{practice:url('player-monkey-faint-practice'),combat:url('player-monkey-faint-combat')}}, '小馬怪':{practice:url('player-horse'),combat:url('player-horse'),tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')},faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')}}, '筍大':{practice:url('player-bamboo'),combat:url('player-bamboo'),frames:4,tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')},faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')}}, 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-combat'),special:{'劍':url('player-mukoda-special-sword')},tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')},faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')}} }, { scenes:Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url('battle-' + name)])), unknownMonsterUrl:url('enemy-unknown') });
       characterAnimation?.setStatus(status.text, status.level);
       chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
     };
@@ -2431,6 +2441,7 @@ function initPanel() {
       if (data.characterAnimationEnabled === true) chrome.runtime.sendMessage({ type: globalThis.CatworldCharacterAssets.CHECK_MESSAGE }).catch(() => {});
     }).catch(() => {});
     mountCharacterAnimation().catch(error => console.error('[catworld] 角色動畫初始化失敗', error));
+    watchSpecialAttackCooldown();
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);
@@ -2814,6 +2825,7 @@ function renderPanel() {
   characterAnimation?.render({
     combat: Boolean(animationOpponent),
     practice: triggerGroups.practice.on && !idlePaused,
+    fainted: animationFaint?.fainted(),
     opponent: animationOpponent,
     room: CatworldMapCollect.currentRoom(document),
     qi: readStat('氣'),

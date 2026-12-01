@@ -92,6 +92,23 @@ function createCombatTracker(startOf, endWords) {
     clear() { opponents.clear(); pending = ''; },
   };
 }
+function createFaintTracker() {
+  const faintedText = '你的眼前一黑，接著什麼也不知道了....';
+  const awakeText = '慢慢地你終於又有了知覺....';
+  let text = '';
+  let fainted = false;
+  return {
+    feed(addedText) {
+      const before = fainted;
+      text = (text + String(addedText)).slice(-256);
+      const faintedAt = text.lastIndexOf(faintedText);
+      const awakeAt = text.lastIndexOf(awakeText);
+      if (faintedAt >= 0 || awakeAt >= 0) fainted = faintedAt > awakeAt;
+      return before !== fainted;
+    },
+    fainted: () => fainted,
+  };
+}
 const STYLE = `
 .cw-character { margin:6px 0; border:1px solid #555; border-radius:8px; padding:6px; }
 .cw-character summary { cursor:pointer; }
@@ -119,6 +136,17 @@ const STYLE = `
 .cw-character[open][data-animate="true"][data-mode="practice"] .cw-character-sprite[data-frames="8"] { animation:cw-eight 1.6s steps(8) infinite; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"] { animation:cw-eight .96s steps(8) infinite; }
 @keyframes cw-eight { from {background-position-x:0} to {background-position-x:-1280px} }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-special-attack="true"] { animation:cw-special-attack .96s steps(1,end) 1 forwards; transform:scale(1.1); }
+@keyframes cw-special-attack {
+  0% {background-position:10px -100px}
+  12.5% {background-position:-130px -100px}
+  25% {background-position:-270px -100px}
+  37.5% {background-position:-410px -100px}
+  50% {background-position:10px -301px}
+  62.5% {background-position:-130px -301px}
+  75% {background-position:-270px -301px}
+  87.5%,100% {background-position:-410px -301px}
+}
 `;
 function sceneForRoom(room) {
   const name = room?.areaName || '';
@@ -168,6 +196,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   (root.querySelector('.body') || root.body || root).prepend(box);
   let currentMode = 'idle';
   let vitalState = 'lively';
+  let specialAttackTimer = null;
   function updateAtlas() {
     const skin = skins[appearanceSelect.value];
     const separate = typeof skin === 'object';
@@ -181,6 +210,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     if (sprite.style.backgroundImage !== image) sprite.style.backgroundImage = image;
   }
   function setWeapon(weapon) {
+    if (sprite.dataset.specialAttack === 'true') finishSpecialAttack();
     const index = Math.max(0, WEAPONS.indexOf(weapon));
     select.value = WEAPONS[index];
     sprite.style.setProperty('--row', `${-160 * index}px`);
@@ -202,10 +232,34 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     updateAtlas();
     setWeapon(select.value);
   }
-  function render({ combat = false, practice = false, paused = false, opponent = null, room = null, qi = null } = {}) {
+  function finishSpecialAttack() {
+    clearTimeout(specialAttackTimer);
+    specialAttackTimer = null;
+    delete sprite.dataset.specialAttack;
+    sprite.style.backgroundSize = '';
+    sprite.style.backgroundPosition = '';
+    updateAtlas();
+  }
+  function specialAttack() {
+    const skin = skins[appearanceSelect.value];
+    const url = typeof skin === 'object' ? skin.special?.[select.value] : '';
+    if (!url || currentMode !== 'combat' || box.dataset.animate !== 'true') return false;
+    finishSpecialAttack();
+    sprite.dataset.specialAttack = 'true';
+    sprite.style.backgroundImage = `url("${url}")`;
+    sprite.style.backgroundSize = '560px 560px';
+    sprite.style.backgroundPosition = '10px -100px';
+    specialAttackTimer = setTimeout(finishSpecialAttack, 1200);
+    return true;
+  }
+  sprite.addEventListener('animationend', event => {
+    if (event.animationName === 'cw-special-attack') finishSpecialAttack();
+  });
+  function render({ combat = false, practice = false, paused = false, fainted = false, opponent = null, room = null, qi = null } = {}) {
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
+    if (currentMode !== 'combat' && sprite.dataset.specialAttack === 'true') finishSpecialAttack();
     const percent = Number.isFinite(qi?.value) && Number.isFinite(qi?.max) && qi.max > 0 ? Math.max(0, Math.floor(qi.value * 100 / qi.max)) : null;
-    const vital = percent === null ? '' : percent >= 90 ? 'lively' : percent >= 30 ? 'tired' : 'faint';
+    const vital = fainted ? 'faint' : percent === null ? '' : percent >= 90 ? 'lively' : percent >= 30 ? 'tired' : 'faint';
     box.dataset.vital = vital;
     vitalState = vital || 'lively';
     updateAtlas();
@@ -242,7 +296,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   motion.addEventListener('change', () => setMotion(motion.checked));
   setMotion(!doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   setWeapon('劍'); render();
-  return { setWeapon, setAppearance, render, setMotion };
+  return { setWeapon, setAppearance, render, setMotion, specialAttack };
 }
 // 動畫留在遊戲頁，主控制面板收合或移入置頂視窗都不會帶走它。
 function attachFloating(root, ...urls) {
@@ -370,5 +424,5 @@ function attachFloating(root, ...urls) {
     destroy() { win.removeEventListener('resize', place); win.chrome.storage.onChanged.removeListener?.(onChanged); host.remove(); },
   };
 }
-globalThis.CatworldCharacterAnimation = { WEAPONS, attach, attachFloating, createCombatTracker };
+globalThis.CatworldCharacterAnimation = { WEAPONS, attach, attachFloating, createCombatTracker, createFaintTracker };
 })();

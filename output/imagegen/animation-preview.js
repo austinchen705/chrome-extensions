@@ -7,7 +7,7 @@ const appearances = {
   '小馬怪': { practice:url('player-horse'), combat:url('player-horse'), tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')}, faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')} },
   '筍大': { practice:url('player-bamboo'), combat:url('player-bamboo'), frames:4, tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')}, faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')} },
   Fenrir: { practice:url('player-fenrir-practice'), combat:url('player-fenrir-combat') },
-  Mukoda: { practice:url('player-mukoda-practice'), combat:url('player-mukoda-combat'), tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')}, faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')} },
+  Mukoda: { practice:url('player-mukoda-practice'), combat:url('player-mukoda-combat'), special:{'劍':url('player-mukoda-special-sword')}, tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')}, faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')} },
 };
 const scenes = Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url(`battle-${name}`)]));
 const viewer = document.querySelector('#viewer');
@@ -34,4 +34,12 @@ weapons.forEach(name=>button(weaponButtons,name,name,()=>{player.setWeapon(name)
 [['練功','practice'],['戰鬥','combat'],['待機','idle']].forEach(([label,value])=>button(modeButtons,label,value,()=>{mode=value;render()}));
 [['綠 100%','100'],['黃 60%','60'],['紅 15%','15']].forEach(([label,value])=>button(qiButtons,label,value,()=>{qiValue=Number(value);render()}));
 appearance.addEventListener('change',render);
+document.querySelector('#special-attack').addEventListener('click',()=>{
+  appearance.value='Mukoda';
+  player.setAppearance('Mukoda');
+  player.setWeapon('劍');
+  mode='combat';
+  render();
+  player.specialAttack();
+});
 render();
