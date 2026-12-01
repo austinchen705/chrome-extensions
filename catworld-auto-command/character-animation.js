@@ -98,6 +98,9 @@ const STYLE = `
 .cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; }
 .cw-character-sprite { pointer-events:none; flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
 .cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
+.cw-character-stage { position:relative; }
+.cw-character[data-vital="tired"] .cw-character-sprite:not([data-vital-art="true"]) { filter:saturate(.7); rotate:-4deg; }
+.cw-character[data-vital="faint"] .cw-character-sprite:not([data-vital-art="true"]) { filter:saturate(.4); rotate:-12deg; }
 .cw-enemy { width:128px; flex:0 0 128px; text-align:center; }
 .cw-enemy[hidden] { display:none; }
 .cw-enemy-art { width:128px; height:128px; border-radius:12px; background-size:384px 256px; background-repeat:no-repeat; }
@@ -115,7 +118,18 @@ const STYLE = `
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"] { animation:cw-eight .96s steps(8) infinite; }
 @keyframes cw-eight { from {background-position-x:0} to {background-position-x:-1280px} }
 `;
-function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', sceneUrl = '', appearances = {}) {
+function sceneForRoom(room) {
+  const name = room?.areaName || '';
+  if (/洞|窟|墓|地牢|地下/.test(name)) return 'cave';
+  if (/寺|廟|宮|殿|館|客棧|書院/.test(name)) return 'indoor';
+  if (/城|鎮|村|市|街|莊/.test(name)) return 'town';
+  if (/山|峰|嶺|崖|谷/.test(name)) return 'mountain';
+  if (/林|森|竹|草|野/.test(name) || !room?.key) return 'forest';
+  // 沒有逐格地形資料時，以房間鍵固定分配戶外示意背景，更新畫面不會隨機跳動。
+  const hash = [...room.key].reduce((value, ch) => (value * 31 + ch.charCodeAt(0)) >>> 0, 0);
+  return hash % 2 ? 'mountain' : 'forest';
+}
+function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '' } = {}) {
   const doc = root.ownerDocument || root;
   const make = (tag, text) => { const node = doc.createElement(tag); if (text) node.textContent = text; return node; };
   const style = make('style', STYLE);
@@ -151,11 +165,16 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   root.append(style);
   (root.querySelector('.body') || root.body || root).prepend(box);
   let currentMode = 'idle';
+  let vitalState = 'lively';
   function updateAtlas() {
     const skin = skins[appearanceSelect.value];
     const separate = typeof skin === 'object';
+    const mode = currentMode === 'combat' ? 'combat' : 'practice';
+    const variant = separate && skin[vitalState]?.[mode];
+    const vitalArt = Boolean(variant);
     sprite.dataset.frames = separate ? '8' : '4';
-    const url = separate ? (currentMode === 'combat' ? skin.combat : skin.practice) : skin;
+    sprite.dataset.vitalArt = String(vitalArt);
+    const url = variant || (separate ? skin[mode] : skin);
     const image = url ? `url("${url}")` : 'none';
     if (sprite.style.backgroundImage !== image) sprite.style.backgroundImage = image;
   }
@@ -168,11 +187,26 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   function setAppearance(name) {
     appearanceSelect.value = Object.hasOwn(skins, name) ? name : '預設';
     sprite.dataset.special = String(appearanceSelect.value !== '預設');
-    sprite.style.setProperty('--character-scale', ['熊大', '小馬怪'].includes(appearanceSelect.value) ? '1.1' : '1.4');
+    const scale = appearanceSelect.value === '小馬怪' || appearanceSelect.value === '猴大' ? 1.1
+      : appearanceSelect.value === 'Fenrir' ? 1.6 : 1.4;
+    sprite.style.setProperty('--character-scale', String(scale));
+    sprite.style.translate = appearanceSelect.value === 'Fenrir' ? '0 18px'
+      : appearanceSelect.value === 'Mukoda' ? '0 -16px' : '';
     updateAtlas();
     setWeapon(select.value);
   }
-  function render({ combat = false, practice = false, paused = false, opponent = null } = {}) {
+  function render({ combat = false, practice = false, paused = false, opponent = null, room = null, qi = null } = {}) {
+    const percent = Number.isFinite(qi?.value) && Number.isFinite(qi?.max) && qi.max > 0 ? Math.max(0, Math.floor(qi.value * 100 / qi.max)) : null;
+    const vital = percent === null ? '' : percent >= 90 ? 'lively' : percent >= 30 ? 'tired' : 'faint';
+    box.dataset.vital = vital;
+    vitalState = vital || 'lively';
+    updateAtlas();
+    setWeapon(select.value);
+    const scene = sceneForRoom(room);
+    const background = scenes[scene] || sceneUrl;
+    stage.dataset.scene = scene;
+    const backgroundImage = background ? `url("${background}")` : '';
+    if (stage.style.backgroundImage !== backgroundImage) stage.style.backgroundImage = backgroundImage;
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
     updateAtlas();
     box.dataset.mode = currentMode;
@@ -184,12 +218,14 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     const [kind, , frame = 0, sheet = 0] = entry || ['unknown'];
     const url = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl][Number(sheet)];
     enemy.dataset.kind = kind;
-    enemyArt.style.backgroundImage = entry && url ? `url("${url}")` : 'none';
-    enemyArt.style.backgroundSize = `384px ${sheet ? 512 : 256}px`;
-    enemyArt.style.backgroundPosition = `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px`;
-    enemyArt.textContent = entry && url ? '' : '外觀待補';
+    const known = entry && url;
+    const artUrl = known ? url : unknownMonsterUrl;
+    enemyArt.style.backgroundImage = artUrl ? `url("${artUrl}")` : 'none';
+    enemyArt.style.backgroundSize = known ? `384px ${sheet ? 512 : 256}px` : 'contain';
+    enemyArt.style.backgroundPosition = known ? `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px` : 'center';
+    enemyArt.textContent = artUrl ? '' : '外觀待補';
     enemyArt.setAttribute('role', 'img');
-    enemyArt.setAttribute('aria-label', entry && url ? `${name}（外觀示意）` : '外觀待補');
+    enemyArt.setAttribute('aria-label', known ? `${name}（外觀示意）` : artUrl ? `${name}（通用小怪）` : '外觀待補');
   }
   select.addEventListener('change', () => setWeapon(select.value));
   appearanceSelect.addEventListener('change', () => setAppearance(appearanceSelect.value));

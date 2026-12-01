@@ -13,7 +13,21 @@ const CHECK_MESSAGE = 'CHARACTER_ASSETS_CHECK';
 // 清單的邏輯名稱，同時是本機 assets/<名稱>.png 的檔名；開發模式的本機探測靠這份名單逐檔試
 const NAMES = Object.freeze([
   'characters', 'monsters', 'monsters-extra', 'monsters-batch3', 'monsters-common', 'monsters-wild', 'battle-forest',
-  'player-bear', 'player-monkey', 'player-horse', 'player-bamboo',
+  'battle-town', 'battle-mountain', 'battle-indoor', 'battle-cave', 'enemy-unknown',
+  'player-mukoda-tired-practice',
+  'player-mukoda-tired-combat',
+  'player-mukoda-faint-practice',
+  'player-mukoda-faint-combat',
+  'player-horse-tired-practice',
+  'player-horse-tired-combat',
+  'player-horse-faint-practice',
+  'player-horse-faint-combat',
+  'player-monkey-cute',
+  'player-monkey-tired-practice',
+  'player-monkey-tired-combat',
+  'player-monkey-faint-practice',
+  'player-monkey-faint-combat',
+  'player-monkey', 'player-horse', 'player-bamboo',
   'player-fenrir-practice', 'player-fenrir-combat', 'player-mukoda-practice', 'player-mukoda-combat', 'players-special',
 ]);
 

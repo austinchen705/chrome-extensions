@@ -5,11 +5,125 @@ const { JSDOM } = require('jsdom');
 const { ui, boot, waitFor } = require('../../helpers/game-page');
 const Hunt = require('../../helpers/map-hunt-world');
 
-test('八格角色依模式換圖，六系列不變，切回舊角色仍為四格', () => {
+ui('面板使用目前房間與遊戲氣量，下載的通用怪可直接顯示', async () => {
+  const page = await boot({initialStore:{characterAnimationEnabled:true,'characterAsset:enemy-unknown':'data:image/png;base64,YQ==','characterAsset:battle-town':'data:image/png;base64,Yg=='}});
+  try {
+    const doc = page.w.document;
+    for (const [id,value] of [['kee','15'],['eff_kee','100']]) {
+      const el=doc.createElement('span');el.id=id;el.textContent=value;doc.body.append(el);
+    }
+    page.w.CatworldMapCollect.setLocationSource(()=>({area:'town',room:'r1',areaName:'揚州城'}));
+    page.output('<span>看起來神秘訪客想殺死你！\n</span>');
+    const root=doc.getElementById('catworld-character-panel').shadowRoot;
+    assert.ok(await waitFor(()=>root.querySelector('.cw-character').dataset.vital==='faint',1500));
+    assert.equal(root.querySelector('.cw-character-stage').dataset.scene,'town');
+    assert.ok(root.querySelector('.cw-enemy-art').style.backgroundImage.includes('data:image/png;base64,YQ=='));
+    doc.getElementById('kee').textContent='95';
+    page.output('<span>你稍微恢復了精神。\n</span>');
+    assert.ok(await waitFor(()=>root.querySelector('.cw-character').dataset.vital==='lively',1500));
+  } finally { page.close(); }
+});
+
+test('氣量使用有效上限判定綠黃紅，回復與讀不到數值時清除疲態', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player = dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png');
+  const box = dom.window.document.querySelector('.cw-character');
+  for (const [value,state] of [[100,'lively'],[90,'lively'],[89.9,'tired'],[30,'tired'],[29.9,'faint'],[0,'faint'],[100,'lively']]) {
+    player.render({qi:{value,max:100},combat:true});
+    assert.equal(box.dataset.vital,state);
+    assert.equal(box.dataset.mode,'combat');
+  }
+  for (const qi of [null,{value:20,max:0},{value:NaN,max:100}]) {
+    player.render({qi});
+    assert.equal(box.dataset.vital,'');
+  }
+  dom.window.close();
+});
+
+test('Mukoda 的六種武器依氣量切換圖集表情列，未知氣量使用有活力列', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player=dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','','','','','','',{
+    Mukoda:{practice:'mukoda-practice.png',combat:'mukoda-combat.png',tired:{practice:'tired-practice.png',combat:'tired-combat.png'},faint:{practice:'faint-practice.png',combat:'faint-combat.png'}},
+  });
+  player.setAppearance('Mukoda');
+  const box=dom.window.document.querySelector('.cw-character');
+  const sprite=dom.window.document.querySelector('.cw-character-sprite');
+  dom.window.CatworldCharacterAnimation.WEAPONS.forEach((weapon,index)=>{
+    player.setWeapon(weapon);
+    for(const [qi,state,row] of [[{value:95,max:100},'lively',index],[{value:60,max:100},'tired',index],[{value:15,max:100},'faint',index],[null,'',index]]) {
+      player.render({combat:true,qi});
+      assert.equal(box.dataset.vital,state);
+      assert.equal(sprite.dataset.frames,'8');
+      assert.ok(sprite.style.backgroundImage.includes((state==='tired'||state==='faint'?state:'mukoda')+'-combat.png'));
+      assert.equal(sprite.style.getPropertyValue('--row'),`${-160*row}px`);
+      player.render({practice:true,qi});
+      assert.ok(sprite.style.backgroundImage.includes((state==='tired'||state==='faint'?state:'mukoda')+'-practice.png'));
+    }
+  });
+  dom.window.close();
+});
+
+test('小馬怪的六種武器在綠黃紅氣量與練功戰鬥模式都切換到正確表情圖集', () => {
+  const dom=new JSDOM('<div></div>',{runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player=dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','','','','','','',{
+    小馬怪:{practice:'horse.png',combat:'horse.png',tired:{practice:'tired-practice.png',combat:'tired-combat.png'},faint:{practice:'faint-practice.png',combat:'faint-combat.png'}},
+  });
+  player.setAppearance('小馬怪');
+  const sprite=dom.window.document.querySelector('.cw-character-sprite');
+  dom.window.CatworldCharacterAnimation.WEAPONS.forEach((weapon,index)=>{
+    player.setWeapon(weapon);
+    for(const [qi,state,url] of [[{value:95,max:100},'lively','horse.png'],[{value:60,max:100},'tired-practice','tired-practice.png'],[{value:15,max:100},'faint-practice','faint-practice.png'],[null,'lively','horse.png']]) {
+      player.render({practice:true,qi});
+      assert.ok(sprite.style.backgroundImage.includes(url));
+      assert.equal(sprite.style.getPropertyValue('--row'),`${-160*index}px`);
+    }
+    for(const [qi,url] of [[{value:60,max:100},'tired-combat.png'],[{value:15,max:100},'faint-combat.png']]) {
+      player.render({combat:true,qi});
+      assert.ok(sprite.style.backgroundImage.includes(url));
+      assert.equal(sprite.style.getPropertyValue('--row'),`${-160*index}px`);
+    }
+  });
+  dom.window.close();
+});
+
+test('房間場景固定切換，未知怪使用通用圖且可切回專屬圖', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const scenes = Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,name+'.png']));
+  const player = dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','mobs.png','','','','','forest.png',{}, {scenes,unknownMonsterUrl:'cute.png'});
+  const stage = dom.window.document.querySelector('.cw-character-stage');
+  const art = dom.window.document.querySelector('.cw-enemy-art');
+  for (const [areaName,expected] of [['竹林','forest'],['揚州城','town'],['終南山','mountain'],['少林寺','indoor'],['山洞','cave']]) {
+    player.render({room:{key:'area/r1',areaName}});
+    assert.equal(stage.dataset.scene,expected);
+    assert.ok(stage.style.backgroundImage.includes(expected+'.png'));
+  }
+  const room = {key:'unknown/a1',areaName:''};
+  player.render({room}); const first = stage.style.backgroundImage;
+  player.render({room:{key:'unknown/a2'}}); player.render({room});
+  assert.equal(stage.style.backgroundImage,first);
+  player.render({combat:true,opponent:{name:'神秘訪客'}});
+  assert.ok(art.style.backgroundImage.includes('cute.png'));
+  assert.equal(art.style.backgroundSize,'contain');
+  assert.equal(art.textContent,'');
+  assert.equal(dom.window.document.querySelector('.cw-enemy-name').textContent,'神秘訪客');
+  player.render({combat:true,opponent:{name:'野狼'}});
+  assert.ok(art.style.backgroundImage.includes('mobs.png'));
+  assert.equal(art.style.backgroundSize,'384px 256px');
+  player.render();
+  assert.equal(dom.window.document.querySelector('.cw-enemy').hidden,true);
+  assert.ok(stage.style.backgroundImage.includes('forest.png'));
+  dom.window.close();
+});
+
+test('八格角色依模式換圖，六系列不變，切回猴大仍為四格', () => {
   const dom=new JSDOM('<div></div>',{runScripts:'outside-only'});
   dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
   const api=dom.window.CatworldCharacterAnimation;
-  const skins={Fenrir:{practice:'wolf-practice.png',combat:'wolf-combat.png'},Mukoda:{practice:'cook-practice.png',combat:'cook-combat.png'},'熊大':'bear.png'};
+  const skins={Fenrir:{practice:'wolf-practice.png',combat:'wolf-combat.png'},Mukoda:{practice:'cook-practice.png',combat:'cook-combat.png'},'猴大':'monkey.png'};
   const player=api.attach(dom.window.document.body,'hero.png','','','','','','',skins);
   const sprite=dom.window.document.querySelector('.cw-character-sprite');
   for(const name of ['Fenrir','Mukoda']) {
@@ -24,9 +138,9 @@ test('八格角色依模式換圖，六系列不變，切回舊角色仍為四�
       }
     });
   }
-  player.render({combat:true});player.setAppearance('熊大');
+  player.render({combat:true});player.setAppearance('猴大');
   assert.equal(sprite.dataset.frames,'4');
-  assert.ok(sprite.style.backgroundImage.includes('bear.png'));
+  assert.ok(sprite.style.backgroundImage.includes('monkey.png'));
   player.setAppearance('預設');
   assert.equal(sprite.dataset.frames,'4');
   assert.ok(sprite.style.backgroundImage.includes('hero.png'));
@@ -58,11 +172,11 @@ ui('重新載入恢復外觀、武器與播放選擇，主要武器不覆蓋手�
   } finally {restored.close();}
 });
 
-test('四個外觀各有六系武器，切武器保留外觀且切外觀保留武器', () => {
+test('三個外觀各有六系武器，切武器保留外觀且切外觀保留武器', () => {
   const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
   dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
   const api=dom.window.CatworldCharacterAnimation;
-  const appearances={'熊大':'bear.png','猴大':'monkey.png','小馬怪':'horse.png','筍大':'bamboo.png'};
+  const appearances={'猴大':'monkey.png','小馬怪':'horse.png','筍大':'bamboo.png'};
   const player=api.attach(dom.window.document.body,'hero.png','','','','','','',appearances);
   const sprite=dom.window.document.querySelector('.cw-character-sprite');
   const weapon=dom.window.document.querySelector('[aria-label="武器"]');
@@ -76,8 +190,8 @@ test('四個外觀各有六系武器，切武器保留外觀且切外觀保留�
       assert.equal(sprite.style.getPropertyValue('--row'),(-160*i)+'px');
       assert.equal(skin.value,name);
       assert.equal(sprite.dataset.special,'true');
-      assert.equal(sprite.style.getPropertyValue('--character-scale'), ['熊大','小馬怪'].includes(name) ? '1.1' : '1.4');
-      player.render({combat:true});
+      assert.equal(sprite.style.getPropertyValue('--character-scale'), ['小馬怪', '猴大'].includes(name) ? '1.1' : name === 'Fenrir' ? '1.6' : '1.4');
+      player.render({combat:true,qi:{value:10,max:100}});
       assert.equal(weapon.value,type);
     });
   }
