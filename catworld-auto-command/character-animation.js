@@ -264,7 +264,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
       sprite.dataset.genericAttack = 'true';
       const appearance = appearanceSelect.value;
       const scale = Number.parseFloat(sprite.style.getPropertyValue('--character-scale')) || 1;
-      const attackScale = appearance === 'Fenrir' ? 1.1 : appearance === '猴大' ? 0.95 : scale;
+      const attackScale = appearance === '猴大' ? 0.95 : scale;
       sprite.style.setProperty('--generic-attack-scale', String(attackScale));
       specialAttackTimer = setTimeout(finishSpecialAttack, 800);
       return true;
