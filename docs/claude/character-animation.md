@@ -21,6 +21,12 @@
 3. 新增一張圖：檔名就是邏輯名稱；把名稱加進 `character-assets.js` 的 `NAMES`，在 `content.js` 的 `mountCharacterAnimation` 接上（傳給 `attachFloating`），並加進 manifest 的 `web_accessible_resources`（開發模式讀本機圖要用）。
 4. 想在本機看真正的下載流程：暫時把 `assets` 改名（例如 `assets-off`），重新載入擴充功能，設定頁取消再勾「顯示角色動畫」；看完改回名稱、再重新載入。
 
+### 預覽（不用載入擴充功能）
+
+- `output/imagegen/animation-preview.html`：用瀏覽器直接打開（file://，不用伺服器），載入真正的 `character-animation.js` 與本機 `assets/` 的 PNG，可切全部外觀、六種武器、練功／戰鬥／待機、氣量綠黃紅。改了圖或動畫程式，重新整理頁面就看得到。外觀與圖的對應寫在同資料夾的 `animation-preview.js`，新增外觀或新圖時要一起加。
+- 同資料夾的 `four-player-preview.html`（四位玩家外觀）、`all-characters-weapon-position-preview.html`（各外觀武器位置對照）是調圖時用的專題預覽，打開方式相同。
+- 預覽讀的是本機原始 PNG，不是玩家下載的 WebP；要確認 WebP 壓縮後的樣子，用 `node tools/publish-assets.js --out <資料夾>` 輸出後直接看檔案。
+
 ### 發布給玩家
 
 1. `npm install`（需要 devDependency `sharp`）。
