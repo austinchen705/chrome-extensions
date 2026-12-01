@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.182.7",
+  "version": "1.183.0",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
@@ -140,7 +140,15 @@
         "assets/player-mukoda-tired-practice.png",
         "assets/player-mukoda-tired-combat.png",
         "assets/player-mukoda-faint-practice.png",
-        "assets/player-mukoda-faint-combat.png"
+        "assets/player-mukoda-faint-combat.png",
+        "assets/player-mukoda-mount-white-practice.png",
+        "assets/player-mukoda-mount-white-combat.png",
+        "assets/player-mukoda-mount-black-practice.png",
+        "assets/player-mukoda-mount-black-combat.png",
+        "assets/player-mukoda-mount-redhare-practice.png",
+        "assets/player-mukoda-mount-redhare-combat.png",
+        "assets/player-mukoda-mount-holy-practice.png",
+        "assets/player-mukoda-mount-holy-combat.png"
       ],
       "matches": [
         "http://*/*",

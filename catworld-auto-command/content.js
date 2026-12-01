@@ -843,7 +843,9 @@ const captchaObserver = new MutationObserver(allRecords => {
   const addedText = addedTexts.join('');
   const combatChanged = animationCombat?.feed(addedText);
   const faintChanged = animationFaint?.feed(addedText);
-  if (combatChanged || faintChanged) renderPanel();
+  const mountChanged = animationMount?.feed(addedText);
+  if (mountChanged) characterAnimation?.setMount(animationMount.mount());
+  if (combatChanged || faintChanged || mountChanged) renderPanel();
   watchReward(addedText);
   watchScholar(addedText);
   if (scholarHelper.on) scholarStep(addedText);
@@ -2287,6 +2289,8 @@ let characterAnimation = null;
 const animationCombat = globalThis.CatworldCharacterAnimation?.createCombatTracker(
   CatworldMapHunt.combatStart, CatworldMapHunt.normalizeSettings({}).endKeywords.split('、'));
 const animationFaint = globalThis.CatworldCharacterAnimation?.createFaintTracker();
+const animationMount = globalThis.CatworldCharacterAnimation?.createMountTracker();
+animationMount?.feed(document.querySelector('#content')?.textContent || '');
 let statsRenderFailed = false;
 function initPanel() {
   // 頁面上殘留的面板（舊程式留下的孤兒）先拿掉，不要疊出第二個；它如果把面板搬進了置頂視窗，那個視窗也關掉
@@ -2432,7 +2436,8 @@ function initPanel() {
       if (characterAnimation && urls === mountedUrls) { characterAnimation.setStatus(status.text, status.level); return; }
       mountedUrls = urls;
       characterAnimation?.destroy();
-      characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('battle-forest'), { '猴大':{practice:url('player-monkey-cute'),combat:url('player-monkey-cute'),tired:{practice:url('player-monkey-tired-practice'),combat:url('player-monkey-tired-combat')},faint:{practice:url('player-monkey-faint-practice'),combat:url('player-monkey-faint-combat')}}, '小馬怪':{practice:url('player-horse'),combat:url('player-horse'),tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')},faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')}}, '筍大':{practice:url('player-bamboo'),combat:url('player-bamboo'),frames:4,tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')},faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')}}, 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-combat'),special:{'劍':url('player-mukoda-special-sword')},tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')},faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')}} }, { scenes:Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url('battle-' + name)])), unknownMonsterUrl:url('enemy-unknown') });
+      characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('battle-forest'), { '猴大':{practice:url('player-monkey-cute'),combat:url('player-monkey-cute'),tired:{practice:url('player-monkey-tired-practice'),combat:url('player-monkey-tired-combat')},faint:{practice:url('player-monkey-faint-practice'),combat:url('player-monkey-faint-combat')}}, '小馬怪':{practice:url('player-horse'),combat:url('player-horse'),tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')},faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')}}, '筍大':{practice:url('player-bamboo'),combat:url('player-bamboo'),frames:4,tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')},faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')}}, 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-combat'),special:{'劍':url('player-mukoda-special-sword')},tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')},faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')}}, 'Mukoda・騎白馬':{practice:url('player-mukoda-mount-white-practice'),combat:url('player-mukoda-mount-white-combat'),frames:8}, 'Mukoda・騎烏黑駒':{practice:url('player-mukoda-mount-black-practice'),combat:url('player-mukoda-mount-black-combat'),frames:8}, 'Mukoda・騎赤兔馬':{practice:url('player-mukoda-mount-redhare-practice'),combat:url('player-mukoda-mount-redhare-combat'),frames:8}, 'Mukoda・騎聖獸斯雷普尼爾':{practice:url('player-mukoda-mount-holy-practice'),combat:url('player-mukoda-mount-holy-combat'),frames:8} }, { scenes:Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url('battle-' + name)])), unknownMonsterUrl:url('enemy-unknown') });
+      characterAnimation?.setMount(animationMount?.mount());
       characterAnimation?.setStatus(status.text, status.level);
       chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
     };

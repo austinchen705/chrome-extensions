@@ -8,6 +8,10 @@ const appearances = {
   '筍大': { practice:url('player-bamboo'), combat:url('player-bamboo'), frames:4, tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')}, faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')} },
   Fenrir: { practice:url('player-fenrir-practice'), combat:url('player-fenrir-combat') },
   Mukoda: { practice:url('player-mukoda-practice'), combat:url('player-mukoda-combat'), special:{'劍':url('player-mukoda-special-sword')}, tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')}, faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')} },
+  'Mukoda・騎白馬': { practice:url('player-mukoda-mount-white-practice'), combat:url('player-mukoda-mount-white-combat'), frames:8 },
+  'Mukoda・騎烏黑駒': { practice:url('player-mukoda-mount-black-practice'), combat:url('player-mukoda-mount-black-combat'), frames:8 },
+  'Mukoda・騎赤兔馬': { practice:url('player-mukoda-mount-redhare-practice'), combat:url('player-mukoda-mount-redhare-combat'), frames:8 },
+  'Mukoda・騎聖獸斯雷普尼爾': { practice:url('player-mukoda-mount-holy-practice'), combat:url('player-mukoda-mount-holy-combat'), frames:8 },
 };
 const scenes = Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url(`battle-${name}`)]));
 const viewer = document.querySelector('#viewer');
@@ -17,6 +21,7 @@ const appearance = viewer.querySelector('select[aria-label="角色外觀"]');
 const weaponButtons = document.querySelector('#weapons');
 const modeButtons = document.querySelector('#modes');
 const qiButtons = document.querySelector('#qi');
+const mountSelect = document.querySelector('#mount-state');
 let mode = 'practice';
 let qiValue = 100;
 const button = (parent,label,value,activate) => { const b=document.createElement('button'); b.type='button'; b.textContent=label; b.dataset.value=value; b.addEventListener('click',activate); parent.append(b); return b; };
@@ -34,6 +39,7 @@ weapons.forEach(name=>button(weaponButtons,name,name,()=>{player.setWeapon(name)
 [['練功','practice'],['戰鬥','combat'],['待機','idle']].forEach(([label,value])=>button(modeButtons,label,value,()=>{mode=value;render()}));
 [['綠 100%','100'],['黃 60%','60'],['紅 15%','15']].forEach(([label,value])=>button(qiButtons,label,value,()=>{qiValue=Number(value);render()}));
 appearance.addEventListener('change',render);
+mountSelect.addEventListener('change',()=>{player.setMount(mountSelect.value);render()});
 document.querySelector('#special-attack').addEventListener('click',()=>{
   appearance.value='Mukoda';
   player.setAppearance('Mukoda');

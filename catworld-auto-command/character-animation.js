@@ -109,6 +109,34 @@ function createFaintTracker() {
     fainted: () => fainted,
   };
 }
+function createMountTracker() {
+  const mounts = [['white', '騎著白馬'], ['black', '騎著烏黑駒'], ['redhare', '騎著赤兔馬'], ['holy', '騎著聖獸斯雷普尼爾']];
+  let current = null;
+  let tail = '';
+  return {
+    feed(addedText) {
+      const text = (tail + String(addedText)).slice(-4096);
+      tail = text.slice(-512);
+      let index = 0;
+      let latest = null;
+      let found = false;
+      const marker = '(mukoda)';
+      while ((index = text.indexOf(marker, index)) >= 0) {
+        const previousMarker = text.lastIndexOf(marker, index - 1);
+        const entry = text.slice(Math.max(index - 180, previousMarker + marker.length), index + marker.length);
+        const mount = mounts.reduce((latestMount, [type, phrase]) => entry.lastIndexOf(phrase) > latestMount.position
+          ? { type, position: entry.lastIndexOf(phrase) } : latestMount, { type: null, position: -1 }).type;
+        found = true;
+        latest = mount;
+        index += marker.length;
+      }
+      if (!found || latest === current) return false;
+      current = latest;
+      return true;
+    },
+    mount: () => current,
+  };
+}
 const STYLE = `
 .cw-character { margin:6px 0; border:1px solid #555; border-radius:8px; padding:6px; }
 .cw-character summary { cursor:pointer; }
@@ -188,7 +216,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   const appearanceSelect = make('select');
   appearanceSelect.setAttribute('aria-label', '角色外觀');
   const skins = { '預設':imageUrl, ...appearances };
-  Object.keys(skins).forEach(name => { const option = make('option', name); option.value = name; appearanceSelect.append(option); });
+  Object.keys(skins).filter(name => !name.startsWith('Mukoda・騎')).forEach(name => { const option = make('option', name); option.value = name; appearanceSelect.append(option); });
   appearanceLabel.append(appearanceSelect);
   appearanceLabel.hidden = Object.keys(appearances).length === 0;
   const motionLabel = make('label');
@@ -208,9 +236,12 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   (root.querySelector('.body') || root.body || root).prepend(box);
   let currentMode = 'idle';
   let vitalState = 'lively';
+  let mountedType = null;
   let specialAttackTimer = null;
+  const mountedSkins = { white:'Mukoda・騎白馬', black:'Mukoda・騎烏黑駒', redhare:'Mukoda・騎赤兔馬', holy:'Mukoda・騎聖獸斯雷普尼爾' };
+  const skinName = () => appearanceSelect.value === 'Mukoda' && mountedSkins[mountedType] ? mountedSkins[mountedType] : appearanceSelect.value;
   function updateAtlas() {
-    const skin = skins[appearanceSelect.value];
+    const skin = skins[skinName()];
     const separate = typeof skin === 'object';
     const mode = currentMode === 'combat' ? 'combat' : 'practice';
     const variant = separate && skin[vitalState]?.[mode];
@@ -227,10 +258,12 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     select.value = WEAPONS[index];
     sprite.style.setProperty('--row', `${-160 * index}px`);
     sprite.dataset.specialWeapon = WEAPONS[index];
-    const baseOffset = appearanceSelect.value === 'Fenrir' ? index < 4 ? 18 : 28 : appearanceSelect.value === 'Mukoda' ? -16 : 0;
-    const hiddenWeaponOffset = index === WEAPONS.length - 1 ? appearanceSelect.value === 'Mukoda' ? 32 : 12 : 0;
-    const gauntletOffset = index === 4 && appearanceSelect.value === 'Mukoda' ? 8 : 0;
-    const combatWeaponOffset = currentMode === 'combat' && appearanceSelect.value === 'Mukoda' && index >= 3 ? 24 : 0;
+    const mounted = appearanceSelect.value === 'Mukoda' && Boolean(mountedSkins[mountedType]);
+    const mukodaOffsets = appearanceSelect.value === 'Mukoda' && !mounted;
+    const baseOffset = appearanceSelect.value === 'Fenrir' ? index < 4 ? 18 : 28 : mukodaOffsets ? -16 : 0;
+    const hiddenWeaponOffset = index === WEAPONS.length - 1 ? mukodaOffsets ? 32 : appearanceSelect.value === 'Mukoda' ? 0 : 12 : 0;
+    const gauntletOffset = index === 4 && mukodaOffsets ? 8 : 0;
+    const combatWeaponOffset = currentMode === 'combat' && mukodaOffsets && index >= 3 ? 24 : 0;
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value) || hiddenWeaponOffset > 0);
     sprite.style.translate = `0 ${baseOffset + hiddenWeaponOffset + gauntletOffset + combatWeaponOffset}px`;
     sprite.setAttribute('aria-label', `${appearanceSelect.value === '預設' ? '' : appearanceSelect.value}${WEAPONS[index]}系角色`);
@@ -239,11 +272,19 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     appearanceSelect.value = Object.hasOwn(skins, name) ? name : '預設';
     sprite.dataset.special = String(appearanceSelect.value !== '預設');
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value));
-    const scale = appearanceSelect.value === '小馬怪' || appearanceSelect.value === '猴大' ? 1.1
-      : appearanceSelect.value === 'Fenrir' ? 1.6 : 1.4;
+    const scale = appearanceSelect.value === 'Mukoda' && mountedSkins[mountedType] ? 1
+      : appearanceSelect.value === '小馬怪' || appearanceSelect.value === '猴大' ? 1.1
+        : appearanceSelect.value === 'Fenrir' ? 1.6 : 1.4;
     sprite.style.setProperty('--character-scale', String(scale));
     updateAtlas();
     setWeapon(select.value);
+  }
+  function setMount(type) {
+    const next = Object.hasOwn(mountedSkins, type) ? type : null;
+    if (mountedType === next) return false;
+    mountedType = next;
+    setAppearance(appearanceSelect.value);
+    return true;
   }
   function finishSpecialAttack() {
     clearTimeout(specialAttackTimer);
@@ -256,7 +297,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     updateAtlas();
   }
   function specialAttack() {
-    const skin = skins[appearanceSelect.value];
+    const skin = skins[skinName()];
     const url = typeof skin === 'object' ? skin.special?.[select.value] : '';
     if (currentMode !== 'combat' || box.dataset.animate !== 'true') return false;
     finishSpecialAttack();
@@ -320,7 +361,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   motion.addEventListener('change', () => setMotion(motion.checked));
   setMotion(!doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   setWeapon('劍'); render();
-  return { setWeapon, setAppearance, render, setMotion, specialAttack };
+  return { setWeapon, setAppearance, setMount, render, setMotion, specialAttack };
 }
 // 動畫留在遊戲頁，主控制面板收合或移入置頂視窗都不會帶走它。
 function attachFloating(root, ...urls) {
@@ -448,5 +489,5 @@ function attachFloating(root, ...urls) {
     destroy() { win.removeEventListener('resize', place); win.chrome.storage.onChanged.removeListener?.(onChanged); host.remove(); },
   };
 }
-globalThis.CatworldCharacterAnimation = { WEAPONS, attach, attachFloating, createCombatTracker, createFaintTracker };
+globalThis.CatworldCharacterAnimation = { WEAPONS, attach, attachFloating, createCombatTracker, createFaintTracker, createMountTracker };
 })();
