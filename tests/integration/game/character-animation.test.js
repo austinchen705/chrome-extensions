@@ -65,6 +65,34 @@ test('Mukoda 的六種武器依氣量切換圖集表情列，未知氣量使用�
   dom.window.close();
 });
 
+test('筍大依氣量切換疲態圖集，Mukoda 暗器額外下移，所有暗器動作保持水平', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const api=dom.window.CatworldCharacterAnimation;
+  const player=api.attach(dom.window.document.body,'hero.png','','','','','','',{
+    筍大:{practice:'bamboo.png',combat:'bamboo.png',frames:4,tired:{practice:'bamboo-tired.png',combat:'bamboo-tired.png'},faint:{practice:'bamboo-faint.png',combat:'bamboo-faint.png'}},
+    Fenrir:{practice:'fenrir-practice.png',combat:'fenrir-combat.png'},
+    Mukoda:{practice:'mukoda-practice.png',combat:'mukoda-combat.png'},
+  });
+  const sprite=dom.window.document.querySelector('.cw-character-sprite');
+  player.setAppearance('筍大');
+  player.render({practice:true,qi:{value:60,max:100}});
+  assert.equal(sprite.dataset.frames,'4');
+  assert.match(sprite.style.backgroundImage,/bamboo-tired\.png/);
+  player.render({combat:true,qi:{value:10,max:100}});
+  assert.match(sprite.style.backgroundImage,/bamboo-faint\.png/);
+  for (const [name,offset] of [['Mukoda','8px'],['Fenrir','40px'],['預設','12px']]) {
+    player.setAppearance(name);
+    player.setWeapon('暗器');
+    assert.equal(sprite.style.translate,`0 ${offset}`);
+    assert.equal(sprite.dataset.upright,'true');
+  }
+  player.setAppearance('Fenrir');
+  assert.equal(sprite.dataset.faceExpression,'true');
+  assert.match(dom.window.document.querySelector('style').textContent,/data-face-expression="true"/);
+  dom.window.close();
+});
+
 test('小馬怪的六種武器在綠黃紅氣量與練功戰鬥模式都切換到正確表情圖集', () => {
   const dom=new JSDOM('<div></div>',{runScripts:'outside-only'});
   dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));

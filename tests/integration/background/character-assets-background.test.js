@@ -103,8 +103,8 @@ test('turning the animation off does not start a download', async () => {
 });
 
 test('the game page asks which images are local and gets the names that exist in assets/', async () => {
-  const page = await load({ local: ['characters', 'player-bear'] });
-  assert.deepEqual((await page.ask({ type: Assets.PROBE_MESSAGE })).local.sort(), ['characters', 'player-bear']);
+  const page = await load({ local: ['characters', 'player-bamboo-tired'] });
+  assert.deepEqual((await page.ask({ type: Assets.PROBE_MESSAGE })).local.sort(), ['characters', 'player-bamboo-tired']);
   const none = await load();
   assert.deepEqual((await none.ask({ type: Assets.PROBE_MESSAGE })).local, []);
 });
