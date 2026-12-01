@@ -189,7 +189,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     select.value = WEAPONS[index];
     sprite.style.setProperty('--row', `${-160 * index}px`);
     const baseOffset = appearanceSelect.value === 'Fenrir' ? 28 : appearanceSelect.value === 'Mukoda' ? -16 : 0;
-    const hiddenWeaponOffset = index === WEAPONS.length - 1 ? appearanceSelect.value === 'Mukoda' ? 24 : 12 : 0;
+    const hiddenWeaponOffset = index === WEAPONS.length - 1 ? appearanceSelect.value === 'Mukoda' ? 32 : 12 : 0;
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value) || hiddenWeaponOffset > 0);
     sprite.style.translate = `0 ${baseOffset + hiddenWeaponOffset}px`;
     sprite.setAttribute('aria-label', `${appearanceSelect.value === '預設' ? '' : appearanceSelect.value}${WEAPONS[index]}系角色`);

@@ -81,7 +81,7 @@ test('筍大依氣量切換疲態圖集，Mukoda 暗器額外下移，所有暗�
   assert.match(sprite.style.backgroundImage,/bamboo-tired\.png/);
   player.render({combat:true,qi:{value:10,max:100}});
   assert.match(sprite.style.backgroundImage,/bamboo-faint\.png/);
-  for (const [name,offset] of [['Mukoda','8px'],['Fenrir','40px'],['預設','12px']]) {
+  for (const [name,offset] of [['Mukoda','16px'],['Fenrir','40px'],['預設','12px']]) {
     player.setAppearance(name);
     player.setWeapon('暗器');
     assert.equal(sprite.style.translate,`0 ${offset}`);
