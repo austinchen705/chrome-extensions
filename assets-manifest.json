@@ -1,13 +1,38 @@
 {
+  "battle-cave": {
+    "file": "battle-cave.webp",
+    "sha256": "ae812b85c3adce6843111b6b595d8a00ff8f0e3c24ec538e0ece3ecaf7d81a54",
+    "size": 241352
+  },
   "battle-forest": {
     "file": "battle-forest.webp",
     "sha256": "5b0e0b177f4d3698e33f37797e7246afec310a7855de787d69fb1c38be0d7678",
     "size": 105214
   },
+  "battle-indoor": {
+    "file": "battle-indoor.webp",
+    "sha256": "7c1b4d93f9c123b40f59edfccb7f428c718337a243f9256caa5486876b7db8d2",
+    "size": 210750
+  },
+  "battle-mountain": {
+    "file": "battle-mountain.webp",
+    "sha256": "db0a29eecd57950b9a2c57b7465dc51bfe74513194c0ce6ad7d731b9f863b133",
+    "size": 310470
+  },
+  "battle-town": {
+    "file": "battle-town.webp",
+    "sha256": "2fdd0cc2cd221f0d6f3e09916d44293983aefdbab28ad71017317c512b02f14d",
+    "size": 372142
+  },
   "characters": {
     "file": "characters.webp",
     "sha256": "f4d94a709cdc6050a9ebe3c78c0fcb06756157c7ae5956c66931d3eec878c805",
     "size": 512680
+  },
+  "enemy-unknown": {
+    "file": "enemy-unknown.webp",
+    "sha256": "bb44709f6812985fc92fc8362a4a99db1667d32c5807f4aa5cf897b396e8772b",
+    "size": 109158
   },
   "monsters": {
     "file": "monsters.webp",
@@ -59,20 +84,90 @@
     "sha256": "f90723b1994cac681378ffe6ac0c25666ce8c3dca24511fea506b142b3beac64",
     "size": 718004
   },
+  "player-horse-faint-combat": {
+    "file": "player-horse-faint-combat.webp",
+    "sha256": "e54f706e153f898646460207997561a09246185a6e2f75e9ca4aefb372463163",
+    "size": 610788
+  },
+  "player-horse-faint-practice": {
+    "file": "player-horse-faint-practice.webp",
+    "sha256": "0f90b652977e9a64ce7ef742d47aa6131f56c3db7d5189fc9b966a8ebaacef9c",
+    "size": 577968
+  },
+  "player-horse-tired-combat": {
+    "file": "player-horse-tired-combat.webp",
+    "sha256": "090e057a7462f97a580f60c383526f982a491a961917ad959ce907af1ec01023",
+    "size": 694570
+  },
+  "player-horse-tired-practice": {
+    "file": "player-horse-tired-practice.webp",
+    "sha256": "5fe879eee32b816583312d591f994f60fe916d82caceb27e6b9af144a10f9c07",
+    "size": 588554
+  },
   "player-monkey": {
     "file": "player-monkey.webp",
     "sha256": "0cd415ab07dc44452a9e2dade411eba83fe2bab325e2ac6d429d43d221e42c31",
     "size": 661576
+  },
+  "player-monkey-cute": {
+    "file": "player-monkey-cute.webp",
+    "sha256": "5ef40192563b33f9d24150e330676fd1bd3852c3d65ee2494dd36a8bba922336",
+    "size": 1099232
+  },
+  "player-monkey-faint-combat": {
+    "file": "player-monkey-faint-combat.webp",
+    "sha256": "793f01e1e4d28bd7d1aa2e348dc5334bc6c0abedc6fcce1eb370f60e77bc3bf7",
+    "size": 766646
+  },
+  "player-monkey-faint-practice": {
+    "file": "player-monkey-faint-practice.webp",
+    "sha256": "3ac13c03bc06d18e333168e1c7eb897a34c305be4b6178c8ba9fac495507f5c2",
+    "size": 677138
+  },
+  "player-monkey-tired-combat": {
+    "file": "player-monkey-tired-combat.webp",
+    "sha256": "33c86406b67f804cac61a6513699df5b57bb5193b6ba93948c32d5fbb5efec69",
+    "size": 652580
+  },
+  "player-monkey-tired-practice": {
+    "file": "player-monkey-tired-practice.webp",
+    "sha256": "c6d0345fc51a110af09ef7e2b2fff80c92627656fd1975961f9b17dfe091552d",
+    "size": 716658
   },
   "player-mukoda-combat": {
     "file": "player-mukoda-combat.webp",
     "sha256": "4a55802922dfe0d0e44285e47118d05f13d70cd1e5020543972e9cd04d7acecd",
     "size": 326588
   },
+  "player-mukoda-faint-combat": {
+    "file": "player-mukoda-faint-combat.webp",
+    "sha256": "6ca15bb9c7d55f363cebdfa39fde9df6b3053ac898538a5546d9404f9a63c453",
+    "size": 323130
+  },
+  "player-mukoda-faint-practice": {
+    "file": "player-mukoda-faint-practice.webp",
+    "sha256": "e34ba1c0b6ba76b7e247670c102d6bac29fbfeb69fd07e2f97b72d6a1fc5d19d",
+    "size": 370382
+  },
   "player-mukoda-practice": {
     "file": "player-mukoda-practice.webp",
     "sha256": "498efb7ca23e7293658a999767f292a64e287f99015f0ffc61b37458a10c321e",
     "size": 339216
+  },
+  "player-mukoda-qi": {
+    "file": "player-mukoda-qi.webp",
+    "sha256": "f740884f9f178907c531262d6131dde13d1448bb9ae560d877284900b3044d72",
+    "size": 365314
+  },
+  "player-mukoda-tired-combat": {
+    "file": "player-mukoda-tired-combat.webp",
+    "sha256": "4be15c7ab77ea790555a8ab55e10d0f78717b2e6e6961d2d0f89058fc2dc5f5a",
+    "size": 347374
+  },
+  "player-mukoda-tired-practice": {
+    "file": "player-mukoda-tired-practice.webp",
+    "sha256": "c0940b8883b5ad2e326f3223b00f103afd949bb46562b76a6e83e99515756a11",
+    "size": 350814
   },
   "players-special": {
     "file": "players-special.webp",
