@@ -10,4 +10,24 @@
 
 測試：`tests/integration/game/character-animation.test.js` 驗證六系選擇、模式優先與暫停、下載狀態提示；`tests/integration/background/character-assets-background.test.js` 驗證下載、增量、節流與失敗；`tests/unit/injection-lists.test.js` 驗證載入順序。預覽在 `output/imagegen/animation-preview.html`。圖片為生成素材，四格動作有姿勢跳動，並非骨架動畫。
 
-圖片來源：圖不在擴充功能裡（主幹的 .gitignore 排除 catworld-auto-command/assets/，原始 PNG 只留在開發者本機；改了圖要發布就跑 `node tools/publish-assets.js --publish`，它轉成 WebP 品質 85（怪物縮到 768 寬、山林背景 960×540 cover，角色表維持原尺寸），在暫存 worktree commit 到 orphan 分支 catworld-assets，push 由人確認；新增一張圖還要把名稱加進 character-assets.js 的 NAMES 與 content.js 的接線），打開動畫（characterAnimationEnabled 從關變開）時 background 從 https://raw.githubusercontent.com/austinchen705/chrome-extensions/catworld-assets/ 讀 assets-manifest.json（{ 名稱: { file, sha256, size } }）並逐檔下載，sha256 不符視為失敗、不存；每張圖存成 chrome.storage.local[`characterAsset:<名稱>`] 的 data URL，需要 unlimitedStorage 權限。索引 chrome.storage.local.characterAssets 是 { files: { 名稱: { sha256, size } }, checkedAt, error: { at, message }, downloading: { done, total, at } }：checkedAt 是上次成功檢查的時間，error 只在最近一次檢查失敗時存在（成功就清掉），downloading 只在下載中存在；每存一張圖就連同索引一起寫一次，所以進度看得到，一張失敗不影響其他張，已成功的保留。更新是增量的：只下載索引沒有或 sha256 和清單不同的圖，清單已經沒有的連同圖鍵一起刪除；本機 assets/ 有的圖不下載。節流沿用新版本檢查的 CatworldUpdateCheck.shouldCheck（欄位名 checkedAt、error.at 就是為了共用）：動畫開著的遊戲頁載入時送訊息 CHARACTER_ASSETS_CHECK，background 在距上次成功超過一天、且上次失敗已過一小時時才檢查；已下載的圖缺任何一張（不含本機有的）時不受節流；索引停在 downloading 但這個 service worker 沒有進行中的下載（worker 被終止過）時重新開始。動畫從關變開一律立刻下載，不節流。網址、鍵名、名稱清單與 resolveUrl 在 character-assets.js（background 用 importScripts，遊戲頁在 manifest 與 popup 備援注入的清單裡）。本機 assets/<名稱>.png 存在（開發模式）就用本機網址、background 不下載那張；探測由 background 做（訊息 CHARACTER_ASSETS_PROBE 回 { ok, local: [名稱] }），遊戲頁不自己 fetch 本機網址。遊戲頁只在動畫開著時才問與讀圖鍵，拿不到的圖不給（attach 對沒有網址的角色圖用 none、對手顯示「外觀待補」）；動畫開啟或索引變動時重讀，圖有變才重新建立面板；索引只有進度變動時只更新狀態文字。attachFloating 回傳的 setStatus(text, level) 控制面板標題下的 .cw-asset-status：下載中顯示「角色圖下載中 NN%」（不上色），失敗顯示「角色圖下載失敗，稍後重試」（level 'warn'，琥珀 #ffb347，換訊息時用 classList.toggle 清掉舊上色），完成或動畫沒開就隱藏。
+## 角色圖：開發、發布與下載
+
+圖（角色表、怪物表、山林背景）不放在擴充功能與主幹裡：主幹的 `.gitignore` 排除 `catworld-auto-command/assets/`，安裝腳本抓的 zip 不含圖。玩家打開角色動畫時才從 GitHub 的 orphan 分支 `catworld-assets`（只有 WebP 與 `assets-manifest.json`，不含程式碼）下載。
+
+### 開發者（git clone 的本機）
+
+1. 原始 PNG 放在本機 `catworld-auto-command/assets/<名稱>.png`，直接改這裡；**不要 commit 圖檔**（已被 gitignore）。
+2. 本機有某張圖時擴充功能就用本機那張（開發模式），不下載；改完到 `chrome://extensions` 重新載入、重新整理遊戲分頁就看得到。
+3. 新增一張圖：檔名就是邏輯名稱；把名稱加進 `character-assets.js` 的 `NAMES`，在 `content.js` 的 `mountCharacterAnimation` 接上（傳給 `attachFloating`），並加進 manifest 的 `web_accessible_resources`（開發模式讀本機圖要用）。
+4. 想在本機看真正的下載流程：暫時把 `assets` 改名（例如 `assets-off`），重新載入擴充功能，設定頁取消再勾「顯示角色動畫」；看完改回名稱、再重新載入。
+
+### 發布給玩家
+
+1. `npm install`（需要 devDependency `sharp`）。
+2. `node tools/publish-assets.js --publish`：把本機 assets 的 PNG 轉 WebP 品質 85（`monsters` 縮到 768×512、其他 `monsters-*` 768×1024、`battle-forest` 960×540 cover，角色表維持原尺寸只轉格式），算 sha256 與大小寫成 `assets-manifest.json`（`{ 名稱: { file, sha256, size } }`），在暫存 worktree 把 `catworld-assets` 分支的內容整個換成這次的輸出並 commit；圖沒變就不 commit。只想看輸出不碰 git：`--out <資料夾>`。
+3. 確認後 `git push origin catworld-assets`。玩家的擴充功能最晚一天內（遊戲頁載入時的檢查）只補下載 sha256 變了或新增的圖。
+4. 程式端也有改（例如新增名稱、接線）時，主幹照一般流程升版、寫 CHANGELOG、push；圖片分支要先 push，否則新版會一直顯示下載失敗。
+
+### 玩家端的下載與更新（程式行為）
+
+圖不在擴充功能裡，打開動畫（characterAnimationEnabled 從關變開）時 background 從 https://raw.githubusercontent.com/austinchen705/chrome-extensions/catworld-assets/ 讀 assets-manifest.json（{ 名稱: { file, sha256, size } }）並逐檔下載，sha256 不符視為失敗、不存；每張圖存成 chrome.storage.local[`characterAsset:<名稱>`] 的 data URL，需要 unlimitedStorage 權限。索引 chrome.storage.local.characterAssets 是 { files: { 名稱: { sha256, size } }, checkedAt, error: { at, message }, downloading: { done, total, at } }：checkedAt 是上次成功檢查的時間，error 只在最近一次檢查失敗時存在（成功就清掉），downloading 只在下載中存在；每存一張圖就連同索引一起寫一次，所以進度看得到，一張失敗不影響其他張，已成功的保留。更新是增量的：只下載索引沒有或 sha256 和清單不同的圖，清單已經沒有的連同圖鍵一起刪除；本機 assets/ 有的圖不下載。節流沿用新版本檢查的 CatworldUpdateCheck.shouldCheck（欄位名 checkedAt、error.at 就是為了共用）：動畫開著的遊戲頁載入時送訊息 CHARACTER_ASSETS_CHECK，background 在距上次成功超過一天、且上次失敗已過一小時時才檢查；已下載的圖缺任何一張（不含本機有的）時不受節流；索引停在 downloading 但這個 service worker 沒有進行中的下載（worker 被終止過）時重新開始。動畫從關變開一律立刻下載，不節流。網址、鍵名、名稱清單與 resolveUrl 在 character-assets.js（background 用 importScripts，遊戲頁在 manifest 與 popup 備援注入的清單裡）。本機 assets/<名稱>.png 存在（開發模式）就用本機網址、background 不下載那張；探測由 background 做（訊息 CHARACTER_ASSETS_PROBE 回 { ok, local: [名稱] }），遊戲頁不自己 fetch 本機網址。遊戲頁只在動畫開著時才問與讀圖鍵，拿不到的圖不給（attach 對沒有網址的角色圖用 none、對手顯示「外觀待補」）；動畫開啟或索引變動時重讀，圖有變才重新建立面板；索引只有進度變動時只更新狀態文字。attachFloating 回傳的 setStatus(text, level) 控制面板標題下的 .cw-asset-status：下載中顯示「角色圖下載中 NN%」（不上色），失敗顯示「角色圖下載失敗，稍後重試」（level 'warn'，琥珀 #ffb347，換訊息時用 classList.toggle 清掉舊上色），完成或動畫沒開就隱藏。
