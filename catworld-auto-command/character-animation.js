@@ -112,7 +112,7 @@ function createFaintTracker() {
 const STYLE = `
 .cw-character { margin:6px 0; border:1px solid #555; border-radius:8px; padding:6px; }
 .cw-character summary { cursor:pointer; }
-.cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; }
+.cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; min-width:0; overflow:hidden; }
 .cw-character-sprite { pointer-events:none; flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
 .cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
 .cw-character-stage { position:relative; }
@@ -147,7 +147,7 @@ const STYLE = `
   75% {background-position:-480px -362px}
   87.5%,100% {background-position:-480px -362px}
 }
-.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"] { position:relative; z-index:2; transform-origin:center bottom; animation:cw-combat .72s steps(4) infinite,cw-generic-lunge .65s ease-out 1 forwards; transform:translateX(0) scale(var(--character-scale,1)); }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"] { position:relative; z-index:2; transform-origin:center bottom; animation:cw-combat .72s steps(4) infinite,cw-generic-lunge .65s ease-out 1 forwards; transform:translateX(0) scale(var(--generic-attack-scale,var(--character-scale,1))); }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"][data-generic-attack="true"] { animation:cw-eight .96s steps(8) infinite,cw-generic-lunge .65s ease-out 1 forwards; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"]::after { content:""; position:absolute; z-index:3; left:72px; top:48px; width:82px; height:76px; opacity:0; pointer-events:none; filter:drop-shadow(0 0 4px #ffc950); animation:cw-generic-flash .65s ease-out 1 forwards; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="劍"]::after,
@@ -157,7 +157,7 @@ const STYLE = `
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="鞭"]::after { background:radial-gradient(ellipse at 8% 86%,transparent 48%,#fff 52%,#ffc950 58%,transparent 64%); }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="拳套"]::after { left:82px; top:58px; width:58px; height:58px; background:radial-gradient(circle at 60% 45%,#fff 0 8%,#ffe083 13%,#ff9e35 24%,transparent 58%); }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="暗器"]::after { background:radial-gradient(circle at 72% 28%,#fff 0 3px,#ffc950 5px,transparent 8px),radial-gradient(circle at 82% 50%,#fff 0 3px,#ffc950 5px,transparent 8px),radial-gradient(circle at 68% 72%,#fff 0 3px,#ffc950 5px,transparent 8px); }
-@keyframes cw-generic-lunge { 0%,100% {transform:translateX(0) scale(var(--character-scale,1))} 38% {transform:translateX(18px) scale(var(--character-scale,1))} }
+@keyframes cw-generic-lunge { 0%,100% {transform:translateX(0) scale(var(--generic-attack-scale,var(--character-scale,1)))} 38% {transform:translateX(12px) scale(var(--generic-attack-scale,var(--character-scale,1)))} }
 @keyframes cw-generic-flash { 0%,35% {opacity:0;transform:translate(-12px,8px) scale(.65)} 42% {opacity:1;transform:translate(0) scale(1)} 66% {opacity:.8;transform:translate(15px,-3px) scale(1.08)} 100% {opacity:0;transform:translate(28px,-8px) scale(1.15)} }
 `;
 function sceneForRoom(room) {
@@ -250,6 +250,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     specialAttackTimer = null;
     delete sprite.dataset.specialAttack;
     delete sprite.dataset.genericAttack;
+    sprite.style.removeProperty('--generic-attack-scale');
     sprite.style.backgroundSize = '';
     sprite.style.backgroundPosition = '';
     updateAtlas();
@@ -261,6 +262,10 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     finishSpecialAttack();
     if (!url) {
       sprite.dataset.genericAttack = 'true';
+      const appearance = appearanceSelect.value;
+      const scale = Number.parseFloat(sprite.style.getPropertyValue('--character-scale')) || 1;
+      const attackScale = appearance === 'Fenrir' ? 1.1 : appearance === '猴大' ? 0.95 : scale;
+      sprite.style.setProperty('--generic-attack-scale', String(attackScale));
       specialAttackTimer = setTimeout(finishSpecialAttack, 800);
       return true;
     }
