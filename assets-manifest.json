@@ -169,6 +169,11 @@
     "sha256": "f740884f9f178907c531262d6131dde13d1448bb9ae560d877284900b3044d72",
     "size": 365314
   },
+  "player-mukoda-special-sword": {
+    "file": "player-mukoda-special-sword.webp",
+    "sha256": "57d0b59e91488bdfc8a7e89429c8681e70dae5ff51640c83788f23bda08f52f7",
+    "size": 228794
+  },
   "player-mukoda-tired-combat": {
     "file": "player-mukoda-tired-combat.webp",
     "sha256": "4be15c7ab77ea790555a8ab55e10d0f78717b2e6e6961d2d0f89058fc2dc5f5a",
