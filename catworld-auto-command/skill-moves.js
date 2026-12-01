@@ -173,10 +173,10 @@ function moveRow(box, move) {
   box.append(row);
 }
 
-// 已存的悟招圖裡屬於這門武功的：招式名 → 圖
+// 內建的悟招圖加上已存的，屬於這門武功的：招式名 → 圖（同一招以使用者自己的為準）
 function artsOf(moveArts, skillName) {
   const found = {};
-  Object.values(moveArts ?? {}).forEach(entry => { if (entry?.skill === skillName) found[entry.move] = entry; });
+  Object.values({ ...globalThis.CatworldMoveArtsData, ...moveArts }).forEach(entry => { if (entry?.skill === skillName) found[entry.move] = entry; });
   return found;
 }
 

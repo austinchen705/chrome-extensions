@@ -248,3 +248,32 @@ ui('對牛彈琴 plays the game\'s own art (the cow and the snake) above the ani
 test('打隨棍 (three characters) also gets the game colours', () => {
   assert.deepEqual(S.MOVE_NAME_COLORS['打隨棍'], ['#ff00ff', '#ff0000', '#e5e5e5']); // H5 H1 N7
 });
+
+ui('a move with a built-in art shows it with no stored arts, and the user\'s own art for the same move wins', async () => {
+  const KEY = '牛蛇生死搏/打草驚蛇';
+  const COUNT = SKILLS_DATA.skills.find(s => s.name === '牛蛇生死搏').moves.findIndex(m => m.name === '打草驚蛇') + 1;
+  const OUTPUT = `<span>你所領悟的招式數目為:\n   牛蛇生死搏        :  ${COUNT} 招\n</span>`;
+  const clickMove = page => [...box(page).querySelectorAll('[data-catworld-move]')].at(COUNT - 1).dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
+  const artOf = page => box(page).querySelector('[data-catworld-moveart]');
+  const first = await skillsPage();
+  try {
+    assert.ok(first.w.CatworldMoveArtsData[KEY], 'the move has a default art');
+    first.output(OUTPUT);
+    assert.ok(await waitFor(() => box(first), 3000));
+    clickMove(first);
+    assert.ok(artOf(first), 'the default art is shown');
+    assert.notEqual(artOf(first).textContent, '自己的圖');
+  } finally {
+    first.close();
+  }
+  const second = await skillsPage();
+  try {
+    second.store.moveArts = { [KEY]: { skill: '牛蛇生死搏', move: '打草驚蛇', lines: [[['自己的圖', 'N7']]], nameCodes: ['N7', 'N7', 'N7', 'N7'], at: 1 } };
+    second.output(OUTPUT);
+    assert.ok(await waitFor(() => box(second), 3000));
+    clickMove(second);
+    assert.equal(artOf(second)?.textContent, '自己的圖', 'the stored art wins');
+  } finally {
+    second.close();
+  }
+});
