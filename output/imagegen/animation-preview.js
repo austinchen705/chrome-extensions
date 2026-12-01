@@ -42,4 +42,11 @@ document.querySelector('#special-attack').addEventListener('click',()=>{
   render();
   player.specialAttack();
 });
+document.querySelector('#current-special-attack').addEventListener('click',()=>{
+  player.setAppearance(appearance.value);
+  player.setWeapon(viewer.querySelector('select[aria-label="武器"]').value);
+  mode='combat';
+  render();
+  player.specialAttack();
+});
 render();

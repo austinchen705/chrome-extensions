@@ -147,6 +147,18 @@ const STYLE = `
   75% {background-position:-480px -362px}
   87.5%,100% {background-position:-480px -362px}
 }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"] { position:relative; z-index:2; transform-origin:center bottom; animation:cw-combat .72s steps(4) infinite,cw-generic-lunge .65s ease-out 1 forwards; transform:translateX(0) scale(var(--character-scale,1)); }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"][data-generic-attack="true"] { animation:cw-eight .96s steps(8) infinite,cw-generic-lunge .65s ease-out 1 forwards; }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"]::after { content:""; position:absolute; z-index:3; left:72px; top:48px; width:82px; height:76px; opacity:0; pointer-events:none; filter:drop-shadow(0 0 4px #ffc950); animation:cw-generic-flash .65s ease-out 1 forwards; }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="劍"]::after,
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="刀"]::after { background:linear-gradient(135deg,transparent 40%,#fff 44%,#ffd257 49%,#ff8d27 53%,transparent 58%); clip-path:polygon(0 80%,70% 0,100% 0,28% 100%); }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="杖"]::after,
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="槍"]::after { top:68px; width:100px; height:24px; background:linear-gradient(90deg,transparent 10%,#fff 42%,#a8e9ff 50%,#fff 58%,transparent 90%); clip-path:polygon(0 50%,70% 15%,100% 50%,70% 85%); }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="鞭"]::after { background:radial-gradient(ellipse at 8% 86%,transparent 48%,#fff 52%,#ffc950 58%,transparent 64%); }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="拳套"]::after { left:82px; top:58px; width:58px; height:58px; background:radial-gradient(circle at 60% 45%,#fff 0 8%,#ffe083 13%,#ff9e35 24%,transparent 58%); }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="暗器"]::after { background:radial-gradient(circle at 72% 28%,#fff 0 3px,#ffc950 5px,transparent 8px),radial-gradient(circle at 82% 50%,#fff 0 3px,#ffc950 5px,transparent 8px),radial-gradient(circle at 68% 72%,#fff 0 3px,#ffc950 5px,transparent 8px); }
+@keyframes cw-generic-lunge { 0%,100% {transform:translateX(0) scale(var(--character-scale,1))} 38% {transform:translateX(18px) scale(var(--character-scale,1))} }
+@keyframes cw-generic-flash { 0%,35% {opacity:0;transform:translate(-12px,8px) scale(.65)} 42% {opacity:1;transform:translate(0) scale(1)} 66% {opacity:.8;transform:translate(15px,-3px) scale(1.08)} 100% {opacity:0;transform:translate(28px,-8px) scale(1.15)} }
 `;
 function sceneForRoom(room) {
   const name = room?.areaName || '';
@@ -210,10 +222,11 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     if (sprite.style.backgroundImage !== image) sprite.style.backgroundImage = image;
   }
   function setWeapon(weapon) {
-    if (sprite.dataset.specialAttack === 'true') finishSpecialAttack();
+    if (sprite.dataset.specialAttack === 'true' || sprite.dataset.genericAttack === 'true') finishSpecialAttack();
     const index = Math.max(0, WEAPONS.indexOf(weapon));
     select.value = WEAPONS[index];
     sprite.style.setProperty('--row', `${-160 * index}px`);
+    sprite.dataset.specialWeapon = WEAPONS[index];
     const baseOffset = appearanceSelect.value === 'Fenrir' ? index < 4 ? 18 : 28 : appearanceSelect.value === 'Mukoda' ? -16 : 0;
     const hiddenWeaponOffset = index === WEAPONS.length - 1 ? appearanceSelect.value === 'Mukoda' ? 32 : 12 : 0;
     const gauntletOffset = index === 4 && appearanceSelect.value === 'Mukoda' ? 8 : 0;
@@ -236,6 +249,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     clearTimeout(specialAttackTimer);
     specialAttackTimer = null;
     delete sprite.dataset.specialAttack;
+    delete sprite.dataset.genericAttack;
     sprite.style.backgroundSize = '';
     sprite.style.backgroundPosition = '';
     updateAtlas();
@@ -243,8 +257,13 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   function specialAttack() {
     const skin = skins[appearanceSelect.value];
     const url = typeof skin === 'object' ? skin.special?.[select.value] : '';
-    if (!url || currentMode !== 'combat' || box.dataset.animate !== 'true') return false;
+    if (currentMode !== 'combat' || box.dataset.animate !== 'true') return false;
     finishSpecialAttack();
+    if (!url) {
+      sprite.dataset.genericAttack = 'true';
+      specialAttackTimer = setTimeout(finishSpecialAttack, 800);
+      return true;
+    }
     sprite.dataset.specialAttack = 'true';
     sprite.style.backgroundImage = `url("${url}")`;
     sprite.style.backgroundSize = '640px 640px';
@@ -253,11 +272,11 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     return true;
   }
   sprite.addEventListener('animationend', event => {
-    if (event.animationName === 'cw-special-attack') finishSpecialAttack();
+    if (event.animationName === 'cw-special-attack' || event.animationName === 'cw-generic-lunge') finishSpecialAttack();
   });
   function render({ combat = false, practice = false, paused = false, fainted = false, opponent = null, room = null, qi = null } = {}) {
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
-    if (currentMode !== 'combat' && sprite.dataset.specialAttack === 'true') finishSpecialAttack();
+    if (currentMode !== 'combat' && (sprite.dataset.specialAttack === 'true' || sprite.dataset.genericAttack === 'true')) finishSpecialAttack();
     const percent = Number.isFinite(qi?.value) && Number.isFinite(qi?.max) && qi.max > 0 ? Math.max(0, Math.floor(qi.value * 100 / qi.max)) : null;
     const vital = fainted ? 'faint' : percent === null ? '' : percent >= 90 ? 'lively' : percent >= 30 ? 'tired' : 'faint';
     box.dataset.vital = vital;
