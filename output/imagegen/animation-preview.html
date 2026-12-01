@@ -1,5 +1,10 @@
-<!doctype html>
-<html lang="zh-Hant"><meta charset="utf-8"><title>六系角色動畫預覽</title>
-<style>body{background:#161a22;color:#eee;font:16px system-ui;margin:32px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:18px}h1{font-size:24px}button,select{font:inherit;margin:6px;padding:5px}section{background:#252a34;padding:12px;border-radius:12px}</style>
-<h1>六系角色・練功／戰鬥</h1><p>每個動作四格循環，可逐一切換動作與角色。</p><main></main>
-<script src="../../catworld-auto-command/character-animation.js"></script><script src="animation-preview.js"></script></html>
+﻿<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>全角色練功／戰鬥動畫預覽</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px;background:#171a20;color:#eee;font:15px system-ui,sans-serif}.wrap{max-width:900px;margin:auto}h1{font-size:23px;margin:0 0 6px}p{margin:0 0 16px;color:#c7cbd4}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}.toolbar strong{min-width:56px}.toolbar button,.mode button,.qi button{padding:7px 12px;border-radius:7px;border:1px solid #59616d;background:#252a33;color:#eee;font:inherit;cursor:pointer}.toolbar button[aria-pressed="true"],.mode button[aria-pressed="true"],.qi button[aria-pressed="true"]{background:#355171;border-color:#81a9d4;color:white}.mode,.qi{display:flex;gap:8px;flex-wrap:wrap}.viewer{background:#242932;border:1px solid #444b56;border-radius:10px;padding:10px}.viewer>.cw-character{margin:0}.helper{font-size:12px;color:#aeb6c2;margin:10px 2px 0}
+</style></head><body><main class="wrap"><h1>全角色練功／戰鬥動畫預覽</h1><p>可選全部角色外觀、六種武器、練功／戰鬥模式和氣量狀態。</p>
+<div class="toolbar"><strong>武器</strong><div id="weapons"></div></div>
+<div class="toolbar"><strong>模式</strong><div class="mode" id="modes"></div></div>
+<div class="toolbar"><strong>氣量</strong><div class="qi" id="qi"></div></div>
+<div class="viewer" id="viewer"></div><div class="helper">預覽沿用遊戲的圖集、武器列、位移與氣量切換設定；圖片直接讀取本機 assets。</div></main>
+<script src="../../catworld-auto-command/character-animation.js"></script><script src="animation-preview.js"></script></body></html>

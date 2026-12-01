@@ -90,6 +90,15 @@ test('筍大依氣量切換疲態圖集，Mukoda 暗器額外下移，所有暗�
   player.setAppearance('Mukoda');
   player.setWeapon('拳套');
   assert.equal(sprite.style.translate,'0 -8px');
+  player.setWeapon('鞭');
+  player.render({combat:true});
+  assert.equal(sprite.style.translate,'0 8px');
+  player.setWeapon('拳套');
+  assert.equal(sprite.style.translate,'0 16px');
+  player.setWeapon('暗器');
+  assert.equal(sprite.style.translate,'0 40px');
+  player.render({practice:true});
+  assert.equal(sprite.style.translate,'0 16px');
   player.setAppearance('Fenrir');
   player.setWeapon('劍');
   assert.equal(sprite.style.translate,'0 18px');

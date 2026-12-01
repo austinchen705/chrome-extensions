@@ -187,8 +187,9 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     const baseOffset = appearanceSelect.value === 'Fenrir' ? index < 4 ? 18 : 28 : appearanceSelect.value === 'Mukoda' ? -16 : 0;
     const hiddenWeaponOffset = index === WEAPONS.length - 1 ? appearanceSelect.value === 'Mukoda' ? 32 : 12 : 0;
     const gauntletOffset = index === 4 && appearanceSelect.value === 'Mukoda' ? 8 : 0;
+    const combatWeaponOffset = currentMode === 'combat' && appearanceSelect.value === 'Mukoda' && index >= 3 ? 24 : 0;
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value) || hiddenWeaponOffset > 0);
-    sprite.style.translate = `0 ${baseOffset + hiddenWeaponOffset + gauntletOffset}px`;
+    sprite.style.translate = `0 ${baseOffset + hiddenWeaponOffset + gauntletOffset + combatWeaponOffset}px`;
     sprite.setAttribute('aria-label', `${appearanceSelect.value === '預設' ? '' : appearanceSelect.value}${WEAPONS[index]}系角色`);
   }
   function setAppearance(name) {
@@ -202,6 +203,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     setWeapon(select.value);
   }
   function render({ combat = false, practice = false, paused = false, opponent = null, room = null, qi = null } = {}) {
+    currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
     const percent = Number.isFinite(qi?.value) && Number.isFinite(qi?.max) && qi.max > 0 ? Math.max(0, Math.floor(qi.value * 100 / qi.max)) : null;
     const vital = percent === null ? '' : percent >= 90 ? 'lively' : percent >= 30 ? 'tired' : 'faint';
     box.dataset.vital = vital;
@@ -213,8 +215,6 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     stage.dataset.scene = scene;
     const backgroundImage = background ? `url("${background}")` : '';
     if (stage.style.backgroundImage !== backgroundImage) stage.style.backgroundImage = backgroundImage;
-    currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
-    updateAtlas();
     box.dataset.mode = currentMode;
     title.textContent = `角色動畫・${{ idle:'待機', combat:'戰鬥', practice:'練功' }[currentMode]}`;
     const name = combat && opponent ? String(opponent.name || opponent.full || '').slice(0, 120) : '';
