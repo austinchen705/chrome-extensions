@@ -159,6 +159,46 @@
     "sha256": "e34ba1c0b6ba76b7e247670c102d6bac29fbfeb69fd07e2f97b72d6a1fc5d19d",
     "size": 370382
   },
+  "player-mukoda-mount-black-combat": {
+    "file": "player-mukoda-mount-black-combat.webp",
+    "sha256": "9562f5d1b72f0cbdc87a5554aa5ef119932d68ece28417b1da1561e3d6aecaa5",
+    "size": 600714
+  },
+  "player-mukoda-mount-black-practice": {
+    "file": "player-mukoda-mount-black-practice.webp",
+    "sha256": "d7887b78f4d3919f04f955827efc7f157360cdffb0e8682fad2c6928acafbb95",
+    "size": 575348
+  },
+  "player-mukoda-mount-holy-combat": {
+    "file": "player-mukoda-mount-holy-combat.webp",
+    "sha256": "4e670e97f80e7ca85962195ee3afdb367a80366b9fa2d2c14b2b5a25ed732763",
+    "size": 739514
+  },
+  "player-mukoda-mount-holy-practice": {
+    "file": "player-mukoda-mount-holy-practice.webp",
+    "sha256": "ce4d23fe08dc20c7813fe750a2aa6457317a052bf9650bd38f9e84238bbe1341",
+    "size": 735660
+  },
+  "player-mukoda-mount-redhare-combat": {
+    "file": "player-mukoda-mount-redhare-combat.webp",
+    "sha256": "a87c4eed3ed66cc15f6e13e77f279076fa8f8c7d1efcf292e354e150598af18d",
+    "size": 646842
+  },
+  "player-mukoda-mount-redhare-practice": {
+    "file": "player-mukoda-mount-redhare-practice.webp",
+    "sha256": "8f257bda3666207cff82b0c8f1323525979dc44cd7627d33750bc24ab04e1d38",
+    "size": 648804
+  },
+  "player-mukoda-mount-white-combat": {
+    "file": "player-mukoda-mount-white-combat.webp",
+    "sha256": "3d4d28c63542db5b4fa3f6f7b4b88f0c0a8f2cee56cc34d04f5ceeda5f241362",
+    "size": 658696
+  },
+  "player-mukoda-mount-white-practice": {
+    "file": "player-mukoda-mount-white-practice.webp",
+    "sha256": "b5a5ccb9c187f49cb8d094daf7d03299f3cf25b56f951bec68724b35f0fc6c20",
+    "size": 650652
+  },
   "player-mukoda-practice": {
     "file": "player-mukoda-practice.webp",
     "sha256": "498efb7ca23e7293658a999767f292a64e287f99015f0ffc61b37458a10c321e",
