@@ -69,6 +69,26 @@
     "sha256": "5de96e28dee2a8f737c91117e6e896e3b82c3b8a2ff95ecb68b73518d350d2c2",
     "size": 476782
   },
+  "player-bamboo-mount-black": {
+    "file": "player-bamboo-mount-black.webp",
+    "sha256": "b226eae0e53114bb20fe9b8513f7e23fb537533b2b2c9de8f4cb8769fdcbb488",
+    "size": 632766
+  },
+  "player-bamboo-mount-holy": {
+    "file": "player-bamboo-mount-holy.webp",
+    "sha256": "d17e18c06855174e946489b4c7b1a5b3b9b1425921fdc50e14f7842b0242cb64",
+    "size": 673284
+  },
+  "player-bamboo-mount-redhare": {
+    "file": "player-bamboo-mount-redhare.webp",
+    "sha256": "8594625bdfc849a13493540a1c3653680f31283ea1d0ee5d82f3a63a2134ceae",
+    "size": 685362
+  },
+  "player-bamboo-mount-white": {
+    "file": "player-bamboo-mount-white.webp",
+    "sha256": "e95ad513fa2072eb775642559fb81ec0de64be880bb8e7f0ce90e5919f154c8c",
+    "size": 665862
+  },
   "player-bamboo-tired": {
     "file": "player-bamboo-tired.webp",
     "sha256": "d4c207be2bf6fc011c07a64a221e96f8745b38bd4eb3f6bcb5160c3fd5cee4bd",
@@ -83,6 +103,26 @@
     "file": "player-fenrir-combat.webp",
     "sha256": "a261f4fa8cab1a37df83d0154df040c53c34729eb667f608fc5e56a7687e1bc7",
     "size": 288284
+  },
+  "player-fenrir-mount-black": {
+    "file": "player-fenrir-mount-black.webp",
+    "sha256": "0acaf048a3d353603170c1c0cbb0e5080af669e2125ef5253b3476e5d92a1563",
+    "size": 685706
+  },
+  "player-fenrir-mount-holy": {
+    "file": "player-fenrir-mount-holy.webp",
+    "sha256": "64ae203fd34c8fed72236ee55f564c0845f5628e391c120d37390214751a6d93",
+    "size": 693028
+  },
+  "player-fenrir-mount-redhare": {
+    "file": "player-fenrir-mount-redhare.webp",
+    "sha256": "1cb04f016a3e812eb0ab708eed652e5435040fa4dac06830dca5466e44a81f56",
+    "size": 793994
+  },
+  "player-fenrir-mount-white": {
+    "file": "player-fenrir-mount-white.webp",
+    "sha256": "6ea9cf593234407882c659a7146d4b7cae65bcb893c7811e6fdef003bbb4b6eb",
+    "size": 730996
   },
   "player-fenrir-practice": {
     "file": "player-fenrir-practice.webp",
@@ -104,6 +144,26 @@
     "sha256": "0f90b652977e9a64ce7ef742d47aa6131f56c3db7d5189fc9b966a8ebaacef9c",
     "size": 577968
   },
+  "player-horse-mount-black": {
+    "file": "player-horse-mount-black.webp",
+    "sha256": "c6ae52b26045bfa0a2fda8e31f1d8a7f58296972fe519b6c0044ff18462a36af",
+    "size": 670856
+  },
+  "player-horse-mount-holy": {
+    "file": "player-horse-mount-holy.webp",
+    "sha256": "18d308c5098a61946d807841b7d1d940177d4bb6df528fd0b7d63088e959037c",
+    "size": 684804
+  },
+  "player-horse-mount-redhare": {
+    "file": "player-horse-mount-redhare.webp",
+    "sha256": "b480bc28ccfd437566de3db896cc37ab0f713da94746cb4720b35f5d76b3d2d6",
+    "size": 720594
+  },
+  "player-horse-mount-white": {
+    "file": "player-horse-mount-white.webp",
+    "sha256": "a45da38ebb58d50ec48f29b0ea825df30d02c271fba4448950c818e4bc566a0d",
+    "size": 853026
+  },
   "player-horse-tired-combat": {
     "file": "player-horse-tired-combat.webp",
     "sha256": "090e057a7462f97a580f60c383526f982a491a961917ad959ce907af1ec01023",
@@ -123,6 +183,26 @@
     "file": "player-monkey-cute.webp",
     "sha256": "6d5b79dd077c335097bf05c6665ab9fa9f2edf486313c49f377759ea6f70c6cb",
     "size": 989304
+  },
+  "player-monkey-cute-mount-black": {
+    "file": "player-monkey-cute-mount-black.webp",
+    "sha256": "b9b3a6f10070f4dc93c15145c947a34e314b09367ab1c4b62d45dbef2083fdbe",
+    "size": 663800
+  },
+  "player-monkey-cute-mount-holy": {
+    "file": "player-monkey-cute-mount-holy.webp",
+    "sha256": "493b3e37aaf062d6589098773553a8fce9ed9d6337c8fe4b478159e94550b1c7",
+    "size": 730898
+  },
+  "player-monkey-cute-mount-redhare": {
+    "file": "player-monkey-cute-mount-redhare.webp",
+    "sha256": "0771e76c4808e23479509b81fface49f040077cffcdfeb8a2aa2211b155a7840",
+    "size": 754668
+  },
+  "player-monkey-cute-mount-white": {
+    "file": "player-monkey-cute-mount-white.webp",
+    "sha256": "d57907319ce57ab4e8bf8fed07dda22131497d4b9ffd2f21248b61d770ffe785",
+    "size": 747148
   },
   "player-monkey-faint-combat": {
     "file": "player-monkey-faint-combat.webp",
@@ -151,13 +231,13 @@
   },
   "player-mukoda-faint-combat": {
     "file": "player-mukoda-faint-combat.webp",
-    "sha256": "6ca15bb9c7d55f363cebdfa39fde9df6b3053ac898538a5546d9404f9a63c453",
-    "size": 323130
+    "sha256": "2a4cb618cdaaa4825bf68e9f0788c26d9eb7f16714d9a651b7847b213e603f28",
+    "size": 414606
   },
   "player-mukoda-faint-practice": {
     "file": "player-mukoda-faint-practice.webp",
-    "sha256": "e34ba1c0b6ba76b7e247670c102d6bac29fbfeb69fd07e2f97b72d6a1fc5d19d",
-    "size": 370382
+    "sha256": "ef84d80f5353a8911d6b214f58a3cf6d48c1da0a08e3e90cb798f0e7c031cf8a",
+    "size": 460584
   },
   "player-mukoda-mount-black-combat": {
     "file": "player-mukoda-mount-black-combat.webp",
@@ -216,13 +296,13 @@
   },
   "player-mukoda-tired-combat": {
     "file": "player-mukoda-tired-combat.webp",
-    "sha256": "4be15c7ab77ea790555a8ab55e10d0f78717b2e6e6961d2d0f89058fc2dc5f5a",
-    "size": 347374
+    "sha256": "04999f9702accf5b4d298b34075f5c23995de3acc4805c414ef8ae3624616970",
+    "size": 357104
   },
   "player-mukoda-tired-practice": {
     "file": "player-mukoda-tired-practice.webp",
-    "sha256": "c0940b8883b5ad2e326f3223b00f103afd949bb46562b76a6e83e99515756a11",
-    "size": 350814
+    "sha256": "ad634f4dc8d3c966cf00deffd474f0585505e1d94a788ea46686ffb2bfa4defa",
+    "size": 396158
   },
   "players-special": {
     "file": "players-special.webp",
