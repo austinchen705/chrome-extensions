@@ -141,10 +141,10 @@ const STYLE = `
   0% {background-position:10px -85px}
   12.5% {background-position:-130px -85px}
   25% {background-position:-270px -85px}
-  37.5% {background-position:-410px -85px}
-  50% {background-position:10px -299px}
-  62.5% {background-position:-130px -304px}
-  75% {background-position:-270px -297px}
+  37.5% {background-position:10px -299px}
+  50% {background-position:-130px -304px}
+  62.5% {background-position:-270px -297px}
+  75% {background-position:-410px -297px}
   87.5%,100% {background-position:-410px -297px}
 }
 `;
