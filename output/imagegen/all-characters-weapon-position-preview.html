@@ -1,0 +1,33 @@
+﻿<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>全角色武器位置預覽</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:22px;background:#171a20;color:#eee;font:14px system-ui,sans-serif}h1{font-size:22px;margin:0 0 8px}p{color:#c7cbd4;margin:0 0 14px}.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:16px 0}.controls select{padding:7px 12px;border-radius:6px;border:1px solid #626975;background:#252a33;color:#fff;font:inherit}.compare{display:grid;grid-template-columns:1fr 1fr;gap:16px}.column{display:grid;grid-template-columns:repeat(3,minmax(190px,1fr));gap:12px}.heading{grid-column:1/-1;background:#252a33;border:1px solid #444b56;border-radius:8px;padding:10px 12px;font-weight:700}.card{background:#252a33;border:1px solid #444b56;border-radius:9px;padding:10px}.card h2{font-size:15px;margin:0 0 4px}.offset{font-size:12px;color:#bac1cc;margin-bottom:7px}.stage{height:200px;position:relative;display:flex;align-items:flex-end;justify-content:center;background:linear-gradient(#303a46,#20252d);border-radius:6px;overflow:hidden}.floor{position:absolute;left:8%;right:8%;bottom:34px;border-top:2px solid #a7b0bb66}.sprite{width:160px;height:160px;flex:0 0 160px;background-size:1280px 960px;background-repeat:no-repeat;transform-origin:center bottom;position:relative;z-index:1}.note{margin:16px 0 0;color:#b9bfca;font-size:13px}@media(max-width:1050px){.column{grid-template-columns:repeat(2,minmax(160px,1fr))}}@media(max-width:620px){body{padding:12px}.compare{grid-template-columns:1fr}.column{grid-template-columns:repeat(2,minmax(145px,1fr))}.stage{height:180px}}
+</style>
+</head>
+<body>
+<h1>全角色武器位置預覽</h1>
+<p>切換武器，比較目前位置與建議位置。建議方案只將 Fenrir 的劍、刀、杖、鞭上移 10px；其他角色及 Fenrir 的拳套、暗器維持目前位置。</p>
+<div class="controls"><label for="weapon">武器：</label><select id="weapon"><option value="0">劍</option><option value="1">刀</option><option value="2">杖</option><option value="3">鞭</option><option value="4">拳套</option><option value="5">暗器</option></select></div>
+<div class="compare"><div id="current" class="column"><div class="heading">目前位置</div></div><div id="proposed" class="column"><div class="heading">建議位置</div></div></div>
+<div class="note">角色圖取自目前遊戲動畫圖集；垂直位移單位為 CSS px，依遊戲中的角色縮放比例呈現。</div>
+<script>
+const characters=[
+{name:'預設角色',file:'characters',scale:1,base:0},
+{name:'猴大',file:'player-monkey-cute',scale:1.1,base:0},
+{name:'小馬怪',file:'player-horse',scale:1.1,base:0},
+{name:'筍大',file:'player-bamboo',scale:1.4,base:0},
+{name:'Fenrir',file:'player-fenrir-practice',scale:1.6,base:28},
+{name:'Mukoda',file:'player-mukoda-practice',scale:1.4,base:-16},
+];
+const weapon=document.querySelector('#weapon');
+function currentOffset(c,i){return c.base+(i===5?(c.name==='Mukoda'?32:12):i===4&&c.name==='Mukoda'?8:0)}
+function proposedOffset(c,i){if(c.name==='Fenrir'&&i<4)return currentOffset(c,i)-10;return currentOffset(c,i)}
+function card(c,mode,i){const value=mode==='current'?currentOffset(c,i):proposedOffset(c,i);const el=document.createElement('section');el.className='card';el.innerHTML=`<h2>${c.name}</h2><div class="offset">垂直位移：${value}px</div><div class="stage"><div class="floor"></div><div class="sprite" style="background-image:url('../../catworld-auto-command/assets/${c.file}.png');background-position:0 -${160*i}px;transform:scale(${c.scale});translate:0 ${value}px"></div></div>`;return el}
+function draw(){const i=Number(weapon.value);for(const mode of ['current','proposed']){const root=document.querySelector('#'+mode);root.querySelectorAll('.card').forEach(el=>el.remove());characters.forEach(c=>root.append(card(c,mode,i)))}}
+weapon.addEventListener('change',draw);draw();
+</script>
+</body>
+</html>
