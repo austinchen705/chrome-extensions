@@ -138,14 +138,14 @@ const STYLE = `
 @keyframes cw-eight { from {background-position-x:0} to {background-position-x:-1280px} }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-special-attack="true"] { animation:cw-special-attack .96s steps(1,end) 1 forwards; transform:scale(1.1); }
 @keyframes cw-special-attack {
-  0% {background-position:10px -100px}
-  12.5% {background-position:-130px -100px}
-  25% {background-position:-270px -100px}
-  37.5% {background-position:-410px -100px}
-  50% {background-position:10px -301px}
-  62.5% {background-position:-130px -301px}
-  75% {background-position:-270px -301px}
-  87.5%,100% {background-position:-410px -301px}
+  0% {background-position:10px -85px}
+  12.5% {background-position:-130px -85px}
+  25% {background-position:-270px -85px}
+  37.5% {background-position:-410px -85px}
+  50% {background-position:10px -299px}
+  62.5% {background-position:-130px -304px}
+  75% {background-position:-270px -297px}
+  87.5%,100% {background-position:-410px -297px}
 }
 `;
 function sceneForRoom(room) {
@@ -248,7 +248,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     sprite.dataset.specialAttack = 'true';
     sprite.style.backgroundImage = `url("${url}")`;
     sprite.style.backgroundSize = '560px 560px';
-    sprite.style.backgroundPosition = '10px -100px';
+    sprite.style.backgroundPosition = '10px -85px';
     specialAttackTimer = setTimeout(finishSpecialAttack, 1200);
     return true;
   }
