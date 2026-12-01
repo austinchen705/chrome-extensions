@@ -33,6 +33,10 @@ const NAMES = Object.freeze([
   'player-mukoda-mount-black-practice', 'player-mukoda-mount-black-combat',
   'player-mukoda-mount-redhare-practice', 'player-mukoda-mount-redhare-combat',
   'player-mukoda-mount-holy-practice', 'player-mukoda-mount-holy-combat', 'players-special',
+  'player-monkey-cute-mount-white', 'player-monkey-cute-mount-black', 'player-monkey-cute-mount-redhare', 'player-monkey-cute-mount-holy',
+  'player-horse-mount-white', 'player-horse-mount-black', 'player-horse-mount-redhare', 'player-horse-mount-holy',
+  'player-bamboo-mount-white', 'player-bamboo-mount-black', 'player-bamboo-mount-redhare', 'player-bamboo-mount-holy',
+  'player-fenrir-mount-white', 'player-fenrir-mount-black', 'player-fenrir-mount-redhare', 'player-fenrir-mount-holy',
 ]);
 
 const imageKey = name => `${IMAGE_KEY_PREFIX}${name}`;

@@ -124,6 +124,10 @@ function createMountTracker() {
       while ((index = text.indexOf(marker, index)) >= 0) {
         const previousMarker = text.lastIndexOf(marker, index - 1);
         const entry = text.slice(Math.max(index - 180, previousMarker + marker.length), index + marker.length);
+        if (!entry.includes('「') || !entry.includes('」') || entry.includes('人物名稱')) {
+          index += marker.length;
+          continue;
+        }
         const mount = mounts.reduce((latestMount, [type, phrase]) => entry.lastIndexOf(phrase) > latestMount.position
           ? { type, position: entry.lastIndexOf(phrase) } : latestMount, { type: null, position: -1 }).type;
         found = true;
@@ -216,7 +220,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   const appearanceSelect = make('select');
   appearanceSelect.setAttribute('aria-label', '角色外觀');
   const skins = { '預設':imageUrl, ...appearances };
-  Object.keys(skins).filter(name => !name.startsWith('Mukoda・騎')).forEach(name => { const option = make('option', name); option.value = name; appearanceSelect.append(option); });
+  Object.keys(skins).filter(name => !name.includes('・騎')).forEach(name => { const option = make('option', name); option.value = name; appearanceSelect.append(option); });
   appearanceLabel.append(appearanceSelect);
   appearanceLabel.hidden = Object.keys(appearances).length === 0;
   const motionLabel = make('label');
@@ -238,8 +242,14 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   let vitalState = 'lively';
   let mountedType = null;
   let specialAttackTimer = null;
-  const mountedSkins = { white:'Mukoda・騎白馬', black:'Mukoda・騎烏黑駒', redhare:'Mukoda・騎赤兔馬', holy:'Mukoda・騎聖獸斯雷普尼爾' };
-  const skinName = () => appearanceSelect.value === 'Mukoda' && mountedSkins[mountedType] ? mountedSkins[mountedType] : appearanceSelect.value;
+  const mountedSkins = {
+    Mukoda: { white:'Mukoda・騎白馬', black:'Mukoda・騎烏黑駒', redhare:'Mukoda・騎赤兔馬', holy:'Mukoda・騎聖獸斯雷普尼爾' },
+    '猴大': { white:'猴大・騎白馬', black:'猴大・騎烏黑駒', redhare:'猴大・騎赤兔馬', holy:'猴大・騎聖獸斯雷普尼爾' },
+    '小馬怪': { white:'小馬怪・騎白馬', black:'小馬怪・騎烏黑駒', redhare:'小馬怪・騎赤兔馬', holy:'小馬怪・騎聖獸斯雷普尼爾' },
+    '筍大': { white:'筍大・騎白馬', black:'筍大・騎烏黑駒', redhare:'筍大・騎赤兔馬', holy:'筍大・騎聖獸斯雷普尼爾' },
+    Fenrir: { white:'Fenrir・騎白馬', black:'Fenrir・騎烏黑駒', redhare:'Fenrir・騎赤兔馬', holy:'Fenrir・騎聖獸斯雷普尼爾' },
+  };
+  const skinName = () => mountedSkins[appearanceSelect.value]?.[mountedType] || appearanceSelect.value;
   function updateAtlas() {
     const skin = skins[skinName()];
     const separate = typeof skin === 'object';
@@ -258,9 +268,9 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     select.value = WEAPONS[index];
     sprite.style.setProperty('--row', `${-160 * index}px`);
     sprite.dataset.specialWeapon = WEAPONS[index];
-    const mounted = appearanceSelect.value === 'Mukoda' && Boolean(mountedSkins[mountedType]);
+    const mounted = Boolean(mountedSkins[appearanceSelect.value]?.[mountedType]);
     const mukodaOffsets = appearanceSelect.value === 'Mukoda' && !mounted;
-    const baseOffset = appearanceSelect.value === 'Fenrir' ? index < 4 ? 18 : 28 : mukodaOffsets ? -16 : 0;
+    const baseOffset = appearanceSelect.value === 'Fenrir' && !mounted ? index < 4 ? 18 : 28 : mukodaOffsets ? -16 : 0;
     const hiddenWeaponOffset = index === WEAPONS.length - 1 ? mukodaOffsets ? 32 : appearanceSelect.value === 'Mukoda' ? 0 : 12 : 0;
     const gauntletOffset = index === 4 && mukodaOffsets ? 8 : 0;
     const combatWeaponOffset = currentMode === 'combat' && mukodaOffsets && index >= 3 ? 24 : 0;
@@ -272,7 +282,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     appearanceSelect.value = Object.hasOwn(skins, name) ? name : '預設';
     sprite.dataset.special = String(appearanceSelect.value !== '預設');
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value));
-    const scale = appearanceSelect.value === 'Mukoda' && mountedSkins[mountedType] ? 1
+    const scale = mountedSkins[appearanceSelect.value]?.[mountedType] ? 1
       : appearanceSelect.value === '小馬怪' || appearanceSelect.value === '猴大' ? 1.1
         : appearanceSelect.value === 'Fenrir' ? 1.6 : 1.4;
     sprite.style.setProperty('--character-scale', String(scale));
@@ -280,7 +290,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     setWeapon(select.value);
   }
   function setMount(type) {
-    const next = Object.hasOwn(mountedSkins, type) ? type : null;
+    const next = Object.values(mountedSkins).some(skinsForRole => Object.hasOwn(skinsForRole, type)) ? type : null;
     if (mountedType === next) return false;
     mountedType = next;
     setAppearance(appearanceSelect.value);

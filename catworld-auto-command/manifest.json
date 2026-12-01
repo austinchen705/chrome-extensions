@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.183.0",
+  "version": "1.184.0",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
@@ -148,7 +148,23 @@
         "assets/player-mukoda-mount-redhare-practice.png",
         "assets/player-mukoda-mount-redhare-combat.png",
         "assets/player-mukoda-mount-holy-practice.png",
-        "assets/player-mukoda-mount-holy-combat.png"
+        "assets/player-mukoda-mount-holy-combat.png",
+        "assets/player-monkey-cute-mount-white.png",
+        "assets/player-monkey-cute-mount-black.png",
+        "assets/player-monkey-cute-mount-redhare.png",
+        "assets/player-monkey-cute-mount-holy.png",
+        "assets/player-horse-mount-white.png",
+        "assets/player-horse-mount-black.png",
+        "assets/player-horse-mount-redhare.png",
+        "assets/player-horse-mount-holy.png",
+        "assets/player-bamboo-mount-white.png",
+        "assets/player-bamboo-mount-black.png",
+        "assets/player-bamboo-mount-redhare.png",
+        "assets/player-bamboo-mount-holy.png",
+        "assets/player-fenrir-mount-white.png",
+        "assets/player-fenrir-mount-black.png",
+        "assets/player-fenrir-mount-redhare.png",
+        "assets/player-fenrir-mount-holy.png"
       ],
       "matches": [
         "http://*/*",

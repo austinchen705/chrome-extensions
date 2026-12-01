@@ -2,6 +2,7 @@
 const base = '../../catworld-auto-command/assets/';
 const url = name => `${base}${name}.png`;
 const weapons = api.WEAPONS;
+const mountSkin = name => { const image=url(name); return {practice:image,combat:image,frames:4}; };
 const appearances = {
   '猴大': { practice:url('player-monkey-cute'), combat:url('player-monkey-cute'), tired:{practice:url('player-monkey-tired-practice'),combat:url('player-monkey-tired-combat')}, faint:{practice:url('player-monkey-faint-practice'),combat:url('player-monkey-faint-combat')} },
   '小馬怪': { practice:url('player-horse'), combat:url('player-horse'), tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')}, faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')} },
@@ -12,6 +13,22 @@ const appearances = {
   'Mukoda・騎烏黑駒': { practice:url('player-mukoda-mount-black-practice'), combat:url('player-mukoda-mount-black-combat'), frames:8 },
   'Mukoda・騎赤兔馬': { practice:url('player-mukoda-mount-redhare-practice'), combat:url('player-mukoda-mount-redhare-combat'), frames:8 },
   'Mukoda・騎聖獸斯雷普尼爾': { practice:url('player-mukoda-mount-holy-practice'), combat:url('player-mukoda-mount-holy-combat'), frames:8 },
+  '猴大・騎白馬':mountSkin('player-monkey-cute-mount-white'),
+  '猴大・騎烏黑駒':mountSkin('player-monkey-cute-mount-black'),
+  '猴大・騎赤兔馬':mountSkin('player-monkey-cute-mount-redhare'),
+  '猴大・騎聖獸斯雷普尼爾':mountSkin('player-monkey-cute-mount-holy'),
+  '小馬怪・騎白馬':mountSkin('player-horse-mount-white'),
+  '小馬怪・騎烏黑駒':mountSkin('player-horse-mount-black'),
+  '小馬怪・騎赤兔馬':mountSkin('player-horse-mount-redhare'),
+  '小馬怪・騎聖獸斯雷普尼爾':mountSkin('player-horse-mount-holy'),
+  '筍大・騎白馬':mountSkin('player-bamboo-mount-white'),
+  '筍大・騎烏黑駒':mountSkin('player-bamboo-mount-black'),
+  '筍大・騎赤兔馬':mountSkin('player-bamboo-mount-redhare'),
+  '筍大・騎聖獸斯雷普尼爾':mountSkin('player-bamboo-mount-holy'),
+  'Fenrir・騎白馬':mountSkin('player-fenrir-mount-white'),
+  'Fenrir・騎烏黑駒':mountSkin('player-fenrir-mount-black'),
+  'Fenrir・騎赤兔馬':mountSkin('player-fenrir-mount-redhare'),
+  'Fenrir・騎聖獸斯雷普尼爾':mountSkin('player-fenrir-mount-holy')
 };
 const scenes = Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url(`battle-${name}`)]));
 const viewer = document.querySelector('#viewer');
