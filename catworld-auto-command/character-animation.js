@@ -113,30 +113,38 @@ function createMountTracker() {
   const mounts = [['white', '騎著白馬'], ['black', '騎著烏黑駒'], ['redhare', '騎著赤兔馬'], ['holy', '騎著聖獸斯雷普尼爾']];
   let current = null;
   let tail = '';
+  let lookRequested = false;
   return {
     feed(addedText) {
-      const text = (tail + String(addedText)).slice(-4096);
+      const added = String(addedText);
+      const action = added.match(/你(?:翻身騎到|從)(白馬|烏黑駒|赤兔馬|聖獸斯雷普尼爾)的背上(?:跳了下來|。)/);
+      if (action) {
+        const mounted = added.includes('翻身騎到');
+        const next = mounted ? mounts.find(([, phrase]) => phrase.includes(action[1]))?.[0] || null : null;
+        if (next === current) return false;
+        current = next;
+        lookRequested = false;
+        return true;
+      }
+      if (/(?:^|[\r\n])\s*>?\s*l\s+mukoda\s*(?:[\r\n]|$)/i.test(added)) lookRequested = true;
+      const text = (tail + added).slice(-4096);
       tail = text.slice(-512);
-      let index = 0;
-      let latest = null;
-      let found = false;
-      const marker = '(mukoda)';
-      while ((index = text.indexOf(marker, index)) >= 0) {
-        const previousMarker = text.lastIndexOf(marker, index - 1);
-        const entry = text.slice(Math.max(index - 180, previousMarker + marker.length), index + marker.length);
-        if (!entry.includes('「') || !entry.includes('」') || entry.includes('人物名稱')) {
-          index += marker.length;
-          continue;
-        }
+      if (!lookRequested) return false;
+      const lookIndex = text.toLowerCase().lastIndexOf('l mukoda');
+      let index = lookIndex;
+      while ((index = text.indexOf('(mukoda)', index)) >= 0) {
+        const previousMarker = text.lastIndexOf('(mukoda)', index - 1);
+        const entry = text.slice(Math.max(index - 180, previousMarker + '(mukoda)'.length), index + '(mukoda)'.length);
+        index += '(mukoda)'.length;
+        if (!entry.includes('「') || !entry.includes('」') || entry.includes('人物名稱')) continue;
         const mount = mounts.reduce((latestMount, [type, phrase]) => entry.lastIndexOf(phrase) > latestMount.position
           ? { type, position: entry.lastIndexOf(phrase) } : latestMount, { type: null, position: -1 }).type;
-        found = true;
-        latest = mount;
-        index += marker.length;
+        lookRequested = false;
+        if (mount === current) return false;
+        current = mount;
+        return true;
       }
-      if (!found || latest === current) return false;
-      current = latest;
-      return true;
+      return false;
     },
     mount: () => current,
   };
