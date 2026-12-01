@@ -199,3 +199,49 @@ test('fixStoredNames turns another player\'s name in a stored 「只見 X 揮出
   assert.equal(A.fixStoredNames({ k: fine }), null);
   assert.equal(A.fixStoredNames(undefined), null);
 });
+
+test('buildArt replaces 「X」領悟了「招式」 (another player\'s announcement) with 你 and keeps the art', () => {
+  const block = [
+    '    緋粉的花瓣  伴著若有似無的桃香', '          ◢◢                 *      ﹡', '          ██        沓至而來          ＊',
+    '    ◥█◣◥◤██◣       *                 ×', '    ◥█◤ ※ ◥█◣    於空 於地     ﹡             *', '       ◢█◢█◣      ＊      ※  ＊',
+    '       ██◥██        於心 於掌                 ＊', '       ◤◤  ◥◥                   ﹡', '    放眼而去 那桃花好似有軌跡般飛落  ＊',
+    '        ※                 ×', '        隨之而舞 不覺間「人妖無敵」領悟了「旋風落英飛神劍」',
+  ].join('\n');
+  const learned = A.buildArt([{ text: block, classes: ['X', 'H5'] }], '落英神劍掌', '旋風落英飛神劍', 'mukoda');
+  assert.ok(learned);
+  assert.equal(learned.lines.at(-1).map(segment => segment[0]).join(''), '        隨之而舞 不覺間「你」領悟了「旋風落英飛神劍」');
+  assert.ok(!JSON.stringify(learned).includes('人妖無敵'));
+});
+
+test('buildArt replaces another player\'s name in each known announcement shape, also when split over spans', () => {
+  const cases = [
+    ['【貓姬】白鳳凰 柔聲說道：路人乙'],
+    ['    重現於 路人乙 之手'],
+    ['  ◢█◣   路人乙 秀眉微蹙 孤注一擲連出險招'],
+    ['只見 路人乙 閉上雙眼 劍舞翩翩'],
+    ['武林傳來消息 路人乙 領悟了白蓮鞭法一個祕招 『甲乙』'],
+    ['隨之而舞 不覺間「路人乙」領悟了「甲乙」'],
+    ['∮急∮       ▏﹊                數年前江湖煞星路人乙'],
+    ['            只見壁旁用暗器排成了一行小字：路人乙'],
+  ];
+  for (const [text] of cases) {
+    const learned = A.buildArt([{ text: `${text}\n『甲乙』`, classes: ['X', 'H3'] }], '甲功', '甲乙');
+    assert.ok(learned, text);
+    assert.ok(!JSON.stringify(learned).includes('路人乙'), text);
+    assert.ok(learned.lines[0].map(segment => segment[0]).join('').includes('你'), text);
+  }
+  const split = [{ text: '武林傳來消息 路人', classes: ['H1', 'X'] }, { text: '乙 領悟了白蓮鞭法\n『甲乙』', classes: ['H2', 'X'] }];
+  assert.deepEqual(A.buildArt(split, '甲功', '甲乙').lines[0], [['武林傳來消息 你', 'H1'], [' 領悟了白蓮鞭法', 'H2']], 'a name split over two spans');
+  const already = [{ text: '重現於 你 之手\n『甲乙』', classes: ['X', 'H3'] }];
+  assert.deepEqual(A.buildArt(already, '甲功', '甲乙').lines[0], [['重現於 你 之手', 'H3']], 'already 你 (your own learning): stored as is');
+  const fixed = [{ text: '只見壁旁用暗器排成了一行小字：咱家\n得悟唐門極招 －「甲乙」於此。', classes: ['X', 'H3'] }];
+  assert.deepEqual(A.buildArt(fixed, '甲功', '甲乙').lines[0], [['只見壁旁用暗器排成了一行小字：咱家', 'H3']], '咱家 is the game\'s own word, not a name: kept and stored');
+  assert.equal(A.fixStoredNames({ k: entry({ lines: fixed[0].text.split('\n').map(text => [[text, 'H3']]) }) }), null, 'nothing to fix in 咱家');
+});
+
+test('fixStoredNames fixes the other known announcement shapes in stored arts', () => {
+  const bad = entry({ skill: '甲功', move: '甲乙', nameCodes: ['H5', 'H7'], lines: [[['不覺間「路人', 'H1'], ['乙」領悟了「甲乙」', 'H2']]] });
+  const next = A.fixStoredNames({ '甲功/甲乙': bad });
+  assert.deepEqual(next['甲功/甲乙'].lines[0], [['不覺間「你', 'H1'], ['」領悟了「甲乙」', 'H2']]);
+  assert.equal(A.fixStoredNames(next), null);
+});

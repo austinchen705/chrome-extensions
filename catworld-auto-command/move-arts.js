@@ -79,20 +79,41 @@ function replaceRange(line, from, length, repl) {
 
 // 悟招人名換成「你」，換不掉人名回 null（別人的人名絕不存）；成功回 lines。依序看：
 // 1. 「<人名(id)悟出了新武功>」那一行（人名與 id 可能分在好幾個 span；有那一行卻換不掉就回 null）
-// 2. 「只見 人名 揮出了」那一句（雪山劍法；人名可能分在好幾個 span）
+// 2. 已知的別人人名句型（NAME_PATTERNS；人名可能分在好幾個 span）
 // 3. 至少兩行開頭（跳過左邊的字元圖）相同的 2–8 字
 // 4. 以上都沒有：有 ownName（玩家自己的角色名）且出現在文字裡就全換成「你」；沒有 ownName 或不在裡面就回 null，因為分不出裡面是不是別人的人名
 const WORDY = /^[^\p{L}\p{N}_]*/u;
-const SEEN = /只見\s+(\S+?)\s+揮出了/;
-// 「只見 人名 揮出了」那一行的人名換成「你」：沒有那一句、或人名已經是「你」就回 null
-function renameSeen(lines) {
-  const seen = lines.findIndex(line => SEEN.test(textOf(line)));
-  if (seen < 0) return null;
-  const text = textOf(lines[seen]);
-  const match = SEEN.exec(text);
-  if (match[1] === '你') return null;
-  const from = [...text.slice(0, match.index + match[0].indexOf(match[1], 2))].length;
-  return lines.map((line, index) => (index === seen ? replaceRange(line, from, [...match[1]].length, '你') : line));
+// 已知的悟招人名句型，第 1 組是人名；新句型加在這裡
+const NAME_PATTERNS = [
+  /只見\s+(\S+?)\s+揮出了/d,
+  /只見\s+(\S+?)\s+閉上雙眼/d,
+  /重現於\s+(\S+?)\s+之手/d,
+  /說道：\s*(\S{1,12})\s*$/d, // 人名在行尾、一段不帶空白；整句台詞不換
+  /(\S+)\s+秀眉微蹙/d,
+  /武林傳來消息\s+(\S+?)\s+領悟了/d,
+  /「([^」]+)」領悟了「/d,
+  /江湖煞星\s*(\S{1,12})\s*$/d, // 九陰白骨爪的「數年前江湖煞星X」
+  /小字：\s*(\S{1,12})\s*$/d, // 唐門大散手的「一行小字：X」，下一行接「得悟唐門極招」
+];
+// 這些字出現在人名的位置時不是人名（唐門大散手的「一行小字：咱家」是遊戲固定的字，每個人悟都一樣）
+const NOT_NAMES = ['你', '咱家'];
+// 每一行符合 NAME_PATTERNS 的人名換成「你」。回 { lines, changed, known }：known＝有符合的行（人名都處理好了，可以存）；changed＝真的換了字
+function renameKnown(lines) {
+  let changed = false;
+  let known = false;
+  const next = lines.map(line => {
+    const text = textOf(line);
+    for (const pattern of NAME_PATTERNS) {
+      const match = pattern.exec(text);
+      if (!match) continue;
+      known = true;
+      if (NOT_NAMES.includes(match[1])) return line;
+      changed = true;
+      return replaceRange(line, [...text.slice(0, match.indices[1][0])].length, [...match[1]].length, '你');
+    }
+    return line;
+  });
+  return { lines: next, changed, known };
 }
 
 function anonymise(lines, ownName = '') {
@@ -112,8 +133,8 @@ function anonymise(lines, ownName = '') {
       ...first.slice(markAt + 1),
     ]));
   }
-  const renamed = renameSeen(lines);
-  if (renamed) return renamed;
+  const renamed = renameKnown(lines);
+  if (renamed.known) return renamed.lines;
   const starts = lines.map(line => {
     const text = textOf(line);
     const offset = WORDY.exec(text)[0].length;
@@ -157,13 +178,14 @@ function buildArt(spans, skill, move, ownName = '') {
   return checked.ok ? { skill, move, lines: checked.entry.lines, nameCodes: checked.entry.nameCodes } : null;
 }
 
-// 修正修好之前存下來的圖：「只見 人名 揮出了」的人名換成「你」。有改動回新的整份，沒有就回 null
+// 已存的圖裡符合 NAME_PATTERNS 的別人人名換成「你」。有改動回新的整份，沒有就回 null
 function fixStoredNames(arts) {
   if (!isObject(arts)) return null;
   let changed = false;
   const next = {};
   for (const [key, entry] of Object.entries(arts)) {
-    const lines = isObject(entry) && Array.isArray(entry.lines) ? renameSeen(entry.lines) : null;
+    const renamed = isObject(entry) && Array.isArray(entry.lines) ? renameKnown(entry.lines) : null;
+    const lines = renamed?.changed ? renamed.lines : null;
     if (lines) changed = true;
     Object.defineProperty(next, key, { value: lines ? { ...entry, lines } : entry, enumerable: true, writable: true, configurable: true });
   }
