@@ -87,6 +87,9 @@ test('筍大依氣量切換疲態圖集，Mukoda 暗器額外下移，所有暗�
     assert.equal(sprite.style.translate,`0 ${offset}`);
     assert.equal(sprite.dataset.upright,'true');
   }
+  player.setAppearance('Mukoda');
+  player.setWeapon('拳套');
+  assert.equal(sprite.style.translate,'0 -8px');
   player.setAppearance('Fenrir');
   assert.equal(sprite.dataset.faceExpression,'true');
   assert.match(dom.window.document.querySelector('style').textContent,/data-face-expression="true"/);
