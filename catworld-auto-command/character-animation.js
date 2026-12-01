@@ -97,10 +97,6 @@ const STYLE = `
 .cw-character summary { cursor:pointer; }
 .cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; }
 .cw-character-sprite { pointer-events:none; flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
-.cw-character-sprite[data-face-expression="true"] { position:relative; }
-.cw-character[data-vital="tired"] .cw-character-sprite[data-face-expression="true"]::after,
-.cw-character[data-vital="faint"] .cw-character-sprite[data-face-expression="true"]::after { content:""; position:absolute; left:112px; top:77px; width:8px; height:4px; border-bottom:2px solid #27334b; border-radius:50%; }
-.cw-character[data-vital="faint"] .cw-character-sprite[data-face-expression="true"]::after { height:1px; border-bottom-width:3px; }
 .cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
 .cw-character-stage { position:relative; }
 .cw-character[data-vital="tired"] .cw-character-sprite:not([data-vital-art="true"]):not([data-upright="true"]) { filter:saturate(.7); rotate:-4deg; }
@@ -199,7 +195,6 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     appearanceSelect.value = Object.hasOwn(skins, name) ? name : '預設';
     sprite.dataset.special = String(appearanceSelect.value !== '預設');
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value));
-    sprite.dataset.faceExpression = String(appearanceSelect.value === 'Fenrir');
     const scale = appearanceSelect.value === '小馬怪' || appearanceSelect.value === '猴大' ? 1.1
       : appearanceSelect.value === 'Fenrir' ? 1.6 : 1.4;
     sprite.style.setProperty('--character-scale', String(scale));
