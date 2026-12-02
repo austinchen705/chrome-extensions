@@ -2936,6 +2936,7 @@ function renderPanel() {
   panel.hstart.disabled = hunt.on();
   panel.hscan.disabled = hunt.on();
   panel.hscanclear.disabled = hunt.on();
+  panel.hscanclear.textContent = visitedClearArmed && Date.now() <= visitedClearArmed.until ? '確定清除？' : '清本區掃描';
   panel.hscholar.disabled = hunt.on() || scholarHelper.checking;
   panel.hstop.disabled = !hunt.on();
   panel.hride.textContent = rideHere() ? '可 ride ✓' : '可 ride';
