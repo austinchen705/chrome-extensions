@@ -305,11 +305,11 @@ ui('scan clear: two clicks remove only the current area scan records; one click 
     click(page, '.hscanclear');
     assert.ok(await waitFor(() => /再按一次清除 t 的 2 間/.test(huntText(page))), huntText(page));
     assert.equal(Object.keys(page.store.mapVisited).length, 3, 'one click removes nothing');
-    assert.ok(await waitFor(() => panelRoot(page).querySelector('.hscanclear')?.textContent === '確定清除？'), 'armed button text');
+    assert.ok(await waitFor(() => panelRoot(page).querySelector('.hscanclear')?.textContent === '確定？'), 'armed button text');
     click(page, '.hscanclear');
     assert.ok(await waitFor(() => /已清除 t 的 2 間/.test(huntText(page))), huntText(page));
     assert.deepEqual(Object.keys(page.store.mapVisited), ['other/x']);
-    assert.ok(await waitFor(() => panelRoot(page).querySelector('.hscanclear')?.textContent === '清本區掃描'), 'button text back');
+    assert.ok(await waitFor(() => panelRoot(page).querySelector('.hscanclear')?.textContent === '↺'), 'button text back');
     assert.ok(page.store.mapMonsters['t/b'], 'monster records are untouched');
   } finally {
     page.close();

@@ -2817,9 +2817,9 @@ function create(deps) {
       if (scan) {
         const visited = normalizeVisited(await deps.visited?.());
         if (cancelled) return fail('已取消', false);
-        // 走過（seen）與走不到（blocked）的都不再走；要重掃這一區按面板「清本區掃描」，要全部重掃到設定頁清除「已走過的房間」
+        // 走過（seen）與走不到（blocked）的都不再走；要重掃這一區按「掃描」旁的 ↺，要全部重掃到設定頁清除「已走過的房間」
         targets = new Set(Object.keys(graph.rooms).filter(key => !visited[key]));
-        if (!targets.size) return fail('這一區的房間都走過了（要重掃這一區，按面板的「清本區掃描」；要全部重掃，到設定頁清除「已走過的房間」）', false);
+        if (!targets.size) return fail('這一區的房間都走過了（要重掃這一區，按「掃描」旁的 ↺ 兩次；要全部重掃，到設定頁清除「已走過的房間」）', false);
       } else if (scholar) {
         targets = outdoorTargets;
       } else {
