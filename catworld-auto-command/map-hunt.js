@@ -338,6 +338,18 @@ function normalizeVisited(raw) {
   return out;
 }
 
+// 清掉某一區的掃描紀錄（鍵以 `${area}/` 開頭）；其他區原樣保留
+function clearVisitedArea(stored, area) {
+  const all = normalizeVisited(stored);
+  const store = {};
+  let removed = 0;
+  Object.entries(all).forEach(([key, row]) => {
+    if (key.startsWith(`${area}/`)) removed += 1;
+    else store[key] = row;
+  });
+  return { store, removed };
+}
+
 // 讀回儲存的學習結果：形狀不對的丟掉
 function normalizeLearned(raw) {
   const out = {};
@@ -2928,5 +2940,5 @@ function combatStart(text) {
   const match = ENGAGE.exec(text) || ATTACKED.exec(text);
   return match?.index === 0 ? match[1] : null;
 }
-globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, normalizeSettings, bagList, habitList, habitText, normalizeVisited, normalizeChain, rearrangeChain, chainStatus, gapMs, splitIds, summaryLines, RESPAWN_MS, create };
+globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, normalizeSettings, bagList, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, splitIds, summaryLines, RESPAWN_MS, create };
 })();

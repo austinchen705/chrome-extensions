@@ -294,6 +294,26 @@ ui('scan: needs no chosen monster, walks every room of the area, looks at each, 
   }
 });
 
+ui('scan clear: two clicks remove only the current area scan records; one click removes nothing', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    world(page, { at: 'a' });
+    const rec = state => ({ at: 1, state });
+    page.store.mapVisited = { 't/a': rec('seen'), 't/b': rec('blocked'), 'other/x': rec('seen') };
+    page.store.mapMonsters = mobsAt('b');
+    await sleep(150);
+    click(page, '.hscanclear');
+    assert.ok(await waitFor(() => /再按一次清除 t 的 2 間/.test(huntText(page))), huntText(page));
+    assert.equal(Object.keys(page.store.mapVisited).length, 3, 'one click removes nothing');
+    click(page, '.hscanclear');
+    assert.ok(await waitFor(() => /已清除 t 的 2 間/.test(huntText(page))), huntText(page));
+    assert.deepEqual(Object.keys(page.store.mapVisited), ['other/x']);
+    assert.ok(page.store.mapMonsters['t/b'], 'monster records are untouched');
+  } finally {
+    page.close();
+  }
+});
+
 ui('scan: monsters seen in a room are recorded there, and a recorded monster that is not seen there stays recorded', async () => {
   const page = await boot({ scale: SCALE });
   try {

@@ -1677,6 +1677,27 @@ const rideHere = () => {
   return !!key && (rideStore[key.slice(0, key.indexOf('/'))] || []).includes(key);
 };
 let huntChainNoteAt = 0;
+// 清本區掃描紀錄：第一次按只報數量並待命 RIDE_NOTE_MS，窗內同一區再按才清；寫入排進 visitedWrite，和掃描的寫入不會互相蓋掉
+let visitedClearArmed = null;
+function clearVisitedHere() {
+  const say = text => { rideNote = { text, until: Date.now() + RIDE_NOTE_MS }; renderPanel(); };
+  const area = gmcpLocation()?.area ?? CatworldMapHuntUI.visibleArea(document);
+  if (!area) { visitedClearArmed = null; say('讀不到目前的區域'); return; }
+  const armed = visitedClearArmed?.area === area && Date.now() <= visitedClearArmed.until;
+  visitedClearArmed = null;
+  const K = CatworldMapHunt.VISITED_KEY;
+  visitedWrite = visitedWrite.catch(() => {}).then(async () => {
+    const result = CatworldMapHunt.clearVisitedArea((await chrome.storage.local.get(K))[K], area);
+    if (!result.removed) { say('這一區沒有掃描紀錄'); return; }
+    if (!armed) {
+      visitedClearArmed = { area, until: Date.now() + RIDE_NOTE_MS };
+      say(`再按一次清除 ${area} 的 ${result.removed} 間掃描紀錄`);
+      return;
+    }
+    await chrome.storage.local.set({ [K]: result.store });
+    say(`已清除 ${area} 的 ${result.removed} 間掃描紀錄`);
+  }).catch(() => say('存不進去，沒有清除'));
+}
 function refreshHuntChainNote() {
   if (Date.now() - huntChainNoteAt < HUNT_CHAIN_NOTE_MS) return;
   huntChainNoteAt = Date.now();
@@ -2385,7 +2406,7 @@ function initPanel() {
         <div class="line macro-line"><span class="t">巨集</span><span class="s macro-text"></span>
           <span class="mini"><button class="mstop">停止</button></span></div>
         <div class="line hunt-line"><span class="t">巡怪</span><span class="s hunt-text"></span>
-          <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">找書生</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">可 ride</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button></span></div>
+          <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscanclear" title="清掉這一區「已走過／走不到」的掃描紀錄，下次按「掃描」會重新走這一區（怪物紀錄不受影響）">清本區掃描</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">找書生</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">可 ride</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button></span></div>
         <div class="line scholar-line"><span class="t">書生</span><span class="mini"><button class="sbtn" title="書生助手：打開時先檢查技能數有沒有超過靈性上限（只檢查這一次，不會自動 abandon）">書生助手</button></span><span class="s scholar-text"></span></div>
         <div class="line reward-line" hidden><span class="t">獎勵</span><span class="s reward-text"></span></div>
         <div class="line script-line" hidden><span class="t">劇本</span><span class="s script-text"></span></div>
@@ -2403,7 +2424,7 @@ function initPanel() {
     randomText: $('.random-text'), rstart: $('.rstart'), rstop: $('.rstop'),
     idleText: $('.idle-text'), istart: $('.istart'), istop: $('.istop'),
     macroText: $('.macro-text'), mstop: $('.mstop'),
-    huntText: $('.hunt-text'), hstart: $('.hstart'), hscan: $('.hscan'), hscholar: $('.hscholar'), hstop: $('.hstop'), hride: $('.hride'), hmanual: $('.hmanual'),
+    huntText: $('.hunt-text'), hstart: $('.hstart'), hscan: $('.hscan'), hscanclear: $('.hscanclear'), hscholar: $('.hscholar'), hstop: $('.hstop'), hride: $('.hride'), hmanual: $('.hmanual'),
     sbtn: $('.sbtn'), scholarText: $('.scholar-text'),
     rewardLine: $('.reward-line'), rewardText: $('.reward-text'),
     scriptLine: $('.script-line'), scriptText: $('.script-text'),
@@ -2626,6 +2647,7 @@ function initPanel() {
     armDetection();
     await hunt.start({ scholar: true });
   });
+  panel.hscanclear.addEventListener('click', clearVisitedHere);
   panel.hstop.addEventListener('click', () => hunt.stop());
   panel.hride.addEventListener('click', toggleRideHere);
   chrome.storage.local.get(CatworldMapCollect.RIDE_KEY).then(data => { rideStore = CatworldMapCollect.normalizeRideRooms(data[CatworldMapCollect.RIDE_KEY]); }).catch(() => {});
@@ -2913,6 +2935,7 @@ function renderPanel() {
   panel.huntText.title = huntInfo.detail || '';
   panel.hstart.disabled = hunt.on();
   panel.hscan.disabled = hunt.on();
+  panel.hscanclear.disabled = hunt.on();
   panel.hscholar.disabled = hunt.on() || scholarHelper.checking;
   panel.hstop.disabled = !hunt.on();
   panel.hride.textContent = rideHere() ? '可 ride ✓' : '可 ride';
