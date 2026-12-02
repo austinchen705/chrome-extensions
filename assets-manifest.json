@@ -226,8 +226,8 @@
   },
   "player-mukoda-combat": {
     "file": "player-mukoda-combat.webp",
-    "sha256": "4a55802922dfe0d0e44285e47118d05f13d70cd1e5020543972e9cd04d7acecd",
-    "size": 326588
+    "sha256": "d6c7ca12ff29ea1cdaff1e5ed2166b9e08e140e85717cf8e2987ab5544c3b5d3",
+    "size": 496184
   },
   "player-mukoda-faint-combat": {
     "file": "player-mukoda-faint-combat.webp",
@@ -281,8 +281,8 @@
   },
   "player-mukoda-practice": {
     "file": "player-mukoda-practice.webp",
-    "sha256": "498efb7ca23e7293658a999767f292a64e287f99015f0ffc61b37458a10c321e",
-    "size": 339216
+    "sha256": "d6c7ca12ff29ea1cdaff1e5ed2166b9e08e140e85717cf8e2987ab5544c3b5d3",
+    "size": 496184
   },
   "player-mukoda-qi": {
     "file": "player-mukoda-qi.webp",
