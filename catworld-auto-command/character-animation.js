@@ -155,7 +155,8 @@ const STYLE = `
 .cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; min-width:0; overflow:hidden; }
 .cw-character-sprite { pointer-events:none; flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
 .cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
-.cw-character-stage { position:relative; }
+/* 高度固定：對手名字換行或出現、消失都不改變面板高度，貼在畫面底部的浮動面板才不會上下跳 */
+.cw-character-stage { position:relative; height:176px; box-sizing:border-box; }
 .cw-character[data-vital="tired"] .cw-character-sprite:not([data-vital-art="true"]):not([data-upright="true"]) { filter:saturate(.7); rotate:-4deg; }
 .cw-character[data-vital="tired"] .cw-character-sprite[data-upright="true"] { filter:saturate(.7); }
 .cw-character[data-vital="faint"] .cw-character-sprite:not([data-vital-art="true"]):not([data-upright="true"]) { filter:saturate(.4); rotate:-12deg; }
@@ -163,7 +164,7 @@ const STYLE = `
 .cw-enemy { width:128px; flex:0 0 128px; text-align:center; }
 .cw-enemy[hidden] { display:none; }
 .cw-enemy-art { width:128px; height:128px; border-radius:12px; background-size:384px 256px; background-repeat:no-repeat; }
-.cw-enemy-name { font-size:12px; overflow-wrap:anywhere; color:#fff; background:#18251bcc; border-radius:4px; }
+.cw-enemy-name { font-size:12px; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; color:#fff; background:#18251bcc; border-radius:4px; }
 .cw-enemy-art:empty { line-height:128px; }
 /* 沒有對應圖時顯示「外觀待補」：深底白字加虛線框，疊在山林背景上也看得清楚 */
 .cw-enemy-art:not(:empty) { box-sizing:border-box; display:flex; align-items:center; justify-content:center; margin:28px auto; width:96px; height:72px; color:#fff; font-size:15px; font-weight:700; background:#18251bd9; border:2px dashed #ffffffaa; border-radius:8px; text-shadow:0 1px 2px #000; }
@@ -357,6 +358,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     const name = combat && opponent ? String(opponent.name || opponent.full || '').slice(0, 120) : '';
     enemy.hidden = !name;
     enemyName.textContent = name;
+    enemyName.title = name;
     const entry = ENEMIES.find(([, pattern]) => pattern.test(`${name} ${opponent?.id || ''}`));
     const [kind, , frame = 0, sheet = 0] = entry || ['unknown'];
     const url = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl][Number(sheet)];
