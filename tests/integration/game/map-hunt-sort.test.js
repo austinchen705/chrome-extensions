@@ -395,10 +395,10 @@ ui('ride: the panel button records the room the character stands in, shows it is
     const game = world(page, { at: 'b' });
     click(page, '.hride');
     assert.ok(await waitFor(() => page.store.mapHuntRideRooms?.t?.includes('t/b'), 2000));
-    assert.ok(await waitFor(() => none.textContent === '🐴✓', 3000), none.textContent);
+    assert.ok(await waitFor(() => none.classList.contains('on'), 3000), 'recorded here: green');
     assert.match(huntText(page), /已記 t\/b/);
     game.at = 'c';
-    assert.ok(await waitFor(() => none.textContent === '🐴', 3000), 'another room is not recorded');
+    assert.ok(await waitFor(() => !none.classList.contains('on'), 3000), 'another room is not recorded');
     click(page, '.hride');
     assert.ok(await waitFor(() => page.store.mapHuntRideRooms?.t?.join() === 't/b,t/c', 2000), JSON.stringify(page.store.mapHuntRideRooms));
     click(page, '.hride');
