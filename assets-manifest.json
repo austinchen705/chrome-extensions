@@ -224,11 +224,6 @@
     "sha256": "c6d0345fc51a110af09ef7e2b2fff80c92627656fd1975961f9b17dfe091552d",
     "size": 716658
   },
-  "player-mukoda-combat": {
-    "file": "player-mukoda-combat.webp",
-    "sha256": "d6c7ca12ff29ea1cdaff1e5ed2166b9e08e140e85717cf8e2987ab5544c3b5d3",
-    "size": 496184
-  },
   "player-mukoda-faint-combat": {
     "file": "player-mukoda-faint-combat.webp",
     "sha256": "2a4cb618cdaaa4825bf68e9f0788c26d9eb7f16714d9a651b7847b213e603f28",
