@@ -12,7 +12,7 @@
 | 購買巨集 | 清單每列的購買指令（`scholarBuyMacros`）、執行與全部缺的一起買 | `zap-riddle-ui.js` | `zap-riddles.md` |
 | 書生出沒紀錄 | 出現、要的話、消失，含重生後幾秒與房間（`scholarSightings`） | `content.js` 的 `watchScholar` | `map-collect.md` |
 | 戶外格子紀錄 | 掃描、巡怪讀房間時與手動一步一步走時記戶外／室內（`mapOutdoor`），地圖上藍色虛線框標出，設定頁顯示各區數量、可清除 | `scholar.js` 的 `isOutdoor`、`map-hunt.js` 的 `deps.markOutdoor` | `map-hunt-scan.md` |
-| 找書生模式 | 面板「找書生」：每個重生整點起，時間窗內照最近的先走巡戶外格子、只讀描述，遇到書生就停；窗到了送待命指令 | `map-hunt.js` 的 `start({ scholar: true })`、設定頁「六脈神劍」組 | `map-hunt-scan.md` |
+| 找書生模式 | 面板「找書生」（📖）：每個重生整點起，時間窗內照最近的先走巡戶外格子、只讀描述，遇到書生就停；窗到了送待命指令 | `map-hunt.js` 的 `start({ scholar: true })`、設定頁「六脈神劍」組 | `map-hunt-scan.md` |
 | 巡怪中遇到書生 | 一般巡怪與掃描遇到書生暫停，助手處理完接著巡；被帶出巡怪區用 `restReturnCommand` 走回來 | `map-hunt.js` 的 `scholarHoldTick` | `map-hunt.md` |
 
 - 面板那一列（`.scholar-line`，書生助手按鈕與狀態文字）可在設定頁「六脈神劍」組取消勾選「面板顯示書生助手」藏起來：開關是 `zapFeatures.scholar`（缺值＝顯示，設定頁 `featureScholar` 靠 `FEATURE_DEFAULT_ON`，勾選框由 `popup.js` 搬進該組最上面），`content.js` 的 `applyZapFeatures` 用 `!== false` 決定 `hidden` 並呼叫 `panel.replace()`；藏起來時助手開著就呼叫 `toggleScholarHelper` 的關閉路徑（`scholarStop`、重設狀態、`renderPanel`）。巡怪列的「找書生」不受影響。`zapFeatures` 已在設定備份的 `helpers` 區塊，不新增儲存鍵。
