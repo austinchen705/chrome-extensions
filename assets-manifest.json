@@ -54,6 +54,11 @@
     "sha256": "7d0fda3750387250591f38c96117b38c6009a6151dbcc1e67e2a17965f676d15",
     "size": 267984
   },
+  "monsters-tomb": {
+    "file": "monsters-tomb.webp",
+    "sha256": "776aa01af56fe5f0fbbcbe1bb334c6f9adf1c5a66905cb12c12f320d529dba5a",
+    "size": 98328
+  },
   "monsters-wild": {
     "file": "monsters-wild.webp",
     "sha256": "3ae7e319e2dd1e2ec2ea98a9edbc2e27d7eebbf5c35fc457640c680ed536f4ff",
