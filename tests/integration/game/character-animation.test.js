@@ -266,6 +266,46 @@ ui('浮動角色選單不讓遊戲點擊處理搶走焦點，切換後更新不�
   } finally { page.close(); }
 });
 
+ui('角色面板拖到 monitor 邊緣會吸附、跟著 monitor 移動，拖開就取消', async () => {
+  const page = await boot({ initialStore:{ characterAnimationEnabled:true, characterPanelUi:{left:50,top:60,collapsed:false} } });
+  try {
+    const doc = page.w.document;
+    const host = doc.getElementById('catworld-character-panel');
+    host.getBoundingClientRect = () => ({ left:parseFloat(host.style.left) || 0, top:parseFloat(host.style.top) || 0, width:310, height:285 });
+    let mon = { left:20, top:10 };
+    const monitor = doc.createElement('div'); monitor.id = 'monitor'; doc.body.append(monitor);
+    monitor.getBoundingClientRect = () => ({ left:mon.left, top:mon.top, right:mon.left + 300, bottom:mon.top + 200, width:300, height:200 });
+    const bar = host.shadowRoot.querySelector('.bar');
+    bar.setPointerCapture = () => {};
+    const drag = (fromX, fromY, toX, toY) => {
+      bar.dispatchEvent(new page.w.MouseEvent('pointerdown', { button:0, clientX:fromX, clientY:fromY, bubbles:true }));
+      bar.dispatchEvent(new page.w.MouseEvent('pointermove', { clientX:toX, clientY:toY }));
+      bar.dispatchEvent(new page.w.MouseEvent('pointerup'));
+    };
+    // 放開時在 monitor 下緣 10px、左緣差 10px：貼齊下緣、左邊對齊
+    drag(60, 70, 40, 230);
+    assert.equal(host.style.left, '20px');
+    assert.equal(host.style.top, '210px');
+    assert.deepEqual({ ...page.store.characterPanelUi.dock }, { id:'monitor', side:'below', offset:0 });
+    // monitor 被移走，角色面板跟著走
+    mon = { left:400, top:100 };
+    page.w.dispatchEvent(new page.w.Event('resize'));
+    assert.equal(host.style.left, '400px');
+    assert.equal(host.style.top, '300px');
+    // monitor 收起來就停在最後記住的位置
+    monitor.style.visibility = 'hidden';
+    page.w.dispatchEvent(new page.w.Event('resize'));
+    assert.equal(host.style.left, '20px');
+    monitor.style.visibility = '';
+    page.w.dispatchEvent(new page.w.Event('resize'));
+    // 拖到離 monitor 很遠的地方：取消吸附
+    drag(410, 310, 610, 410);
+    assert.equal(page.store.characterPanelUi.dock, null);
+    assert.equal(host.style.left, '600px');
+    assert.equal(host.style.top, '400px');
+  } finally { page.close(); }
+});
+
 ui('角色浮動面板獨立於主面板，可關閉重開並保存拖曳與收合狀態', async () => {
   const page = await boot({ initialStore:{ characterAnimationEnabled:true, characterPanelUi:{left:50,top:60,collapsed:false} } });
   try {

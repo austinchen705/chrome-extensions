@@ -434,7 +434,44 @@ function attachFloating(root, ...urls) {
     if (typeof saved.motion === 'boolean') api.setMotion(saved.motion);
   }).catch(() => {});
   doc.documentElement.append(host);
-  const ui = { left:null, top:null, collapsed:false };
+  const ui = { left:null, top:null, collapsed:false, dock:null };
+  // 吸附：放開拖曳時離遊戲的地圖或 monitor 視窗某一邊 SNAP 以內，就貼齊那一邊並記住（dock：視窗 id、哪一邊、沿著邊的位移），
+  // 之後每次 place 都跟著那個視窗的位置走；視窗沒打開就用最後的 left/top。拖開（放開時不靠近）就取消
+  const DOCK_IDS = ['monitor', 'map_table'];
+  const SNAP = 16;
+  const gameRect = id => {
+    const el = doc.getElementById(id);
+    if (!el || win.getComputedStyle(el).visibility !== 'visible') return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r : null;
+  };
+  const near = (a, b) => Math.abs(a - b) <= SNAP;
+  function snapTo(r) {
+    let best = null;
+    DOCK_IDS.forEach(id => {
+      const w = gameRect(id);
+      if (!w) return;
+      const across = r.left < w.right && r.left + r.width > w.left;
+      const along = r.top < w.bottom && r.top + r.height > w.top;
+      const xOffset = near(r.left, w.left) ? 0 : r.left - w.left;
+      const yOffset = near(r.top, w.top) ? 0 : r.top - w.top;
+      [
+        across && { side:'below', gap:Math.abs(r.top - w.bottom), offset:xOffset },
+        across && { side:'above', gap:Math.abs(r.top + r.height - w.top), offset:xOffset },
+        along && { side:'right', gap:Math.abs(r.left - w.right), offset:yOffset },
+        along && { side:'left', gap:Math.abs(r.left + r.width - w.left), offset:yOffset },
+      ].forEach(c => { if (c && c.gap <= SNAP && (!best || c.gap < best.gap)) best = { id, side:c.side, offset:c.offset, gap:c.gap }; });
+    });
+    return best && { id:best.id, side:best.side, offset:best.offset };
+  }
+  function dockedAt(dock, r) {
+    const w = dock && gameRect(dock.id);
+    if (!w) return null;
+    if (dock.side === 'below') return { left:w.left + dock.offset, top:w.bottom };
+    if (dock.side === 'above') return { left:w.left + dock.offset, top:w.top - r.height };
+    if (dock.side === 'right') return { left:w.right, top:w.top + dock.offset };
+    return { left:w.left - r.width, top:w.top + dock.offset };
+  }
   let enabled = false;
   let changed = false;
   const save = () => { changed = true; store.set({ [key]:{ ...ui } }).catch(() => {}); };
@@ -443,9 +480,10 @@ function attachFloating(root, ...urls) {
     const r = host.getBoundingClientRect();
     const width = doc.documentElement.clientWidth || win.innerWidth;
     const height = doc.documentElement.clientHeight || win.innerHeight;
-    if (Number.isFinite(ui.left) && Number.isFinite(ui.top)) {
-      host.style.left = `${Math.max(0, Math.min(ui.left, width - r.width))}px`;
-      host.style.top = `${Math.max(0, Math.min(ui.top, height - r.height))}px`;
+    const at = dockedAt(ui.dock, r) || (Number.isFinite(ui.left) && Number.isFinite(ui.top) ? ui : null);
+    if (at) {
+      host.style.left = `${Math.max(0, Math.min(at.left, width - r.width))}px`;
+      host.style.top = `${Math.max(0, Math.min(at.top, height - r.height))}px`;
       host.style.right = host.style.bottom = 'auto';
     }
   }
@@ -467,13 +505,18 @@ function attachFloating(root, ...urls) {
     e.preventDefault();
     const r = host.getBoundingClientRect();
     const x = e.clientX - r.left, y = e.clientY - r.top;
+    ui.dock = null;
     bar.setPointerCapture(e.pointerId);
     const move = ev => { ui.left = ev.clientX - x; ui.top = ev.clientY - y; place(); };
     const end = () => {
       bar.removeEventListener('pointermove', move);
       bar.removeEventListener('pointerup', end);
       bar.removeEventListener('pointercancel', end);
-      const r = host.getBoundingClientRect(); ui.left = r.left; ui.top = r.top; save();
+      const r = host.getBoundingClientRect(); ui.left = r.left; ui.top = r.top;
+      ui.dock = snapTo(r);
+      const at = dockedAt(ui.dock, r);
+      if (at) { ui.left = at.left; ui.top = at.top; place(); }
+      save();
     };
     bar.addEventListener('pointermove', move);
     bar.addEventListener('pointerup', end);
