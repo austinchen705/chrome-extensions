@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.185.7",
+  "version": "1.185.8",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
@@ -112,6 +112,7 @@
         "assets/monsters-batch3.png",
         "assets/monsters-common.png",
         "assets/monsters-wild.png",
+        "assets/monsters-tomb.png",
         "assets/battle-forest.png",
         "assets/battle-town.png",
         "assets/battle-mountain.png",
@@ -135,7 +136,6 @@
         "assets/player-fenrir-practice.png",
         "assets/player-fenrir-combat.png",
         "assets/player-mukoda-practice.png",
-        "assets/player-mukoda-combat.png",
         "assets/player-mukoda-special-sword.png",
         "assets/player-mukoda-tired-practice.png",
         "assets/player-mukoda-tired-combat.png",

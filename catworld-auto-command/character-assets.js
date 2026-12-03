@@ -12,7 +12,7 @@ const PROBE_MESSAGE = 'CHARACTER_ASSETS_PROBE';
 const CHECK_MESSAGE = 'CHARACTER_ASSETS_CHECK';
 // 清單的邏輯名稱，同時是本機 assets/<名稱>.png 的檔名；開發模式的本機探測靠這份名單逐檔試
 const NAMES = Object.freeze([
-  'characters', 'monsters', 'monsters-extra', 'monsters-batch3', 'monsters-common', 'monsters-wild', 'battle-forest',
+  'characters', 'monsters', 'monsters-extra', 'monsters-batch3', 'monsters-common', 'monsters-wild', 'monsters-tomb', 'battle-forest',
   'battle-town', 'battle-mountain', 'battle-indoor', 'battle-cave', 'enemy-unknown',
   'player-mukoda-tired-practice',
   'player-mukoda-tired-combat',
@@ -28,7 +28,7 @@ const NAMES = Object.freeze([
   'player-monkey-faint-practice',
   'player-monkey-faint-combat',
   'player-monkey', 'player-horse', 'player-bamboo', 'player-bamboo-tired', 'player-bamboo-faint',
-  'player-fenrir-practice', 'player-fenrir-combat', 'player-mukoda-practice', 'player-mukoda-combat', 'player-mukoda-special-sword',
+  'player-fenrir-practice', 'player-fenrir-combat', 'player-mukoda-practice', 'player-mukoda-special-sword',
   'player-mukoda-mount-white-practice', 'player-mukoda-mount-white-combat',
   'player-mukoda-mount-black-practice', 'player-mukoda-mount-black-combat',
   'player-mukoda-mount-redhare-practice', 'player-mukoda-mount-redhare-combat',

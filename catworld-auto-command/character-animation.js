@@ -16,6 +16,11 @@ const ENEMIES = [
   ['mushroom', /毒[磨蘑]菇(?=\s*(?:\(|$))/i, 9, 4],
   ['cactus', /仙人掌(?=\s*(?:\(|$))/i, 10, 4],
   ['mantis', /螳螂(?=\s*(?:\(|$))/i, 11, 4],
+  ['god-eagle', /神鵰|god eagle/i, 0, 5],
+  ['invisible-fish', /隱魚|invisible fish/i, 1, 5],
+  ['evil-snake', /惡魔蛇|evil snake/i, 2, 5],
+  ['white-ape', /白猿|white ape/i, 3, 5],
+  ['jade-bee', /玉蜂|jade bee/i, 4, 5],
   ['lion', /(?:獅子|獅王|狂獅)(?=\s*(?:\(|$))/i, 0, 3],
   ['ape', /(?:猿猴|白猿|火猿)(?=\s*(?:\(|$))/i, 1, 3],
   ['boar', /(?:山豬|野豬)(?=\s*(?:\(|$))/i, 2, 3],
@@ -212,7 +217,7 @@ function sceneForRoom(room) {
   const hash = [...room.key].reduce((value, ch) => (value * 31 + ch.charCodeAt(0)) >>> 0, 0);
   return hash % 2 ? 'mountain' : 'forest';
 }
-function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '' } = {}) {
+function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', tombMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '' } = {}) {
   const doc = root.ownerDocument || root;
   const make = (tag, text) => { const node = doc.createElement(tag); if (text) node.textContent = text; return node; };
   const style = make('style', STYLE);
@@ -278,13 +283,10 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     sprite.style.setProperty('--row', `${-160 * index}px`);
     sprite.dataset.specialWeapon = WEAPONS[index];
     const mounted = Boolean(mountedSkins[appearanceSelect.value]?.[mountedType]);
-    const mukodaOffsets = appearanceSelect.value === 'Mukoda' && !mounted;
-    const baseOffset = appearanceSelect.value === 'Fenrir' && !mounted ? index < 4 ? 18 : 28 : mukodaOffsets ? -16 : 0;
-    const hiddenWeaponOffset = index === WEAPONS.length - 1 ? mukodaOffsets ? 32 : appearanceSelect.value === 'Mukoda' ? 0 : 12 : 0;
-    const gauntletOffset = index === 4 && mukodaOffsets ? 8 : 0;
-    const combatWeaponOffset = currentMode === 'combat' && mukodaOffsets && index >= 3 ? 24 : 0;
+    const baseOffset = appearanceSelect.value === 'Fenrir' && !mounted ? index < 4 ? 18 : 28 : appearanceSelect.value === 'Mukoda' && !mounted ? -6 : 0;
+    const hiddenWeaponOffset = index === WEAPONS.length - 1 && appearanceSelect.value !== 'Mukoda' ? 12 : 0;
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value) || hiddenWeaponOffset > 0);
-    sprite.style.translate = `0 ${baseOffset + hiddenWeaponOffset + gauntletOffset + combatWeaponOffset}px`;
+    sprite.style.translate = `0 ${baseOffset + hiddenWeaponOffset}px`;
     sprite.setAttribute('aria-label', `${appearanceSelect.value === '預設' ? '' : appearanceSelect.value}${WEAPONS[index]}系角色`);
   }
   function setAppearance(name) {
@@ -293,7 +295,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value));
     const scale = mountedSkins[appearanceSelect.value]?.[mountedType] ? 1
       : appearanceSelect.value === '小馬怪' || appearanceSelect.value === '猴大' ? 1.1
-        : appearanceSelect.value === 'Fenrir' ? 1.6 : 1.4;
+        : appearanceSelect.value === 'Fenrir' ? 1.6 : appearanceSelect.value === 'Mukoda' ? 1 : 1.4;
     sprite.style.setProperty('--character-scale', String(scale));
     updateAtlas();
     setWeapon(select.value);
@@ -361,12 +363,12 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     enemyName.title = name;
     const entry = ENEMIES.find(([, pattern]) => pattern.test(`${name} ${opponent?.id || ''}`));
     const [kind, , frame = 0, sheet = 0] = entry || ['unknown'];
-    const url = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl][Number(sheet)];
+    const url = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl][Number(sheet)];
     enemy.dataset.kind = kind;
     const known = entry && url;
     const artUrl = known ? url : unknownMonsterUrl;
     enemyArt.style.backgroundImage = artUrl ? `url("${artUrl}")` : 'none';
-    enemyArt.style.backgroundSize = known ? `384px ${sheet ? 512 : 256}px` : 'contain';
+    enemyArt.style.backgroundSize = known ? `384px ${sheet && sheet < 5 ? 512 : 256}px` : 'contain';
     enemyArt.style.backgroundPosition = known ? `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px` : 'center';
     enemyArt.textContent = artUrl ? '' : '外觀待補';
     enemyArt.setAttribute('role', 'img');
