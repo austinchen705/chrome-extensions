@@ -2412,6 +2412,7 @@ function initPanel() {
       .controls-collapsed .controls { display: none; }
       .sum-line .ctl-toggle { all: unset; cursor: pointer; width: 18px; text-align: center; padding-top: 3px; }
       /* 面板在置頂浮窗裡（宿主帶 data-pip）：拖曳與收合沒有意義（視窗可以自己縮放），而且收合過的面板在浮窗裡不能卡在收合 */
+      :host([data-pip]) .panel { width: auto; }
       :host([data-pip]) .toggle { display: none; }
       :host([data-pip]) .head { cursor: default; }
       :host([data-pip]) .collapsed .body { display: block; }
