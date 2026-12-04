@@ -1063,10 +1063,10 @@ function sendCommand(command, { answer = false } = {}) {
   }
   const typed = input.value;
   const selection = [input.selectionStart, input.selectionEnd];
-  // 自動送指令需要遊戲輸入框，但不能打斷面板搜尋或編輯（含置頂視窗）。
+  // 自動送指令需要遊戲輸入框，但不能打斷面板搜尋或編輯（含置頂視窗），也不能打斷頁面上其他輸入框（遊戲巨集視窗的編輯）。
   const focusedHost = [panelHost, document.getElementById('catworld-character-panel')]
     .find(host => host && host.ownerDocument.activeElement === host);
-  const focused = focusedHost?.shadowRoot?.activeElement;
+  const focused = focusedHost ? focusedHost.shadowRoot?.activeElement : document.activeElement !== input ? document.activeElement : null;
   const restoreFocus = focused?.matches('input, textarea, select') ? focused : null;
   const restoreSelection = restoreFocus && typeof restoreFocus.selectionStart === 'number'
     ? [restoreFocus.selectionStart, restoreFocus.selectionEnd, restoreFocus.selectionDirection] : null;

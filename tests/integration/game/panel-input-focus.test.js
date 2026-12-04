@@ -52,3 +52,29 @@ ui('怪物、解謎、拜師搜尋在新輸出及自動送指令後保留焦點�
     assert.ok(page.w.document.activeElement === gameInput);
   } finally {page.close();}
 });
+
+ui('編輯遊戲巨集視窗時，自動送指令後焦點與選取文字留在巨集的輸入框', async () => {
+  const page = await boot();
+  try {
+    const doc = page.w.document;
+    const table = doc.createElement('div');
+    table.id = 'macro_table';
+    table.innerHTML = '<input class="command" value="kill rat;get all">';
+    doc.body.append(table);
+    const macro = table.querySelector('.command');
+    const gameInput = doc.querySelector('#input');
+    gameInput.form.addEventListener('submit', () => { gameInput.focus(); gameInput.select(); });
+    macro.focus(); macro.setSelectionRange(2, 6);
+    let blurs = 0;
+    macro.addEventListener('blur', () => { blurs++; });
+    const result = await page.ask({type:'TEST',command:'look'});
+    assert.equal(result.ok,true);
+    assert.equal(page.sent.at(-1),'look');
+    assert.ok(doc.activeElement === macro, '巨集輸入框仍聚焦');
+    assert.equal(blurs,0,'不可先失焦再恢復');
+    assert.equal(macro.selectionStart,2);
+    assert.equal(macro.selectionEnd,6);
+    assert.equal(macro.value,'kill rat;get all');
+    assert.equal(gameInput.disabled,false);
+  } finally {page.close();}
+});
