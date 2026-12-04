@@ -1074,12 +1074,14 @@ function create(deps) {
   function fightOne(token, mob, { finishing = false, calm = false } = {}) {
     return new Promise(resolve => {
       const knockout = splitIds(state.settings.knockoutKeywords);
-      const viaKill = finishing || isKillCommand(fightCmd());
+      // 標成不能 fight 的怪（拒戰過自動標、或在選怪清單手動標）直接用怪不想打時用的指令開打，省掉一次被拒
+      const noFight = !finishing && Boolean(deps.noFight?.(mob.full));
+      const viaKill = finishing || noFight || isKillCommand(fightCmd());
       const endWords = viaKill ? withoutKnockout(splitIds(state.settings.endKeywords), knockout) : splitIds(state.settings.endKeywords);
       // 特攻從開打算起隔一個間隔才送第一次，免得緊跟在 fight 後面被拒戰時得到「你要對誰施展這個招式」
       state.fight = { mob, name: shortName(mob), engaged: false, wrong: false, resolve, finishing, calm, hostileAt: state.hostile, knockout, knockedOut: false, killSent: viaKill, buffer: '', noTarget: false, waited: 0, lastSpecial: state.ticks, checking: false, silentChecks: 0, endWords, reKills: 0 };
       deps.notify();
-      if (!deps.send(aim(finishing ? finishCmd() : fightCmd(), mob))) finish('指令送不出去，已停止', { alert: true });
+      if (!deps.send(aim(finishing ? finishCmd() : noFight ? killCmd() : fightCmd(), mob))) finish('指令送不出去，已停止', { alert: true });
       else if (!finishing && state.settings.openerHasSpecial === 'on' && state.settings.specialCommand) { state.fight.openerAt = state.ticks; state.fight.openerPending = true; state.fight.openerBarRunning = Boolean(deps.cooling?.('perform')); }
     });
   }
@@ -1176,6 +1178,10 @@ function create(deps) {
     if (!fight.killSent && settings.refuseKeyword && fight.buffer.includes(settings.refuseKeyword)) {
       fight.killSent = true;
       fight.endWords = withoutKnockout(fight.endWords, fight.knockout); // 改用 kill 打：昏倒不算結束，等它死
+      if (fight.mob.full && !deps.noFight?.(fight.mob.full)) {
+        deps.markNoFight?.(fight.mob.full);
+        record(deps.room() ?? '-', '拒戰', `${fight.name} 記成不能 fight，之後直接用 ${killCmd()}`);
+      }
       fight.noTarget = false; // 前面的特攻對著還沒開打的怪，不算這場沒有目標
       fight.buffer = '';
       deps.send(aim(killCmd(), fight.mob));

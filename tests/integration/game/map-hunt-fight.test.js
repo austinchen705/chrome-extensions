@@ -7,6 +7,8 @@ const {
   REQUIRED,
   boot,
   MOB,
+  openPicker,
+  pickBoxes,
   mobsAt,
   mobsIn,
   world,
@@ -178,6 +180,68 @@ ui('fight: an opening command that is itself a kill waits for the death instead 
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
     assert.deepEqual(game.log, ['e', 'e', 'l', 'k 1', 'gc']);
+  } finally {
+    page.close();
+  }
+});
+
+ui('fight: a refusal marks the monster as no-fight (saved and logged), only once', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    const script = (command, { say: tell }) => {
+      if (command === FIGHT) { tell('看起來測試怪並不想跟你較量。'); return true; }
+      if (command === 'kill 1') { tell('測試怪死了。'); return true; }
+      return false;
+    };
+    world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
+    assert.ok(await waitFor(() => page.store.mapHuntNoFight?.includes(MOB)), 'saved');
+    assert.deepEqual([...page.store.mapHuntNoFight], [MOB]);
+    const { text } = await page.ask({ type: 'HUNT_LOG' });
+    assert.equal(text.split('拒戰').length - 1, 1, text);
+  } finally {
+    page.close();
+  }
+});
+
+ui('fight: a monster marked as no-fight is opened with the refusal command straight away, and its knockout is not finished again', async () => {
+  const page = await boot({ scale: SCALE, initialStore: { mapHuntNoFight: [MOB] } });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, fightCommand: 'fx', killCommand: 'kx' };
+    const room = { lines: mobsLines(1) };
+    const script = (command, { say: tell }) => {
+      if (command === 'kx 1') { room.lines = []; tell(KO_LINE); tell('測試怪死了。'); return true; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: room }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
+    assert.deepEqual(game.log, ['e', 'e', 'l', 'kx 1', 'gc']);
+  } finally {
+    page.close();
+  }
+});
+
+ui('pick list: each monster has a no-fight button that saves the mark and clears it again, without ticking the monster', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } } });
+    await openPicker(page, MOB);
+    const button = () => pickBoxes(page).find(box => box.value === MOB).closest('.hunt-pick-row').querySelector('.hnofight');
+    assert.equal(button().textContent, '可 fight');
+    button().click();
+    assert.ok(await waitFor(() => page.store.mapHuntNoFight?.includes(MOB)), 'marked');
+    assert.equal(button().textContent, '直接 kill');
+    assert.equal(pickBoxes(page).find(box => box.value === MOB).checked, false, 'the mark does not tick the monster');
+    button().click();
+    assert.ok(await waitFor(() => Array.isArray(page.store.mapHuntNoFight) && !page.store.mapHuntNoFight.includes(MOB)), 'cleared');
+    assert.equal(button().textContent, '可 fight');
   } finally {
     page.close();
   }
@@ -2264,6 +2328,7 @@ ui('fight: kill answering 你想殺誰 is a stale position too, so it looks agai
         (times[command] ??= []).push(Date.now());
         if (command === 'fight 2') { tell('測試怪不想和你打。'); return true; }
         if (command === 'k 2') { looks.c.lines = [MOB_LINE]; tell('你想殺誰？'); return true; }
+        if (command === 'k 1') { looks.c.lines = []; tell('測試怪死了。'); return true; }
         return false;
       },
     });
@@ -2272,8 +2337,8 @@ ui('fight: kill answering 你想殺誰 is a stale position too, so it looks agai
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), huntText(page));
     const at = game.log.indexOf('k 2');
     assert.ok(at >= 0, game.log.join(','));
-    assert.deepEqual(game.log.slice(at, at + 3), ['k 2', 'l', 'fight 1'], game.log.join(','));
-    assert.ok(times['fight 1'][0] - times['k 2'][0] < 1500, 'did not wait for the fight timeout');
+    assert.deepEqual(game.log.slice(at, at + 3), ['k 2', 'l', 'k 1'], game.log.join(',') + '（拒戰過的怪已標成不能 fight，直接用 k）');
+    assert.ok(times['k 1'][0] - times['k 2'][0] < 1500, 'did not wait for the fight timeout');
     assert.match(await huntLog(page), /順位沒有東西/);
   } finally {
     page.close();

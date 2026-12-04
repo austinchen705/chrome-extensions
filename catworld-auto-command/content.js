@@ -2060,6 +2060,13 @@ function watchManualOutdoor(text) {
 }
 // 手動蒐集的觀察器在巡怪、掃描進行中暫停（見 map-collect.js 的 setSuspended）
 CatworldMapCollect.setSuspended(() => hunt?.on() ?? false);
+// 不能 fight 的怪：巡怪開打時同步查這份；儲存改了（選怪清單手動標、別的分頁）就換掉
+let huntNoFight = new Set();
+let huntNoFightSaving = Promise.resolve();
+chrome.storage.local.get(CatworldMapHuntUI.NO_FIGHT_KEY).then(data => { huntNoFight = new Set(CatworldMapHuntUI.noFightList(data[CatworldMapHuntUI.NO_FIGHT_KEY])); }).catch(() => {});
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && changes[CatworldMapHuntUI.NO_FIGHT_KEY]) huntNoFight = new Set(CatworldMapHuntUI.noFightList(changes[CatworldMapHuntUI.NO_FIGHT_KEY].newValue));
+});
 // 地圖巡怪：目標是面板「選怪」勾選的怪（map-hunt-ui.js，依區域記在 mapHuntPicks）與地圖目前顯示的區域；指令走共用送出佇列（來源 hunt）
 hunt = CatworldMapHunt.create({
   // 要巡的區域與那一區勾的怪：沒指定區域＝地圖目前顯示的那一區（跨區巡怪換區後指定下一區）
@@ -2070,6 +2077,16 @@ hunt = CatworldMapHunt.create({
     return { area, mobs: CatworldMapHuntUI.pickedFor(mapHuntPicks, area).filter(mob => here.includes(mob)) };
   },
   room: () => CatworldMapCollect.currentRoom(document)?.key ?? null,
+  // 不能 fight 的怪（mapHuntNoFight）：開打時同步查，所以讀記憶體裡的那份（huntNoFight，載入時讀、改了就更新）
+  noFight: name => huntNoFight.has(name),
+  markNoFight: name => {
+    huntNoFight.add(name);
+    huntNoFightSaving = huntNoFightSaving.then(async () => {
+      const key = CatworldMapHuntUI.NO_FIGHT_KEY;
+      const saved = CatworldMapHuntUI.noFightList((await chrome.storage.local.get(key))[key]);
+      if (!saved.includes(name)) await chrome.storage.local.set({ [key]: [...saved, name] });
+    }).catch(error => console.error('[catworld] 不能 fight 的標記存不進去', error));
+  },
   locating: gmcpLocating,
   // 地圖視窗上那一格有玩家（B5 粉紅底、title 是玩家 ID 以逗號隔開）：回 ID 陣列（可能是空的）；沒有玩家、找不到那一格、那一區沒顯示都回 null（沒有資訊不算有人）
   mapPlayers: (area, room) => {
@@ -2384,7 +2401,10 @@ function initPanel() {
       .mini button[disabled] { opacity: .35; cursor: default; }
       .line[hidden] { display: none; }
       .hunt-pick-list { max-height: 150px; overflow-y: auto; font-size: 14px; }
-      .hunt-pick-list label { display: block; cursor: pointer; }
+      .hunt-pick-list label { display: block; cursor: pointer; flex: 1; min-width: 0; }
+      .hunt-pick-row { display: flex; align-items: center; gap: 6px; }
+      .hunt-pick-row .hnofight { flex: none; font-size: 12px; padding: 0 4px; }
+      .hunt-pick-row .hnofight.on { color: #ffb347; }
       .collapsed .body { display: none; }
       .controls-collapsed .controls { display: none; }
       .sum-line .ctl-toggle { all: unset; cursor: pointer; width: 18px; text-align: center; padding-top: 3px; }
@@ -2627,6 +2647,8 @@ function initPanel() {
       readStore: mapStore,
       readPicks: async () => (await chrome.storage.local.get(CatworldMapHuntUI.PICKS_KEY))[CatworldMapHuntUI.PICKS_KEY],
       writePicks: picks => chrome.storage.local.set({ [CatworldMapHuntUI.PICKS_KEY]: picks }),
+      readNoFight: async () => (await chrome.storage.local.get(CatworldMapHuntUI.NO_FIGHT_KEY))[CatworldMapHuntUI.NO_FIGHT_KEY],
+      writeNoFight: names => chrome.storage.local.set({ [CatworldMapHuntUI.NO_FIGHT_KEY]: names }),
       relayout: () => panel.replace(),
       currentArea: () => gmcpLocation()?.area,
     });

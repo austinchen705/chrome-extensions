@@ -5,6 +5,9 @@
 if (globalThis.CatworldMapHuntUI) return;
 
 const PICKS_KEY = 'mapHuntPicks';
+// 不能 fight 的怪（[名稱(ID)…]，不分區域）：巡怪被拒戰時自動加，選怪清單可以手動標、取消；巡怪對它們直接用「怪不想打時用的指令」開打
+const NO_FIGHT_KEY = 'mapHuntNoFight';
+const noFightList = value => (Array.isArray(value) ? [...new Set(value.filter(name => typeof name === 'string' && name))] : []);
 
 // 地圖目前顯示的區域代號（沒有 .invisible 的那個 m-區域）；沒有地圖回空字串
 const visibleArea = doc => (doc.querySelector('#map_wrapper > div[id^="m-"]:not(.invisible)')?.id || '').slice(2);
@@ -16,7 +19,7 @@ const pickedFor = (picks, area) => (Array.isArray(picks?.[area]) ? picks[area].f
 const mobsOfArea = (store, area) => [...new Set(globalThis.CatworldMapCollect.rows(store).filter(row => row.area === area).flatMap(row => row.mobs))]
   .sort((a, b) => a.localeCompare(b));
 
-// 在「巡怪」列加一顆「選怪」按鈕與它下面的勾選清單。deps：readStore（含內建的蒐集資料）、readPicks、writePicks、relayout
+// 在「巡怪」列加一顆「選怪」按鈕與它下面的勾選清單。deps：readStore（含內建的蒐集資料）、readPicks、writePicks、readNoFight、writeNoFight、relayout
 function attach(root, deps) {
   const line = root.querySelector('.hunt-line');
   const mini = line.querySelector('.mini');
@@ -48,6 +51,7 @@ function attach(root, deps) {
     const store = await deps.readStore();
     const mobs = area ? mobsOfArea(store, area) : [];
     picked = pickedFor(await deps.readPicks(), area).filter(name => mobs.includes(name));
+    const noFight = new Set(noFightList(await deps.readNoFight?.()));
     showCount();
     if (!mobs.length) {
       list.textContent = area ? '這個區域還沒有蒐集到怪（走過去、看到怪物行就會記下來）' : '讀不到目前的區域（地圖視窗沒有開，伺服器也還沒給位置）';
@@ -71,7 +75,32 @@ function attach(root, deps) {
         }).catch(error => console.error('[catworld] 勾選存不進去', error));
       });
       row.append(check, ` ${name}`);
-      return row;
+      // 不能 fight 的標記：按鈕放在 label 外面，按了不會順便勾選
+      const mark = document.createElement('button');
+      mark.className = 'hnofight';
+      const paint = () => {
+        const on = noFight.has(name);
+        mark.textContent = on ? '直接 kill' : '可 fight';
+        mark.classList.toggle('on', on);
+        mark.title = on ? '標成不能 fight：巡怪直接用「怪不想打時用的指令」開打。按一下取消' : '按一下標成不能 fight（巡怪被拒戰時也會自動標）';
+      };
+      paint();
+      mark.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const on = !noFight.has(name);
+        if (on) noFight.add(name); else noFight.delete(name);
+        paint();
+        saving = saving.then(async () => {
+          const saved = new Set(noFightList(await deps.readNoFight()));
+          if (on) saved.add(name); else saved.delete(name);
+          await deps.writeNoFight([...saved]);
+        }).catch(error => console.error('[catworld] 不能 fight 的標記存不進去', error));
+      });
+      const wrap = document.createElement('div');
+      wrap.className = 'hunt-pick-row';
+      wrap.append(row, mark);
+      return wrap;
     }));
     deps.relayout();
   }
@@ -85,5 +114,5 @@ function attach(root, deps) {
   return { refresh };
 }
 
-globalThis.CatworldMapHuntUI = { PICKS_KEY, visibleArea, pickedFor, mobsOfArea, attach };
+globalThis.CatworldMapHuntUI = { PICKS_KEY, NO_FIGHT_KEY, noFightList, visibleArea, pickedFor, mobsOfArea, attach };
 })();
