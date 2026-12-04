@@ -53,6 +53,7 @@
 | 數值區塊 | `docs/claude/stats-block.md` | `stats-view.js`、`stats-block.js` |
 | 六系角色動畫 | `docs/claude/character-animation.md` | `character-animation.js`、`character-assets.js`、`tools/publish-assets.js`、角色圖（`assets/`、`catworld-assets` 分支）的開發與發布、面板動畫接線 |
 | 置頂浮窗、密語 | `docs/claude/pip-panel.md` | `pip-panel.js`、`whisper-block.js`、面板內容 |
+| 置頂浮窗的技能等級 | `docs/claude/skill-levels.md` | `skill-levels.js` |
 | 設定頁（摺疊、分頁、依賴提示、寬螢幕版面、自動存檔） | `docs/claude/settings-page.md` | `popup.html`、`popup.js` |
 
 ## 開發流程

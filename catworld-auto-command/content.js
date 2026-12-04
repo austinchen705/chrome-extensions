@@ -228,6 +228,8 @@ let chatReply = CatworldChatReply.normalizeSettings(undefined);
 const chatLimiter = CatworldChatReply.createLimiter();
 // 置頂浮窗的「密語」區塊（whisper-block.js），initPanel 建立；有人私聊就先交給它顯示，再看要不要自動回覆
 let whisperBlock = null;
+// 置頂浮窗的「技能等級」一行（skill-levels.js），initPanel 建立；遊戲新增的文字每批餵給它
+let skillLevels = null;
 const onIncomingChat = info => {
   console.log('[catworld] 密語：收到私聊', info.name);
   try {
@@ -858,6 +860,7 @@ const captchaObserver = new MutationObserver(allRecords => {
     stopForKeyword(keywordHit);
   }
   feedChat(addedText);
+  skillLevels?.feed(addedText);
   // 自動辨識要原始 HTML（背景色 span 裡的亂碼文字也是方塊）：元素取 outerHTML，文字節點照 HTML 規則跳脫
   const addedHtml = records.map(record => (record.type === 'characterData'
     ? escapeHtml(record.target.textContent || '')
@@ -2517,6 +2520,12 @@ function initPanel() {
     });
   } catch (error) {
     console.error('[catworld] 密語區塊初始化失敗', error);
+  }
+  // 「技能等級」一行（只在置頂浮窗顯示）放在數值區塊下面；壞了一樣不能牽連後面的綁定
+  try {
+    skillLevels = CatworldSkillLevels.attach(root);
+  } catch (error) {
+    console.error('[catworld] 技能等級初始化失敗', error);
   }
   // 「怪物」列：讀 #exp 列出適合打的怪、怪物出現時顯示資訊（資料由 background 提供）
   // 怪物列壞了不能牽連後面開始／停止按鈕的綁定
