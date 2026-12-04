@@ -32,7 +32,7 @@ const appearances = {
 };
 const scenes = Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url(`battle-${name}`)]));
 const viewer = document.querySelector('#viewer');
-const player = api.attach(viewer,url('characters'),url('monsters'),url('monsters-extra'),url('monsters-batch3'),url('monsters-common'),url('monsters-wild'),url('battle-forest'),appearances,{scenes,unknownMonsterUrl:url('enemy-unknown')});
+const player = api.attach(viewer,url('characters'),url('monsters'),url('monsters-extra'),url('monsters-batch3'),url('monsters-common'),url('monsters-wild'),url('monsters-tomb'),url('monsters-factions'),url('battle-forest'),appearances,{scenes,unknownMonsterUrl:url('enemy-unknown')});
 viewer.querySelector('select[aria-label="武器"]').parentElement.hidden = true;
 const appearance = viewer.querySelector('select[aria-label="角色外觀"]');
 const weaponButtons = document.querySelector('#weapons');

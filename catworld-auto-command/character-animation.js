@@ -49,6 +49,22 @@ const ENEMIES = [
   ['captain', /隊長|\bcaptain\b/i, 11, 1],
   ['mongol', /蒙古兵|蒙古戰士|\bmongol\b/i, 9, 1],
   ['warrior', /戰士|武士|\bwarrior\b/i, 8, 1],
+  ['chuang-army', /闖軍/i, 0, 6],
+  ['one-eye-beast', /獨眼獸|\bone eye\b/i, 1, 6],
+  ['dark-cat', /暗黑貓|\bdark cat\b/i, 2, 6],
+  ['hidden-corpse', /隱屍|\bdie body\b/i, 3, 6],
+  ['big-slug', /大蛞蝓|\bbig slug\b/i, 4, 6],
+  ['desert-amoeba', /沙漠變形蟲|\bbug\b/i, 5, 6],
+  ['blood-leech', /吸血水蛭|\bbloodsucker leech\b/i, 6, 6],
+  ['red-flower-society', /紅花會.*(?:囉嘍|幫眾|高級幫眾)|\bred pupil\b/i, 7, 6],
+  ['mongol-general', /征南大將軍 蒙古將軍/i, 8, 6],
+  ['stone-statue', /石像|\bstone\s*$/i, 9, 6],
+  ['xiake-servant', /俠客島 僕人/i, 10, 6],
+  ['peach-valley-six', /桃谷六仙|tao-(?:gen|gan|qi|ye|shi|hua)/i, 11, 6],
+  ['cloud-piercing-disciple', /三絕門 穿雲堂 幫眾|\bhigh pupil\b/i, 12, 6],
+  ['wudang-seven', /武當七俠/i, 13, 6],
+  ['shenlong-cultist', /神龍教 教徒/i, 14, 6],
+  ['liu-zheng-feng', /劉正風|liu zheng[- ]feng/i, 5, 5],
   ['junior-disciple', /第[四五六七八九十4-9]+代.*弟子/i, 6, 1],
   ['senior-disciple', /弟子|\bdisciple\b/i, 7, 1],
   ['dog', /野狗|\bdog\b/i, 0, 1],
@@ -162,6 +178,16 @@ const STYLE = `
 .cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
 /* 高度固定：對手名字換行或出現、消失都不改變面板高度，貼在畫面底部的浮動面板才不會上下跳 */
 .cw-character-stage { position:relative; height:176px; box-sizing:border-box; }
+.cw-character-stage[data-nearby="true"] { justify-content:flex-start; }
+.cw-character-stage[data-nearby="true"] .cw-character-sprite { transform:scale(.8); transform-origin:left bottom; margin-right:-32px; }
+.cw-nearby-players { display:flex; flex:0 0 150px; height:90px; align-items:flex-end; justify-content:flex-start; gap:0; position:relative; }
+.cw-nearby-players[hidden] { display:none; }
+.cw-nearby-player { display:block; flex:0 0 50px; width:50px; height:84px; margin-left:0; padding:0; border:0; background-color:transparent; background-repeat:no-repeat; background-size:300% 100%; pointer-events:auto; position:relative; }
+.cw-nearby-player:first-child { margin-left:0; }
+.cw-nearby-player:hover, .cw-nearby-player:focus { z-index:2; }
+.cw-nearby-name { display:none; position:absolute; left:50%; bottom:100%; transform:translateX(-50%); white-space:nowrap; padding:2px 5px; color:#fff; background:#17212dee; border:1px solid #ffffff66; border-radius:4px; font:11px Arial,sans-serif; }
+.cw-nearby-player:hover .cw-nearby-name, .cw-nearby-player:focus .cw-nearby-name { display:block; }
+.cw-nearby-count { position:absolute; top:-2px; right:-2px; border:1px solid #ffffff88; border-radius:12px; padding:3px 4px; color:#fff; background:#17212ddd; font:700 11px Arial,sans-serif; text-align:center; }
 .cw-character[data-vital="tired"] .cw-character-sprite:not([data-vital-art="true"]):not([data-upright="true"]) { filter:saturate(.7); rotate:-4deg; }
 .cw-character[data-vital="tired"] .cw-character-sprite[data-upright="true"] { filter:saturate(.7); }
 .cw-character[data-vital="faint"] .cw-character-sprite:not([data-vital-art="true"]):not([data-upright="true"]) { filter:saturate(.4); rotate:-12deg; }
@@ -217,7 +243,7 @@ function sceneForRoom(room) {
   const hash = [...room.key].reduce((value, ch) => (value * 31 + ch.charCodeAt(0)) >>> 0, 0);
   return hash % 2 ? 'mountain' : 'forest';
 }
-function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', tombMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '' } = {}) {
+function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', tombMonsterUrl = '', factionMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '', nearbyPlayersUrl = '' } = {}) {
   const doc = root.ownerDocument || root;
   const make = (tag, text) => { const node = doc.createElement(tag); if (text) node.textContent = text; return node; };
   const style = make('style', STYLE);
@@ -245,11 +271,12 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   const sprite = make('div'); sprite.className = 'cw-character-sprite';
   sprite.style.backgroundImage = imageUrl ? `url("${imageUrl}")` : 'none';
   sprite.setAttribute('role', 'img');
+  const nearby = make('div'); nearby.className = 'cw-nearby-players'; nearby.hidden = true;
   const enemy = make('div'); enemy.className = 'cw-enemy'; enemy.hidden = true;
   const enemyArt = make('div'); enemyArt.className = 'cw-enemy-art';
   const enemyName = make('div'); enemyName.className = 'cw-enemy-name';
   enemy.append(enemyArt, enemyName);
-  stage.append(sprite, enemy); box.append(title, label, appearanceLabel, motionLabel, stage);
+  stage.append(sprite, nearby, enemy); box.append(title, label, appearanceLabel, motionLabel, stage);
   root.append(style);
   (root.querySelector('.body') || root.body || root).prepend(box);
   let currentMode = 'idle';
@@ -341,7 +368,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   sprite.addEventListener('animationend', event => {
     if (event.animationName === 'cw-special-attack' || event.animationName === 'cw-generic-lunge') finishSpecialAttack();
   });
-  function render({ combat = false, practice = false, paused = false, fainted = false, opponent = null, room = null, qi = null } = {}) {
+  function render({ combat = false, practice = false, paused = false, fainted = false, opponent = null, room = null, qi = null, nearbyPlayers = [] } = {}) {
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
     if (currentMode !== 'combat' && (sprite.dataset.specialAttack === 'true' || sprite.dataset.genericAttack === 'true')) finishSpecialAttack();
     const percent = Number.isFinite(qi?.value) && Number.isFinite(qi?.max) && qi.max > 0 ? Math.max(0, Math.floor(qi.value * 100 / qi.max)) : null;
@@ -355,6 +382,35 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     stage.dataset.scene = scene;
     const backgroundImage = background ? `url("${background}")` : '';
     if (stage.style.backgroundImage !== backgroundImage) stage.style.backgroundImage = backgroundImage;
+    const presentPlayers = Array.isArray(nearbyPlayers) ? nearbyPlayers : [];
+    const visiblePlayers = presentPlayers.slice(0, 3);
+    const showNearby = Boolean(nearbyPlayersUrl && currentMode !== 'combat' && visiblePlayers.length);
+    stage.dataset.nearby = String(showNearby);
+    nearby.replaceChildren();
+    if (nearbyPlayersUrl && currentMode !== 'combat') {
+      visiblePlayers.forEach((player, index) => {
+        const entry = typeof player === 'string' ? { id:player } : player || {};
+        const name = typeof entry.name === 'string' ? entry.name : '';
+        const id = typeof entry.id === 'string' ? entry.id : '';
+        const label = name || (id ? `玩家 ID ${id}` : '同房玩家');
+        const portrait = make('button');
+        portrait.type = 'button';
+        portrait.className = 'cw-nearby-player';
+        portrait.style.backgroundImage = `url("${nearbyPlayersUrl}")`;
+        portrait.style.backgroundPosition = `${['0%','50%','100%'][index]} center`;
+        portrait.title = label;
+        portrait.setAttribute('aria-label', label);
+        const nameTag = make('span', label); nameTag.className = 'cw-nearby-name';
+        portrait.append(nameTag);
+        nearby.append(portrait);
+      });
+      if (presentPlayers.length > 3) {
+        const count = make('span', `+${presentPlayers.length - 3}`);
+        count.className = 'cw-nearby-count';
+        nearby.append(count);
+      }
+    }
+    nearby.hidden = !showNearby;
     box.dataset.mode = currentMode;
     title.textContent = `角色動畫・${{ idle:'待機', combat:'戰鬥', practice:'練功' }[currentMode]}`;
     const name = combat && opponent ? String(opponent.name || opponent.full || '').slice(0, 120) : '';
@@ -363,12 +419,12 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     enemyName.title = name;
     const entry = ENEMIES.find(([, pattern]) => pattern.test(`${name} ${opponent?.id || ''}`));
     const [kind, , frame = 0, sheet = 0] = entry || ['unknown'];
-    const url = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl][Number(sheet)];
+    const url = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl, factionMonsterUrl][Number(sheet)];
     enemy.dataset.kind = kind;
     const known = entry && url;
     const artUrl = known ? url : unknownMonsterUrl;
     enemyArt.style.backgroundImage = artUrl ? `url("${artUrl}")` : 'none';
-    enemyArt.style.backgroundSize = known ? `384px ${sheet && sheet < 5 ? 512 : 256}px` : 'contain';
+    enemyArt.style.backgroundSize = known ? `384px ${sheet === 6 ? 640 : sheet && sheet < 5 ? 512 : 256}px` : 'contain';
     enemyArt.style.backgroundPosition = known ? `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px` : 'center';
     enemyArt.textContent = artUrl ? '' : '外觀待補';
     enemyArt.setAttribute('role', 'img');
@@ -400,7 +456,7 @@ function attachFloating(root, ...urls) {
   // 遊戲的 window.onclick 會把焦點搶回指令列，不能讓它關掉原生下拉選單。
   shadow.addEventListener('click', event => event.stopPropagation());
   const style = doc.createElement('style');
-  style.textContent = ':host{color:#eee;font:13px Arial,sans-serif} .window{width:310px;max-width:100vw;background:#252830;border:1px solid #666;border-radius:8px;box-sizing:border-box;box-shadow:0 3px 16px #0008;max-height:100vh;overflow:auto} .bar{display:flex;align-items:center;gap:8px;padding:7px;cursor:move;touch-action:none;user-select:none} .bar span{flex:1} button,select{font:inherit} button{cursor:pointer} .cw-character{margin:0 6px 6px} .cw-asset-status{margin:0 8px 6px;font-size:12px} .cw-asset-status.warn{color:#ffb347}';
+  style.textContent = ':host{color:#eee;font:13px Arial,sans-serif} .window{width:400px;max-width:100vw;background:#252830;border:1px solid #666;border-radius:8px;box-sizing:border-box;box-shadow:0 3px 16px #0008;max-height:100vh;overflow:auto} .bar{display:flex;align-items:center;gap:8px;padding:7px;cursor:move;touch-action:none;user-select:none} .bar span{flex:1} button,select{font:inherit} button{cursor:pointer} .cw-character{margin:0 6px 6px} .cw-size-control{display:flex;align-items:center;gap:8px;margin:4px 0 2px;font-size:12px} .cw-size-control input{flex:1;min-width:60px} .cw-size-control output{min-width:44px;text-align:right} .cw-asset-status{margin:0 8px 6px;font-size:12px} .cw-asset-status.warn{color:#ffb347}';
   const frame = doc.createElement('div'); frame.className = 'window';
   const bar = doc.createElement('div'); bar.className = 'bar';
   const label = doc.createElement('span'); label.textContent = '角色動畫';
@@ -414,6 +470,12 @@ function attachFloating(root, ...urls) {
   const weaponSelect = box.querySelector('[aria-label="武器"]');
   const skinSelect = box.querySelector('[aria-label="角色外觀"]');
   const motionCheck = box.querySelector('input[type="checkbox"]');
+  const sizeRow = doc.createElement('label'); sizeRow.className = 'cw-size-control';
+  sizeRow.append(doc.createTextNode('面板大小'));
+  const sizeInput = doc.createElement('input'); sizeInput.type = 'range'; sizeInput.min = '260'; sizeInput.max = '600'; sizeInput.step = '10'; sizeInput.setAttribute('aria-label','角色動畫面板大小');
+  const sizeOutput = doc.createElement('output');
+  sizeRow.append(sizeInput, sizeOutput);
+  box.querySelector('.cw-character-stage').before(sizeRow);
   let customWeapon = false;
   let preferencesChanged = false;
   box.addEventListener('change', event => {
@@ -436,7 +498,7 @@ function attachFloating(root, ...urls) {
     if (typeof saved.motion === 'boolean') api.setMotion(saved.motion);
   }).catch(() => {});
   doc.documentElement.append(host);
-  const ui = { left:null, top:null, collapsed:false, dock:null };
+  const ui = { left:null, top:null, collapsed:false, dock:null, width:400 };
   // 吸附：放開拖曳時離遊戲的地圖或 monitor 視窗某一邊 SNAP 以內，就貼齊那一邊並記住（dock：視窗 id、哪一邊、沿著邊的位移），
   // 之後每次 place 都跟著那個視窗的位置走；視窗沒打開就用最後的 left/top。拖開（放開時不靠近）就取消
   const DOCK_IDS = ['monitor', 'map_table'];
@@ -477,6 +539,15 @@ function attachFloating(root, ...urls) {
   let enabled = false;
   let changed = false;
   const save = () => { changed = true; store.set({ [key]:{ ...ui } }).catch(() => {}); };
+  function applyPanelWidth(value) {
+    ui.width = Math.max(260, Math.min(600, Math.round((Number(value) || 400) / 10) * 10));
+    const zoom = ui.width / 400;
+    frame.style.zoom = String(zoom);
+    frame.style.maxWidth = `${100 / zoom}vw`;
+    frame.style.maxHeight = `${100 / zoom}vh`;
+    sizeInput.value = String(ui.width);
+    sizeOutput.textContent = `${ui.width}px`;
+  }
   function place() {
     if (host.hidden) return;
     const r = host.getBoundingClientRect();
@@ -494,6 +565,8 @@ function attachFloating(root, ...urls) {
     box.open = enabled && !ui.collapsed;
     place();
   }
+  sizeInput.addEventListener('input', () => { changed = true; applyPanelWidth(sizeInput.value); place(); });
+  sizeInput.addEventListener('change', save);
   close.addEventListener('click', () => {
     enabled = false; show();
     store.set({ [enabledKey]:false }).catch(() => {});
@@ -536,6 +609,11 @@ function attachFloating(root, ...urls) {
   store.get([key, enabledKey]).then(data => {
     if (!changed) {
       Object.assign(ui, data[key]);
+      if (!data[key] || data[key].width === undefined || data[key].width === 310) {
+        ui.width = 400;
+        save();
+      }
+      applyPanelWidth(ui.width);
       enabled = data[enabledKey] === true;
       show();
     }

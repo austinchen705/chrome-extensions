@@ -339,6 +339,18 @@ function gmcpLocation() {
   const header = CatworldMapHuntUI.visibleArea(document) === area ? document.querySelector('#map_header [data-default-grid]')?.textContent.trim() : '';
   return { area, room, areaName: gmcpTitles[area] || header || '' };
 }
+function mapPlayers(area, room) {
+  if (area == null || room == null || area === '' || room === '') return null;
+  const areaKey = String(area), roomKey = String(room);
+  if (gmcpLocation()?.area === areaKey && gmcpPlayers[areaKey]) {
+    const ids = (gmcpPlayers[areaKey][roomKey] ?? []).filter(id => id !== gmcpOwnId);
+    return ids.length ? ids : null;
+  }
+  const cell = document.getElementById(`m-${areaKey}-${roomKey}`);
+  if (!cell || cell.closest('.invisible')) return null;
+  const ids = (cell.getAttribute('title') ?? '').split(',').map(id => id.trim()).filter(id => id && id !== gmcpOwnId);
+  return ids.length || cell.classList.contains('B5') ? ids : null;
+}
 // 巡怪引擎要寫進巡怪紀錄的定位資訊
 const gmcpLocating = () => (gmcpLocation()
   ? { via: 'gmcp', instance: gmcpPlace.instance, conn: gmcpConn }
@@ -2092,17 +2104,7 @@ hunt = CatworldMapHunt.create({
   },
   locating: gmcpLocating,
   // 地圖視窗上那一格有玩家（B5 粉紅底、title 是玩家 ID 以逗號隔開）：回 ID 陣列（可能是空的）；沒有玩家、找不到那一格、那一區沒顯示都回 null（沒有資訊不算有人）
-  mapPlayers: (area, room) => {
-    // 有伺服器的位置、而且這次連線收過這一區的玩家表、這一區就是角色所在的區：讀伺服器的名單（排除自己）；否則看地圖視窗
-    if (gmcpLocation()?.area === area && gmcpPlayers[area]) {
-      const ids = (gmcpPlayers[area][room] ?? []).filter(id => id !== gmcpOwnId);
-      return ids.length ? ids : null;
-    }
-    const cell = document.getElementById(`m-${area}-${room}`);
-    if (!cell || cell.closest('.invisible')) return null;
-    const ids = (cell.getAttribute('title') ?? '').split(',').map(id => id.trim()).filter(Boolean);
-    return ids.length || cell.classList.contains('B5') ? ids : null;
-  },
+  mapPlayers,
   rideRooms: async () => (await chrome.storage.local.get(CatworldMapCollect.RIDE_KEY))[CatworldMapCollect.RIDE_KEY],
   areaHtml: area => document.getElementById(`m-${area}`)?.innerHTML ?? '',
   readStore: mapStore,
@@ -2486,7 +2488,7 @@ function initPanel() {
       mountedUrls = urls;
       characterAnimation?.destroy();
       const mountSkin = name => { const image = url(name); return { practice:image, combat:image, frames:4 }; };
-      characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('monsters-tomb'), url('battle-forest'), { '猴大':{practice:url('player-monkey-cute'),combat:url('player-monkey-cute'),tired:{practice:url('player-monkey-tired-practice'),combat:url('player-monkey-tired-combat')},faint:{practice:url('player-monkey-faint-practice'),combat:url('player-monkey-faint-combat')}}, '小馬怪':{practice:url('player-horse'),combat:url('player-horse'),tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')},faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')}}, '筍大':{practice:url('player-bamboo'),combat:url('player-bamboo'),frames:4,tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')},faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')}}, 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-practice'),special:{'劍':url('player-mukoda-special-sword')},tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')},faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')}}, 'Mukoda・騎白馬':{practice:url('player-mukoda-mount-white-practice'),combat:url('player-mukoda-mount-white-combat'),frames:8}, 'Mukoda・騎烏黑駒':{practice:url('player-mukoda-mount-black-practice'),combat:url('player-mukoda-mount-black-combat'),frames:8}, 'Mukoda・騎赤兔馬':{practice:url('player-mukoda-mount-redhare-practice'),combat:url('player-mukoda-mount-redhare-combat'),frames:8}, 'Mukoda・騎聖獸斯雷普尼爾':{practice:url('player-mukoda-mount-holy-practice'),combat:url('player-mukoda-mount-holy-combat'),frames:8}, '猴大・騎白馬':mountSkin('player-monkey-cute-mount-white'), '猴大・騎烏黑駒':mountSkin('player-monkey-cute-mount-black'), '猴大・騎赤兔馬':mountSkin('player-monkey-cute-mount-redhare'), '猴大・騎聖獸斯雷普尼爾':mountSkin('player-monkey-cute-mount-holy'), '小馬怪・騎白馬':mountSkin('player-horse-mount-white'), '小馬怪・騎烏黑駒':mountSkin('player-horse-mount-black'), '小馬怪・騎赤兔馬':mountSkin('player-horse-mount-redhare'), '小馬怪・騎聖獸斯雷普尼爾':mountSkin('player-horse-mount-holy'), '筍大・騎白馬':mountSkin('player-bamboo-mount-white'), '筍大・騎烏黑駒':mountSkin('player-bamboo-mount-black'), '筍大・騎赤兔馬':mountSkin('player-bamboo-mount-redhare'), '筍大・騎聖獸斯雷普尼爾':mountSkin('player-bamboo-mount-holy'), 'Fenrir・騎白馬':mountSkin('player-fenrir-mount-white'), 'Fenrir・騎烏黑駒':mountSkin('player-fenrir-mount-black'), 'Fenrir・騎赤兔馬':mountSkin('player-fenrir-mount-redhare'), 'Fenrir・騎聖獸斯雷普尼爾':mountSkin('player-fenrir-mount-holy') }, { scenes:Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url('battle-' + name)])), unknownMonsterUrl:url('enemy-unknown') });
+      characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('monsters-tomb'), url('monsters-factions'), url('battle-forest'), { '猴大':{practice:url('player-monkey-cute'),combat:url('player-monkey-cute'),tired:{practice:url('player-monkey-tired-practice'),combat:url('player-monkey-tired-combat')},faint:{practice:url('player-monkey-faint-practice'),combat:url('player-monkey-faint-combat')}}, '小馬怪':{practice:url('player-horse'),combat:url('player-horse'),tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')},faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')}}, '筍大':{practice:url('player-bamboo'),combat:url('player-bamboo'),frames:4,tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')},faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')}}, 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-practice'),special:{'劍':url('player-mukoda-special-sword')},tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')},faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')}}, 'Mukoda・騎白馬':{practice:url('player-mukoda-mount-white-practice'),combat:url('player-mukoda-mount-white-combat'),frames:8}, 'Mukoda・騎烏黑駒':{practice:url('player-mukoda-mount-black-practice'),combat:url('player-mukoda-mount-black-combat'),frames:8}, 'Mukoda・騎赤兔馬':{practice:url('player-mukoda-mount-redhare-practice'),combat:url('player-mukoda-mount-redhare-combat'),frames:8}, 'Mukoda・騎聖獸斯雷普尼爾':{practice:url('player-mukoda-mount-holy-practice'),combat:url('player-mukoda-mount-holy-combat'),frames:8}, '猴大・騎白馬':mountSkin('player-monkey-cute-mount-white'), '猴大・騎烏黑駒':mountSkin('player-monkey-cute-mount-black'), '猴大・騎赤兔馬':mountSkin('player-monkey-cute-mount-redhare'), '猴大・騎聖獸斯雷普尼爾':mountSkin('player-monkey-cute-mount-holy'), '小馬怪・騎白馬':mountSkin('player-horse-mount-white'), '小馬怪・騎烏黑駒':mountSkin('player-horse-mount-black'), '小馬怪・騎赤兔馬':mountSkin('player-horse-mount-redhare'), '小馬怪・騎聖獸斯雷普尼爾':mountSkin('player-horse-mount-holy'), '筍大・騎白馬':mountSkin('player-bamboo-mount-white'), '筍大・騎烏黑駒':mountSkin('player-bamboo-mount-black'), '筍大・騎赤兔馬':mountSkin('player-bamboo-mount-redhare'), '筍大・騎聖獸斯雷普尼爾':mountSkin('player-bamboo-mount-holy'), 'Fenrir・騎白馬':mountSkin('player-fenrir-mount-white'), 'Fenrir・騎烏黑駒':mountSkin('player-fenrir-mount-black'), 'Fenrir・騎赤兔馬':mountSkin('player-fenrir-mount-redhare'), 'Fenrir・騎聖獸斯雷普尼爾':mountSkin('player-fenrir-mount-holy') }, { scenes:Object.fromEntries(['forest','town','mountain','indoor','cave'].map(name => [name,url('battle-' + name)])), unknownMonsterUrl:url('enemy-unknown'), nearbyPlayersUrl:url('nearby-players') });
       characterAnimation?.setMount(animationMount?.mount());
       characterAnimation?.setStatus(status.text, status.level);
       chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
@@ -2886,12 +2888,14 @@ function renderPanel() {
     statsRenderFailed = true;
   }
   const animationOpponent = hunt?.opponent() || animationCombat?.opponent();
+  const animationRoom = CatworldMapCollect.currentRoom(document);
   characterAnimation?.render({
     combat: Boolean(animationOpponent),
     practice: triggerGroups.practice.on && !idlePaused,
     fainted: animationFaint?.fainted(),
     opponent: animationOpponent,
-    room: CatworldMapCollect.currentRoom(document),
+    room: animationRoom,
+    nearbyPlayers: mapPlayers(animationRoom?.area, animationRoom?.room) ?? [],
     qi: readStat('氣'),
     paused: retired,
   });
