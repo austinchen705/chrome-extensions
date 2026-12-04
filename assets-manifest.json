@@ -54,15 +54,25 @@
     "sha256": "7d0fda3750387250591f38c96117b38c6009a6151dbcc1e67e2a17965f676d15",
     "size": 267984
   },
+  "monsters-factions": {
+    "file": "monsters-factions.webp",
+    "sha256": "af5d6b84ca467f6ec8b8636712a7b24465ca0f81f7e81bca8eae757564f29bc0",
+    "size": 169562
+  },
   "monsters-tomb": {
     "file": "monsters-tomb.webp",
-    "sha256": "2d4c042eb6f5fed747cd20fe2ccc38032a24011bc2c4e2d82cc9766a01bffddc",
-    "size": 85520
+    "sha256": "33dbb847d1c308a622bb57c863748823bd7e10823fa87e78a63fc82f86ee5124",
+    "size": 86168
   },
   "monsters-wild": {
     "file": "monsters-wild.webp",
     "sha256": "3ae7e319e2dd1e2ec2ea98a9edbc2e27d7eebbf5c35fc457640c680ed536f4ff",
     "size": 339870
+  },
+  "nearby-players": {
+    "file": "nearby-players.webp",
+    "sha256": "42a5f2d270b94fb24af0cd31edec8e050c5282abe819d5352aa5052f8eaa6632",
+    "size": 191762
   },
   "player-bamboo": {
     "file": "player-bamboo.webp",
