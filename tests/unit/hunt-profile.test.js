@@ -19,6 +19,7 @@ test('classify: walk, look, attack by the settings, and everything else', () => 
   assert.equal(P.classify('hit 1'), 'other');
   assert.equal(P.classify('hit 1', { fightCommand: 'hit' }), 'attack');
   assert.equal(P.classify('smash 3', { killCommand: 'smash' }), 'attack');
+  assert.equal(P.classify('slay 2', { finishCommand: 'slay' }), 'attack');
   assert.equal(P.classify(''), 'other');
 });
 
@@ -166,7 +167,8 @@ const FIELDS = [
   { key: 'reactMinMs', label: '反應最短', min: 0, max: 5000 },
   { key: 'reactMaxMs', label: '反應最長', min: 0, max: 5000 },
   { key: 'fightCommand', label: '開打用的指令' },
-  { key: 'killCommand', label: '打死用的指令' },
+  { key: 'killCommand', label: '怪不想打時用的指令' },
+  { key: 'finishCommand', label: '補刀用的指令' },
   { key: 'specialCommand', label: '特攻指令' },
   { key: 'specialIntervalSec', label: '最小間隔（秒）', min: 1, max: 600 },
   { key: 'afterKillCommand', label: '怪倒下後送的指令' },
@@ -175,7 +177,7 @@ const FIELDS = [
   { key: 'habitAfterKill', label: '打完一隻後的習慣指令' },
 ];
 const rowOf = (rows, key) => rows.find(row => row.keys[0] === key);
-const SETTINGS = { commandGapMinMs: 1000, commandGapMaxMs: 2000, reactMinMs: 800, reactMaxMs: 1500, fightCommand: 'fight', killCommand: 'kill', specialCommand: '', specialIntervalSec: 10, afterKillCommand: 'gc', typoPercent: 2 };
+const SETTINGS = { commandGapMinMs: 1000, commandGapMaxMs: 2000, reactMinMs: 800, reactMaxMs: 1500, fightCommand: 'fight', killCommand: 'kill', finishCommand: 'kill', specialCommand: '', specialIntervalSec: 10, afterKillCommand: 'gc', typoPercent: 2 };
 
 test('suggest: an empty profile asks for more data on every row, without values', () => {
   const rows = P.suggest(undefined, SETTINGS, FIELDS);
@@ -204,14 +206,15 @@ test('suggest: values are clamped to the field range and the longest is never be
   assert.equal(typo.value.typoPercent, 20);
 });
 
-test('suggest: the fight and kill verbs are the most used ones, same as now is flagged', () => {
+test('suggest: the opening and finishing verbs are the most used ones, same as now is flagged', () => {
   const profile = { firstAttack: { k: 8, fight: 3 }, knockoutAttack: { kill: 5 } };
   const rows = P.suggest(profile, SETTINGS, FIELDS);
   assert.deepEqual(rowOf(rows, 'fightCommand').value, { fightCommand: 'k' });
   assert.equal(rowOf(rows, 'fightCommand').same, false);
   assert.match(rowOf(rows, 'fightCommand').basis, /11 次.*「k」8 次/);
-  assert.equal(rowOf(rows, 'killCommand').enough, true, 'exactly 5');
-  assert.equal(rowOf(rows, 'killCommand').same, true, 'kill is already set');
+  assert.equal(rowOf(rows, 'finishCommand').enough, true, 'exactly 5');
+  assert.equal(rowOf(rows, 'finishCommand').same, true, 'kill is already set');
+  assert.equal(rowOf(rows, 'killCommand'), undefined, 'the refusal command is not guessed from the profile');
   assert.equal(rowOf(P.suggest({ firstAttack: { k: 9 } }, SETTINGS, FIELDS), 'fightCommand').need, 1);
 });
 

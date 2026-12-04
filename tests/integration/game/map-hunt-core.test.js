@@ -686,7 +686,7 @@ ui('position: the kill command after a refusal and the finishing kill use the po
   const page = await boot({ scale: SCALE });
   try {
     page.store.mapMonsters = mobsAt('c');
-    page.store.mapHuntSettings = { ...REQUIRED, killCommand: 'k' };
+    page.store.mapHuntSettings = { ...REQUIRED, killCommand: 'k', finishCommand: 'k' };
     let kills = 0;
     const game = world(page, { at: 'a', looks: { c: { lines: [OTHER_LINE, MOB_LINE] } }, script: (command, { say: tell }) => {
       if (command === 'fight 2') { tell('看起來測試怪並不想跟你較量。'); return true; }
@@ -696,7 +696,7 @@ ui('position: the kill command after a refusal and the finishing kill use the po
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'l', 'fight 2', 'k 2', 'k 2', 'gc'], 'refused: k 2; knocked out: k 2 again to finish it');
+    assert.deepEqual(game.log, ['e', 'e', 'l', 'fight 2', 'k 2', 'l', 'k 2', 'gc'], 'refused: k 2; still lying there after the wait: k 2 again to finish it');
   } finally {
     page.close();
   }

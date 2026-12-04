@@ -121,6 +121,68 @@ ui('fight: the kill command is a setting, so a refusal gets k when the user set 
   }
 });
 
+ui('fight: a refusal switches to the refusal command, and a monster knocked out by that kill is not finished again', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, fightCommand: 'fx', killCommand: 'kx', finishCommand: '' };
+    const room = { lines: mobsLines(1) };
+    const script = (command, { say: tell }) => {
+      if (command === 'fx 1') { tell('看起來測試怪並不想跟你較量。'); return true; }
+      if (command === 'kx 1') { room.lines = []; tell(KO_LINE); tell('測試怪死了。'); return true; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: room }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
+    assert.deepEqual(game.log.filter(command => /^(fx|kx|k|kill|fight) /.test(command)), ['fx 1', 'kx 1'], 'the kill keeps going after the knockout, no k on top');
+  } finally {
+    page.close();
+  }
+});
+
+ui('fight: a monster knocked out by fight is finished with the finishing command, which defaults to k', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, killCommand: 'kx', finishCommand: '' };
+    const room = { lines: mobsLines(1) };
+    const script = (command, { say: tell }) => {
+      if (command === FIGHT) { room.lines = [KNOCKED_LINE]; tell(KO_LINE); return true; }
+      if (command === 'k 1') { room.lines = []; tell('測試怪死了。'); return true; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: room }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
+    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'k 1', 'gc']);
+  } finally {
+    page.close();
+  }
+});
+
+ui('fight: an opening command that is itself a kill waits for the death instead of finishing the knockout', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, fightCommand: 'k', finishCommand: 'k' };
+    const room = { lines: mobsLines(1) };
+    const script = (command, { say: tell }) => {
+      if (command === 'k 1') { room.lines = []; tell(KO_LINE); tell('測試怪死了。'); return true; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: room }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
+    assert.deepEqual(game.log, ['e', 'e', 'l', 'k 1', 'gc']);
+  } finally {
+    page.close();
+  }
+});
+
 ui('fight: when the finishing kill misses (nothing at that number), it looks again and finishes the monster still lying there, without taking a corpse first', async () => {
   const page = await boot({ scale: SCALE });
   try {
@@ -163,7 +225,7 @@ ui('fight: a monster already knocked out before the fight (the game says it cann
   }
 });
 
-ui('fight: a monster that does not want to fight gets kill after the refusal; when that only knocks it out it gets one more kill, and the corpse is taken only after the death sentence', async () => {
+ui('fight: a monster that does not want to fight gets kill after the refusal; a knockout does not end that kill, and only when the wait shows it still lying there does it get one more kill; the corpse is taken only after the death sentence', async () => {
   const page = await boot({ scale: SCALE });
   try {
     page.store.mapMonsters = mobsAt('c');
@@ -176,7 +238,7 @@ ui('fight: a monster that does not want to fight gets kill after the refusal; wh
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'kill 1', 'kill 1', 'gc']);
+    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'kill 1', 'l', 'kill 1', 'gc']);
   } finally {
     page.close();
   }

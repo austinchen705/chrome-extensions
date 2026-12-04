@@ -21,14 +21,14 @@ const HABIT_COMMANDS = ['l', 'i', 'hp', 'sc', 'score', 'edf'];
 const DIRECTIONS = new Set(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw', 'u', 'd', 'nu', 'nd', 'su', 'sd', 'eu', 'ed', 'wu', 'wd']);
 const firstWord = command => String(command ?? '').trim().split(/\s+/)[0].toLowerCase();
 
-// walk：只有一個字、是方向（可以帶前面的數字，2n）；look：l；attack：fight／kill／f／k 或設定的開打、打死用的指令，後面還有字；其他
+// walk：只有一個字、是方向（可以帶前面的數字，2n）；look：l；attack：fight／kill／f／k 或設定的開打、怪不想打時、補刀用的指令，後面還有字；其他
 function classify(command, settings = {}) {
   const words = String(command ?? '').trim().split(/\s+/).filter(Boolean);
   const verb = (words[0] || '').toLowerCase();
   if (!verb) return 'other';
   if (words.length === 1 && DIRECTIONS.has(verb.replace(/^\d+/, ''))) return 'walk';
   if (words.length === 1 && verb === 'l') return 'look';
-  const attackVerbs = new Set(['fight', 'kill', 'f', 'k', firstWord(settings.fightCommand), firstWord(settings.killCommand)].filter(Boolean));
+  const attackVerbs = new Set(['fight', 'kill', 'f', 'k', firstWord(settings.fightCommand), firstWord(settings.killCommand), firstWord(settings.finishCommand)].filter(Boolean));
   if (words.length > 1 && attackVerbs.has(verb)) return 'attack';
   return 'other';
 }
@@ -202,7 +202,7 @@ function suggest(rawProfile, settings = {}, fields = []) {
     });
   };
   verb('fightCommand', profile.firstAttack, 10, '進房後第一個開打');
-  verb('killCommand', profile.knockoutAttack, 5, '昏迷後的開打');
+  verb('finishCommand', profile.knockoutAttack, 5, '昏迷後的開打');
 
   // 特攻：出現在最多場的重複指令；間隔取它相鄰兩次的中位數
   const inFights = {};

@@ -5,7 +5,7 @@ const { boot: bootPage, sleep, waitFor, fixture } = require('./game-page');
 const SCALE = 20;
 
 // 開始前必填的欄位（吃藥指令、沒藥關鍵字、回家指令）：各測試預設都填好，要測缺欄位的自己清掉
-const REQUIRED = { loadCheckEveryMin: 1, loadCheckEveryMax: 1, eatCommand: 'eat pill', noMedicineKeyword: '沒有藥', homeCommand: 'recall', loopRounds: 'off', loadMaxPercent: 0, typoPercent: 0, wrongWayPercent: 0, timeSource: 'command', timeKeepMin: 0, commandGapMinMs: 0, commandGapMaxMs: 0, reactMinMs: 0, reactMaxMs: 0, sortLookMinSec: 0, sortLookMaxSec: 0, prescan: 'off' };
+const REQUIRED = { loadCheckEveryMin: 1, loadCheckEveryMax: 1, eatCommand: 'eat pill', noMedicineKeyword: '沒有藥', homeCommand: 'recall', loopRounds: 'off', loadMaxPercent: 0, typoPercent: 0, wrongWayPercent: 0, timeSource: 'command', timeKeepMin: 0, commandGapMinMs: 0, commandGapMaxMs: 0, reactMinMs: 0, reactMaxMs: 0, sortLookMinSec: 0, sortLookMaxSec: 0, prescan: 'off', finishCommand: 'kill' };
 
 const boot = async options => {
   const page = await bootPage(options);

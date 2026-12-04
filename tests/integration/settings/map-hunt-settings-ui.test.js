@@ -724,7 +724,7 @@ ui('tune: the suggestion table shows current, suggested and basis; not-enough ro
     const react = tuneRow(doc, '看完房間');
     assert.equal(react.querySelector('input'), null, 'not enough data: no checkbox');
     assert.match(react.cells[4].textContent, /資料不夠（還要 13 個）/);
-    assert.equal(tuneRow(doc, '打死用的指令').querySelector('input'), null, '3 of 5');
+    assert.equal(tuneRow(doc, '補刀用的指令').querySelector('input'), null, '3 of 5');
     const fight = tuneRow(doc, '開打用的指令');
     assert.equal(fight.cells[3].textContent, 'k');
     assert.ok(fight.querySelector('input').checked);
