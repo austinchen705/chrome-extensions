@@ -1,7 +1,6 @@
-// 置頂浮窗裡的「技能等級」一行：內功、主技能、輕功目前 enable 的那門技能與它在 sk 的等級，升級時在等級後面顯示 ↑ UP_MS。
-// 資料只從玩家看得到的遊戲輸出讀，不自己送指令：enable 決定是哪幾門技能，sk 給等級，「你的「X」進步了！」把那門技能加一級。
-// 主技能：enable 裡類別第一個字和設定頁的主要武器（chrome.storage.local.mainWeapon，劍、刀、鞭…）相同的那一行；沒設定就不顯示主技能。
-// 讀到的記在 chrome.storage.local.skillLevels（{ enabled: [{ label, type, skill }], levels: { 技能名稱: 等級 } }），重新整理後沿用。
+// 置頂浮窗裡的「技能等級」一行：sk 裡打勾（ˇ，目前 enable 的）技能與它的等級，照 sk 列出的順序；升級時在等級後面顯示 ↑ UP_MS。
+// 資料只從玩家看得到的遊戲輸出讀，不自己送指令：sk 給打勾的技能與等級，「你的「X」進步了！」把那門技能加一級。
+// 讀到的記在 chrome.storage.local.skillLevels（{ checked: [技能名稱], levels: { 技能名稱: 等級 } }），重新整理後沿用。
 // 面板可能被搬進置頂浮窗（另一個 document）：樣式在 shadow root 裡，搬過去仍然有效。
 (() => {
 if (globalThis.CatworldSkillLevels) return;
@@ -10,17 +9,6 @@ const STORE_KEY = 'skillLevels';
 const UP_MS = 10000;
 const SETTLE_MS = 300; // 輸出分批到，靜止這麼久才解析
 const MAX_WAIT_MS = 2000;
-
-// enable：「  鞭法 (whip)         ： 飛燕穿雲鞭            有效等級：357」；技能是「無」的不算
-const ENABLE_HEAD = /以下是你目前使用中的特殊技能/;
-const ENABLE_LINE = /^\s*(\S+?)\s*\(([a-z-]+)\)\s*：\s*(\S+)\s+有效等級：/;
-function parseEnable(text) {
-  const value = String(text ?? '');
-  if (!ENABLE_HEAD.test(value)) return null;
-  const rows = value.split('\n').map(line => line.match(ENABLE_LINE)).filter(Boolean)
-    .map(([, label, type, skill]) => ({ label, type, skill })).filter(row => row.skill !== '無');
-  return rows.length ? rows : null;
-}
 
 // sk：「ˇ般若行步 (banro-step)              - 初學乍練  18/   105 ( 29%)」→ { 般若行步: 18 }
 const SK_LINE = /^[\sˇ*　]*(\S+?)\s*\([a-z0-9-]+\)\s*-\s*\S+\s+(\d+)\s*\//;
@@ -33,35 +21,30 @@ function parseSkills(text) {
   return levels;
 }
 
+// sk 打勾的技能（行首 ˇ），照 sk 的順序；要有 sk 的標題才算（只有零星幾行時不換掉原本的）
+const SK_HEAD = /你目前所學過的技能/;
+function parseChecked(text) {
+  const value = String(text ?? '');
+  if (!SK_HEAD.test(value)) return null;
+  return value.split('\n').filter(line => /^\s*ˇ/.test(line)).map(line => line.match(SK_LINE)?.[1]).filter(Boolean);
+}
+
 // 練功升級：「你的「飛燕穿雲鞭」進步了！」
 const LEVEL_UP = /你的「([^」]+)」進步了！/g;
 const parseLevelUps = text => [...String(text ?? '').matchAll(LEVEL_UP)].map(match => match[1]);
 
-// 要顯示的三門：內功、主技能（類別第一個字＝主要武器第一個字，拳套→拳腳）、輕功，照這個順序；enable 沒有的略過
-function tracked(enabled, mainWeapon) {
-  const list = Array.isArray(enabled) ? enabled : [];
-  const weapon = typeof mainWeapon === 'string' ? mainWeapon.slice(0, 1) : '';
-  return [
-    list.find(row => row.type === 'force'),
-    weapon ? list.find(row => row.label?.startsWith(weapon)) : undefined,
-    list.find(row => row.type === 'dodge'),
-  ].filter(Boolean);
-}
-
 // 讀回儲存的值：形狀不對的部分丟掉
 function normalize(value) {
-  const enabled = Array.isArray(value?.enabled)
-    ? value.enabled.filter(row => ['label', 'type', 'skill'].every(key => typeof row?.[key] === 'string' && row[key])).map(({ label, type, skill }) => ({ label, type, skill }))
-    : [];
+  const checked = Array.isArray(value?.checked) ? value.checked.filter(name => typeof name === 'string' && name) : [];
   const levels = {};
   if (value?.levels && typeof value.levels === 'object') {
     Object.entries(value.levels).forEach(([name, level]) => { if (Number.isInteger(level) && level >= 0) levels[name] = level; });
   }
-  return { enabled, levels };
+  return { checked, levels };
 }
 
-// state：{ enabled, levels }；ups：{ 技能名稱: 升級的時間 }。回 [{ skill, level, up }]，level 讀不到是 null
-const view = (state, mainWeapon, ups, now) => tracked(state.enabled, mainWeapon).map(({ skill }) => ({
+// state：{ checked, levels }；ups：{ 技能名稱: 升級的時間 }。回 [{ skill, level, up }]，level 讀不到是 null
+const view = (state, ups, now) => state.checked.map(skill => ({
   skill,
   level: Number.isInteger(state.levels[skill]) ? state.levels[skill] : null,
   up: Number.isFinite(ups?.[skill]) && now - ups[skill] < UP_MS,
@@ -69,7 +52,7 @@ const view = (state, mainWeapon, ups, now) => tracked(state.enabled, mainWeapon)
 
 // 一批輸出套到 state：回新的 state 與這次升級的技能（不改輸入）
 function apply(state, text) {
-  const enabled = parseEnable(text) ?? state.enabled;
+  const checked = parseChecked(text) ?? state.checked;
   const levels = { ...state.levels };
   const ups = [];
   Object.entries(parseSkills(text)).forEach(([name, level]) => {
@@ -80,7 +63,7 @@ function apply(state, text) {
     if (Number.isInteger(levels[name])) levels[name] += 1;
     ups.push(name);
   });
-  return { state: { enabled, levels }, ups };
+  return { state: { checked, levels }, ups };
 }
 
 const STYLE = `
@@ -99,14 +82,13 @@ function attach(root, { now = () => Date.now() } = {}) {
   const stats = root.querySelector('.stats');
   if (stats) stats.after(line); else root.querySelector('.body').prepend(line);
 
-  let state = { enabled: [], levels: {} };
-  let mainWeapon = '';
+  let state = { checked: [], levels: {} };
   let touched = false;
   const ups = {};
   let upTimer = null;
 
   function render() {
-    const rows = view(state, mainWeapon, ups, now());
+    const rows = view(state, ups, now());
     line.hidden = !rows.length;
     line.replaceChildren(...rows.flatMap(({ skill, level, up }, index) => {
       const parts = [];
@@ -117,16 +99,10 @@ function attach(root, { now = () => Date.now() } = {}) {
     }));
   }
 
-  chrome.storage.local.get([STORE_KEY, 'mainWeapon']).then(data => {
-    mainWeapon = typeof data.mainWeapon === 'string' ? data.mainWeapon : '';
+  chrome.storage.local.get(STORE_KEY).then(data => {
     if (!touched) state = normalize(data[STORE_KEY]);
     render();
   }).catch(() => {});
-  chrome.storage.onChanged?.addListener((changes, area) => {
-    if (area !== 'local' || !changes.mainWeapon) return;
-    mainWeapon = typeof changes.mainWeapon.newValue === 'string' ? changes.mainWeapon.newValue : '';
-    render();
-  });
 
   let buffer = '';
   let settle = null;
@@ -160,5 +136,5 @@ function attach(root, { now = () => Date.now() } = {}) {
   return { feed };
 }
 
-globalThis.CatworldSkillLevels = { STORE_KEY, UP_MS, parseEnable, parseSkills, parseLevelUps, tracked, normalize, view, apply, attach };
+globalThis.CatworldSkillLevels = { STORE_KEY, UP_MS, parseChecked, parseSkills, parseLevelUps, normalize, view, apply, attach };
 })();
