@@ -20,6 +20,8 @@ const COW = fixture('learn-cow');
 const LIANCHENG_4 = fixture('learn-liancheng-4');
 const LIANCHENG_3 = fixture('learn-liancheng-3');
 const XUESHAN = fixture('learn-xueshan');
+const JINWU = fixture('learn-jinwu');
+const KUANGFENG = fixture('learn-kuangfeng');
 // 整條流程：整塊文字 → 招式比對 → 悟招圖（遊戲頁的做法）
 const learn = spans => {
   const text = A.blockText(spans);
@@ -83,6 +85,18 @@ test('buildArt replaces the name in 「只見 X 揮出了」 (another player lea
   assert.ok(A.buildArt(XUESHAN, '雪山劍法', '雲竹皓月', '別人'));
   const split = [{ text: '只見 自由', classes: ['H1', 'X'] }, { text: '自在 揮出了\n', classes: ['H2', 'X'] }, { text: '『甲乙』\n', classes: ['H5', 'X'] }];
   assert.deepEqual(A.buildArt(split, '甲功', '甲乙').lines[0], [['只見 你', 'H1'], [' 揮出了', 'H2']], 'a name split over two spans');
+});
+
+test('buildArt replaces the name in 「X停下腳步」 (金烏刀法) and 「只見X縱聲狂笑」 (狂風刀法) with 你', () => {
+  const texts = learned => learned.lines.map(line => line.map(segment => segment[0]).join(''));
+  const jinwu = learn(JINWU);
+  assert.deepEqual({ skill: jinwu.skill, move: jinwu.move }, { skill: '金烏刀法', move: '天地盡收囊中物' });
+  assert.ok(texts(jinwu).some(text => text.includes('      你停下腳步，一招一式緩緩在眼前清晰')));
+  assert.ok(!JSON.stringify(jinwu).includes('謝謝不必了'));
+  const kuangfeng = learn(KUANGFENG);
+  assert.deepEqual({ skill: kuangfeng.skill, move: kuangfeng.move }, { skill: '狂風刀法', move: '風雨交加' });
+  assert.ok(texts(kuangfeng).some(text => text.includes('只見你縱聲狂笑～哈哈哈，我領悟了！')));
+  assert.ok(!JSON.stringify(kuangfeng).includes('驗證碼'));
 });
 
 test('buildArt with no recognised pattern: the own name is replaced and stored, no own name means null', () => {
