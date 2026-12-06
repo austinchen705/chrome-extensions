@@ -1048,8 +1048,8 @@ function createTriggerPane(group) {
   }
 
   // 這條規則的指令送出後就停止這一組觸發（只停這一組，定時與另一組不受影響）；數值規則與關鍵字規則都有
-  const stopGroupField = rule => element('label', { className: 'check', title: '這條規則的指令送出後，這一組觸發就停止；定時送出與另一組觸發不受影響' },
-    field('stopGroup', element('input', { type: 'checkbox', checked: rule.stopGroup === true })), `命中送出後停止${group.name}觸發`);
+  const stopGroupField = rule => element('label', { className: 'check', title: '這條規則的指令送出後，定時、隨機、兩組觸發、巡怪、巨集全部停止，只留在線獎勵的自動領取' },
+    field('stopGroup', element('input', { type: 'checkbox', checked: rule.stopGroup === true })), '命中送出後停止全部功能（只留自動領取獎勵）');
 
   // 這條規則命中時，指令排在所有其他指令前面，其他正在排隊與等待中的指令先暫停，等這條的指令全部送完再繼續
   const priorityField = rule => element('label', { className: 'check', title: '命中時這條規則的指令最優先送出，連已經排隊、正在 @等待 的其他指令都先暫停，送完才接著做' },
@@ -1092,7 +1092,7 @@ function createTriggerPane(group) {
   const commandText = (card, commands) => {
     const text = commands.value.split('\n').map(x => x.trim()).filter(Boolean).join(' ; ');
     if (text) return text;
-    return card.querySelector('[data-f="stopGroup"]')?.checked ? '停止這組觸發' : '（尚未填指令）';
+    return card.querySelector('[data-f="stopGroup"]')?.checked ? '停止全部功能' : '（尚未填指令）';
   };
   const isBlank = rule => !(rule.commands || []).length && !rule.pattern && rule.stopGroup !== true;
 

@@ -105,7 +105,7 @@ ui('a saved rule card is collapsed to one summary line and opens on click', asyn
     assert.deepEqual(cards.map(card => card.querySelector('.rule-summary').textContent), [
       '飲水 ≤ 30％　→　drink',
       '「你覺得口渴」　→　drink',
-      '「基礎不好」　→　停止這組觸發',
+      '「基礎不好」　→　停止全部功能',
     ]);
     cards.forEach(card => {
       assert.equal(card.querySelector('.rule-body').hidden, true);

@@ -29,7 +29,7 @@
 // 遊戲輸出常分成好幾批到（和驗證碼偵測一樣），關鍵字也可以是多行，所以每條規則看的是「最近 KEYWORD_WINDOW_MS 內、自己還沒用過的新文字」接在一起的結果：
 // 沒命中的文字留在視窗裡等下一批；命中後這條規則把到目前為止的文字都當成用過（同一段文字不會再觸發）；冷卻中（不是待命）的規則，那段時間來的文字也算用過，不補送。
 // 關鍵字規則沒有「有沒有效果」可判斷，limitIneffective 不適用；三道限制關閉時，冷卻（最少 1 秒）是唯一的頻率限制。
-// 規則的 stopGroup（命中送出後停止這一組）由呼叫端的 send 處理，引擎只把它帶在規則上；勾了 stopGroup 的規則可以不填指令
+// 規則的 stopGroup（命中送出後停止全部功能，只留自動領取獎勵；欄位名稱沿用舊的）由呼叫端的 send 處理，引擎只把它帶在規則上；勾了 stopGroup 的規則可以不填指令
 //（只停止、不送任何指令），所以「指令為空」只在沒勾 stopGroup 時才算規則無效。
 (() => {
 if (globalThis.CatworldTriggerEngine) return;
@@ -366,7 +366,7 @@ function createEngine(rawConfig, io) {
         let text;
         if (state.phase === 'off') text = '未啟用';
         else if (state.phase === 'disabled') text = `已停用：${state.note}`;
-        else if (pendingSeconds !== null) text = `命中，${pendingSeconds} 秒後${rule.commands.length ? `執行：${rule.commands.join(' → ')}` : '停止這組觸發'}`;
+        else if (pendingSeconds !== null) text = `命中，${pendingSeconds} 秒後${rule.commands.length ? `執行：${rule.commands.join(' → ')}` : '停止全部功能'}`;
         else if (state.phase === 'waiting') text = keyword ? `已觸發 ${count}，冷卻中` : `已觸發 ${count}，等待回復 ${rearmText(rule)}`;
         else text = state.note || (keyword ? '待命（等待關鍵字）' : `待命（目前 ${shown(rule, state.current)}）`);
         return { label: ruleLabel(rule), kind: rule.kind, phase: state.phase, text, rearm: keyword ? null : rearmLevel(rule), fires, commands: rule.commands, pendingSeconds };
