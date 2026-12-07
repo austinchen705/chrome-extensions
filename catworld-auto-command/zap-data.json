@@ -3120,9 +3120,9 @@
    "name": "紅花會 囉嘍(red pupil)",
    "id": "red pupil",
    "location": "紅花會",
-   "note": "御劍萬里、沒信物auto k",
+   "note": "御劍萬里、沒穿小紅花auto k（小紅花：run e 5n 2o sw nw t e ne se ne se 2n 3wu nu n t n e 2n w 5n e se e ne 3e ne → abscind 紅花 → remove belt、wear flower）",
    "exp": 400000,
-   "source": "zap"
+   "source": "override"
   },
   {
    "name": "「高級」戶隱忍者(ninja)",
@@ -3792,9 +3792,9 @@
    "name": "紅花會 幫眾(red pupil)",
    "id": "red pupil",
    "location": "紅花會",
-   "note": "白蓮鞭 or 毒龍鞭、沒信物auto k",
+   "note": "白蓮鞭 or 毒龍鞭、沒穿大紅花auto k（大紅花：run e 5n 2o sw nw t e ne se ne se 2n 3wu nu n t n e 2n w 5n e se → ask jin about 駝子，殺了駝子拿大紅花）",
    "exp": 600000,
-   "source": "zap"
+   "source": "override"
   },
   {
    "name": "光明右使范遙(Fin yeng)",
@@ -4619,9 +4619,9 @@
    "name": "紅花會 高級幫眾(red pupil)",
    "id": "red pupil",
    "location": "紅花會",
-   "note": "八極棍 or 靈蛇杖、沒信物auto k",
+   "note": "八極棍 or 靈蛇杖、沒穿大紅花auto k（大紅花：run e 5n 2o sw nw t e ne se ne se 2n 3wu nu n t n e 2n w 5n e se → ask jin about 駝子，殺了駝子拿大紅花）",
    "exp": 800000,
-   "source": "zap"
+   "source": "override"
   },
   {
    "name": "金笛秀才 余魚同(tu yu tung)",

@@ -2,5 +2,8 @@
  { "name": "老虎(tiger)", "location": "長安城", "exp": 500 },
  { "name": "後宮之最 貴夫人(lady)", "exp": 100000 },
  { "name": "虎頭人(tiger man)", "exp": 45000 },
- { "name": "天南段家第十七代直傳弟子 書生(scholar)", "exp": 750000 }
+ { "name": "天南段家第十七代直傳弟子 書生(scholar)", "exp": 750000 },
+ { "name": "紅花會 囉嘍(red pupil)", "location": "紅花會", "note": "御劍萬里、沒穿小紅花auto k（小紅花：run e 5n 2o sw nw t e ne se ne se 2n 3wu nu n t n e 2n w 5n e se e ne 3e ne → abscind 紅花 → remove belt、wear flower）" },
+ { "name": "紅花會 幫眾(red pupil)", "location": "紅花會", "note": "白蓮鞭 or 毒龍鞭、沒穿大紅花auto k（大紅花：run e 5n 2o sw nw t e ne se ne se 2n 3wu nu n t n e 2n w 5n e se → ask jin about 駝子，殺了駝子拿大紅花）" },
+ { "name": "紅花會 高級幫眾(red pupil)", "location": "紅花會", "note": "八極棍 or 靈蛇杖、沒穿大紅花auto k（大紅花：run e 5n 2o sw nw t e ne se ne se 2n 3wu nu n t n e 2n w 5n e se → ask jin about 駝子，殺了駝子拿大紅花）" }
 ]
