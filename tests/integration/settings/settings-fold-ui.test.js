@@ -27,7 +27,8 @@ const STAT_RULE = { kind: 'stat', enabled: true, stat: '飲水', op: 'le', unit:
 const KEYWORD_RULE = { kind: 'keyword', enabled: true, pattern: '你覺得口渴', commands: ['drink'], cooldown: 5 };
 const STOP_ONLY_RULE = { kind: 'keyword', enabled: true, pattern: '基礎不好', commands: [], cooldown: 5, stopGroup: true };
 
-async function boot(stored = {}) {
+// respond：假的 background，收到 chrome.runtime.sendMessage 的訊息就回它的回傳值（沒給就一律回 {}）
+async function boot(stored = {}, respond = null) {
   const store = JSON.parse(JSON.stringify(stored));
   const changeListeners = [];
   const dom = await JSDOM.fromFile(path.join(root, 'popup.html'), {
@@ -36,7 +37,7 @@ async function boot(stored = {}) {
     url: `file://${root.split(path.sep).join('/')}/popup.html`,
     beforeParse(window) {
       window.chrome = {
-        runtime: { getManifest: () => ({ version: '0.0.0' }), getURL: file => file, onMessage: { addListener() {} }, sendMessage: async () => ({}) },
+        runtime: { getManifest: () => ({ version: '0.0.0' }), getURL: file => file, onMessage: { addListener() {} }, sendMessage: async message => (respond ? respond(message) : {}) },
         storage: {
           local: {
             get: async keys => Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, JSON.parse(JSON.stringify(store[key]))])),
@@ -259,5 +260,61 @@ ui('a saved skip names setting, even an empty one, is shown when the settings pa
     assert.equal(set.doc.getElementById('shopSkipNames').value, '馬');
   } finally {
     set.close();
+  }
+});
+
+ui('auto buy settings: the switch starts off, the price cap shows 100 and keeps 0 (no cap), bad input is refused', async () => {
+  const page = await boot();
+  try {
+    const { doc, store, dom } = page;
+    const change = id => doc.getElementById(id).dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    assert.equal(doc.getElementById('shopAutoBuy').checked, false);
+    assert.equal(doc.getElementById('shopAutoBuyMax').value, '100');
+    doc.getElementById('shopAutoBuy').checked = true;
+    change('shopAutoBuy');
+    assert.ok(await waitFor(() => store.shopAutoBuy === true));
+    doc.getElementById('shopAutoBuyMax').value = '0';
+    change('shopAutoBuyMax');
+    assert.ok(await waitFor(() => store.shopAutoBuyMax === 0), '0 is a real value: no cap');
+    doc.getElementById('shopAutoBuyMax').value = '-3';
+    change('shopAutoBuyMax');
+    await sleep(30);
+    assert.equal(store.shopAutoBuyMax, 0);
+    assert.equal(doc.getElementById('shopAutoBuyMax').value, '0', 'the field goes back to the saved value');
+  } finally {
+    page.close();
+  }
+  const saved = await boot({ shopAutoBuy: true, shopAutoBuyMax: 250 });
+  try {
+    assert.equal(saved.doc.getElementById('shopAutoBuy').checked, true);
+    assert.equal(saved.doc.getElementById('shopAutoBuyMax').value, '250');
+  } finally {
+    saved.close();
+  }
+});
+
+ui('the inlay list comes from the background, all ticked by default, and unticking saves the name as off', async () => {
+  const respond = message => (message.type === 'ZAP_INLAYS' ? { ok: true, names: ['月耀石', '七彩螢石', '蜜蠟'] } : {});
+  const page = await boot({ shopInlayOff: ['蜜蠟'] }, respond);
+  try {
+    const { doc, store, dom } = page;
+    const boxes = () => [...doc.querySelectorAll('#shopInlayList input[data-inlay]')];
+    assert.ok(await waitFor(() => boxes().length === 3));
+    assert.deepEqual(boxes().map(box => [box.dataset.inlay, box.checked]), [['月耀石', true], ['七彩螢石', true], ['蜜蠟', false]]);
+    boxes()[1].checked = false;
+    boxes()[1].dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    assert.ok(await waitFor(() => JSON.stringify(store.shopInlayOff) === JSON.stringify(['蜜蠟', '七彩螢石'])));
+    boxes()[2].checked = true;
+    boxes()[2].dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    assert.ok(await waitFor(() => JSON.stringify(store.shopInlayOff) === JSON.stringify(['七彩螢石'])));
+  } finally {
+    page.close();
+  }
+  const none = await boot();
+  try {
+    assert.ok(await waitFor(() => /讀不到鑲嵌物清單/.test(none.doc.getElementById('shopInlayList').textContent)));
+    assert.ok(none.doc.getElementById('shopInlayList').classList.contains('msg-warn'));
+  } finally {
+    none.close();
   }
 });

@@ -97,3 +97,21 @@ test('matchItems needs the name to end the sentence after a quantifier', () => {
   assert.deepEqual(I.matchItems(items, '一尊明朝古董木雕').map(x => x.name), ['明朝古董木雕']);
   assert.deepEqual(I.matchItems(items, '明朝古董木雕').map(x => x.name), ['明朝古董木雕']);
 });
+
+test('ZAP_INLAYS lists the inlays: the items with a weapon or armour effect, in table order', () => {
+  const items = [
+    item('黑耀石球', 1),
+    item('照妖鏡', 1, { note: '查看他人的EXP，悟性不夠高無法使用' }),
+    item('蜜蠟', 2, { note: '武器：玉蜂毒 +2' }),
+    item('天雷之珠', 5, { note: '防具：防禦 +36' }),
+    item('月耀石', 2, { note: '武器：傷害 +2　防具：防禦力 +3' }),
+  ];
+  assert.deepEqual(I.handleMessage(items, { type: 'ZAP_INLAYS' }), { ok: true, names: ['蜜蠟', '天雷之珠', '月耀石'] });
+});
+
+test('the built-in data has 35 inlays', () => {
+  const data = require('../../catworld-auto-command/zap-data.json');
+  const names = I.inlayNames(data.items);
+  assert.equal(names.length, 35);
+  assert.ok(names.includes('七彩螢石') && names.includes('碧茜'));
+});

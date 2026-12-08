@@ -50,13 +50,17 @@ function describeIdentified(items, sentences, mainWeapon) {
   }));
 }
 
+// 鑲嵌物：無名物品表第 3 張（有武器效果或防具效果的）；商人自動購買的勾選清單用
+const inlayNames = items => items.filter(item => /武器：|防具：/.test(item.note ?? '')).map(item => item.name);
+
 // background 用：回 null 表示不是這個模組的訊息
 function handleMessage(items, message) {
+  if (message?.type === 'ZAP_INLAYS') return { ok: true, names: inlayNames(items) };
   if (message?.type !== 'ZAP_ITEM') return null;
   return { ok: true, results: describeIdentified(items, message.sentences || [], message.mainWeapon) };
 }
 
 globalThis.CatworldZapItems = {
-  WEAPON_TYPES, HAND_WINDOW_MS, itemKey, findIdentified, matchItems, advise, describeIdentified, handleMessage,
+  WEAPON_TYPES, HAND_WINDOW_MS, itemKey, findIdentified, matchItems, advise, describeIdentified, inlayNames, handleMessage,
 };
 })();

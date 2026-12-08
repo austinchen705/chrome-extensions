@@ -20,6 +20,28 @@ const DEFAULT_BUY_NAMES = '無名物品、無名藥草、不知名藥草';
 const BUY_MAX = 20;
 const parseNames = (value, fallback) => String(typeof value === 'string' ? value : fallback).split(/[、,，;；\s]+/).filter(Boolean);
 const buyNames = value => parseNames(value, DEFAULT_BUY_NAMES);
+// 自動購買（設定頁的開關 chrome.storage.local.shopAutoBuy，只有 true 才開，預設關；使用者要求「看到就直接買」）：
+// list 全部列完（最後一頁沒有「未完繼續」，翻頁途中送 buy 會被遊戲當成翻頁的輸入）才把購買名單與勾選的鑲嵌物一次買掉，
+// 從大編號買到小編號，同一次 list 只買一次。單件超過 shopAutoBuyMax（單位 S，缺值 100＝1G，0＝不限）或讀不到價格的不自動買，
+// 摘要附「買 編號」按鈕讓玩家自己決定。鑲嵌物清單來自 zap 無名物品表（background 的 ZAP_INLAYS），取消勾選的名稱存在 shopInlayOff
+const AUTO_BUY_KEY = 'shopAutoBuy';
+const AUTO_BUY_MAX_KEY = 'shopAutoBuyMax';
+const DEFAULT_AUTO_BUY_MAX_SILVER = 100;
+const normalizeAutoBuyMax = value => (Number.isFinite(value) && value >= 0 ? value : DEFAULT_AUTO_BUY_MAX_SILVER);
+const INLAY_OFF_KEY = 'shopInlayOff';
+const LIST_MORE = /未完繼續/;
+// 要自動買的：名稱在購買名單，或是沒取消勾選的鑲嵌物。價格在上限內的從大編號排起、最多 BUY_MAX 個（more 是超過的件數），
+// 超過上限或讀不到價格的放 held
+function autoBuyPlan(items, { names = [], inlays = [], off = [], maxSilver = DEFAULT_AUTO_BUY_MAX_SILVER } = {}) {
+  const wanted = new Set([...names, ...inlays.filter(name => !off.includes(name))]);
+  const limit = maxSilver > 0 ? maxSilver * 100 : Infinity;
+  const matches = items.filter(item => wanted.has(item.name)).sort((a, b) => b.no - a.no);
+  const affordable = matches.filter(item => {
+    const price = parsePrice(item.price);
+    return price !== null && price <= limit;
+  });
+  return { buy: affordable.slice(0, BUY_MAX), more: Math.max(0, affordable.length - BUY_MAX), held: matches.filter(item => !affordable.includes(item)) };
+}
 // 不 check 名單：名稱「含有」其中任何一個詞的商品（例如馬：赤兔馬、白馬、烏黑駒，含「自由行走的花的赤兔馬」）不進批次 check、
 // 也不算沒蒐集或這一頁的件數，只在摘要註明略過幾件。存 chrome.storage.local.shopSkipNames（字串，空字串＝都不略過），缺值用預設
 const SKIP_NAMES_KEY = 'shopSkipNames';
@@ -185,7 +207,7 @@ function summaryLines(result, exp, pages = 1, minSilver = 0) {
 let sender = null;
 const setSender = fn => { sender = typeof fn === 'function' ? fn : null; };
 
-globalThis.CatworldShopCollect = { setSender, BATCH_MAX, BUY_MAX, BUY_NAMES_KEY, DEFAULT_BUY_NAMES, buyNames, SKIP_NAMES_KEY, DEFAULT_SKIP_NAMES, skipNames, MIN_PRICE_KEY, DEFAULT_MIN_SILVER, normalizeMinSilver, parsePrice, formatMoney, checkCost, parseList, entryFrom, withBuiltin, builtinDb, rows, evaluate, checkCommand, summaryLines, DB_KEY, NON_EQUIP_KEY, BUILTIN_NON_EQUIPMENT, nonEquipSet, nonEquipmentNumbers };
+globalThis.CatworldShopCollect = { setSender, BATCH_MAX, BUY_MAX, BUY_NAMES_KEY, DEFAULT_BUY_NAMES, buyNames, AUTO_BUY_KEY, AUTO_BUY_MAX_KEY, DEFAULT_AUTO_BUY_MAX_SILVER, normalizeAutoBuyMax, INLAY_OFF_KEY, autoBuyPlan, SKIP_NAMES_KEY, DEFAULT_SKIP_NAMES, skipNames, MIN_PRICE_KEY, DEFAULT_MIN_SILVER, normalizeMinSilver, parsePrice, formatMoney, checkCost, parseList, entryFrom, withBuiltin, builtinDb, rows, evaluate, checkCommand, summaryLines, DB_KEY, NON_EQUIP_KEY, BUILTIN_NON_EQUIPMENT, nonEquipSet, nonEquipmentNumbers };
 
 const content = typeof document === 'undefined' ? null : document.getElementById('content');
 if (!content || !globalThis.chrome?.storage?.local || !globalThis.CatworldZapMobs || !globalThis.CatworldZapEquipment) return;
@@ -345,6 +367,57 @@ function buyAll(matches) {
   return area;
 }
 
+// 鑲嵌物清單問 background（zap 資料只在那裡載入）；問到就留著，問不到回 null（這次只買購買名單，摘要註明）
+let inlayCache = null;
+async function inlayList() {
+  if (inlayCache) return inlayCache;
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: 'ZAP_INLAYS' });
+    if (reply?.ok && Array.isArray(reply.names)) inlayCache = reply.names;
+  } catch {
+    // background 沒回應：當成讀不到
+  }
+  return inlayCache;
+}
+async function autoBuy(data, items) {
+  const inlays = await inlayList();
+  const plan = autoBuyPlan(items, {
+    names: buyNames(data[BUY_NAMES_KEY]),
+    inlays: inlays ?? [],
+    off: Array.isArray(data[INLAY_OFF_KEY]) ? data[INLAY_OFF_KEY] : [],
+    maxSilver: normalizeAutoBuyMax(data[AUTO_BUY_MAX_KEY]),
+  });
+  const sent = plan.buy.length > 0 && Boolean(sender) && sender(plan.buy.map(item => `buy ${item.no}`).join(';')) !== false;
+  return { ...plan, sent, inlaysMissing: inlays === null };
+}
+// 摘要裡自動購買那一段：還沒列完就說等最後一頁；買了列出送了哪些，沒自動買的（超過上限、讀不到價格）各附一顆「買 編號」
+function autoBuyNote(auto, data) {
+  const area = document.createElement('div');
+  const line = text => {
+    const row = document.createElement('div');
+    row.textContent = text;
+    area.append(row);
+    return row;
+  };
+  if (!auto) {
+    line('自動購買：等 list 全部列完（最後一頁）才買');
+    return area;
+  }
+  if (auto.buy.length) {
+    const total = auto.buy.map(item => parsePrice(item.price)).reduce((sum, price) => sum + price, 0);
+    const names = auto.buy.map(item => `${item.no} ${item.name}`).join('、');
+    line(auto.sent ? `自動購買：已送出 ${auto.buy.length} 個 buy（約 ${formatMoney(total)}）：${names}` : `自動購買：送不出去（找不到送指令的功能）：${names}`);
+  }
+  if (auto.more) line(`還有 ${auto.more} 件超過一次 ${BUY_MAX} 個的上限，買完再 list 一次`);
+  if (auto.inlaysMissing) line('讀不到鑲嵌物清單（重新整理遊戲頁再試），這次只買購買名單裡的');
+  if (auto.held.length) {
+    const max = normalizeAutoBuyMax(data[AUTO_BUY_MAX_KEY]);
+    line(`沒有自動買（${max > 0 ? `單件超過 ${formatMoney(max * 100)} 或` : ''}讀不到價格），要買自己按：`);
+    auto.held.forEach(item => area.append(buyOne({ no: item.no, name: item.name, price: parsePrice(item.price) })));
+  }
+  return area.childNodes.length ? area : null;
+}
+
 function showSummary(items, data, db, pages = 1) {
   const exp = readExp();
   const minSilver = normalizeMinSilver(data.shopMinPrice);
@@ -360,8 +433,13 @@ function showSummary(items, data, db, pages = 1) {
   if (result.unknownItems.length) {
     box.append(batchControls('還沒蒐集的', result.unknownItems));
   }
-  const matches = items.filter(item => buyNames(data[BUY_NAMES_KEY]).includes(item.name));
-  if (matches.length) box.append(buyAll(matches));
+  if (data[AUTO_BUY_KEY] === true) {
+    const note = autoBuyNote(session.auto, data);
+    if (note) box.append(note);
+  } else {
+    const matches = items.filter(item => buyNames(data[BUY_NAMES_KEY]).includes(item.name));
+    if (matches.length) box.append(buyAll(matches));
+  }
   place(box);
   return box;
 }
@@ -369,7 +447,7 @@ function showSummary(items, data, db, pages = 1) {
 // 併進目前這一次；超過 SESSION_MS 沒新的頁也重新開始。每一頁的摘要是累計的，新的出現時舊的那塊拿掉，這樣批次按鈕只有最新的一組
 const LIST_HEADER = /商人現在有賣以下貨物/;
 const SESSION_MS = 10 * 60 * 1000;
-let session = { items: new Map(), pages: 0, at: 0, box: null };
+let session = { items: new Map(), pages: 0, at: 0, box: null, auto: null };
 
 // 批次 check 彙整：玩家按了確認送出之後（beginBatch），收到的 check 結果照常記進資料庫，但不再一條一條回報，
 // 全部收到（或 BATCH_QUIET_MS 沒有新的回應）才印一塊彙整，只列推薦的（比現在好或屬性達門檻），其他只計件數
@@ -445,7 +523,7 @@ async function flush() {
   timer = null;
   armedUntil = 0;
   try {
-    const data = await chrome.storage.local.get([DB_KEY, NON_EQUIP_KEY, MIN_PRICE_KEY, BUY_NAMES_KEY, SKIP_NAMES_KEY, 'zapFeatures', 'wornEquipment', 'mainWeapon', 'equipmentKeep', 'equipmentScore']);
+    const data = await chrome.storage.local.get([DB_KEY, NON_EQUIP_KEY, MIN_PRICE_KEY, BUY_NAMES_KEY, SKIP_NAMES_KEY, AUTO_BUY_KEY, AUTO_BUY_MAX_KEY, INLAY_OFF_KEY, 'zapFeatures', 'wornEquipment', 'mainWeapon', 'equipmentKeep', 'equipmentScore']);
     if (data.zapFeatures?.shop !== true) return;
     let db = data[DB_KEY] || {};
     const at = text.search(CHECK_PHRASE);
@@ -475,10 +553,13 @@ async function flush() {
     const items = parseList(text);
     if (items.length) {
       const now = Date.now();
-      if (LIST_HEADER.test(text) || now - session.at > SESSION_MS) session = { items: new Map(), pages: 0, at: now, box: null };
+      if (LIST_HEADER.test(text) || now - session.at > SESSION_MS) session = { items: new Map(), pages: 0, at: now, box: null, auto: null };
       items.forEach(item => session.items.set(item.no, item));
       session.pages += 1;
       session.at = now;
+      // 自動購買：最後一頁（最後一個商品之後沒有「未完繼續」）出來才買，同一次 list 只買一次
+      const last = text.slice(text.lastIndexOf('價格'));
+      if (data[AUTO_BUY_KEY] === true && !session.auto && !LIST_MORE.test(last)) session.auto = await autoBuy(data, [...session.items.values()]);
       session.box?.remove();
       session.box = showSummary([...session.items.values()].sort((a, b) => a.no - b.no), data, withBuiltin(db), session.pages);
     }

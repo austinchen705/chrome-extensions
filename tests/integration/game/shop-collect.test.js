@@ -905,3 +905,111 @@ ui('the built-in non-equipment names are skipped without having been checked, an
     page.close();
   }
 });
+
+// 自動購買：設定頁開關（shopAutoBuy）開了，list 全部列完就把購買名單與勾選的鑲嵌物一次買掉
+const INLAYS = ['月耀石', '七彩螢石', '蜜蠟'];
+const inlayBackground = message => (message.type === 'ZAP_INLAYS' ? { ok: true, names: INLAYS } : {});
+const AUTO_LIST = [
+  '商人現在有賣以下貨物：',
+  ' 4 烈火棍                價格：1G40S     5 不知名藥草            價格：2S     ',
+  ' 12 月耀石               價格：80S      23 包子                 價格：30C    ',
+  ' 30 無名物品             價格：3S       31 七彩螢石             價格：2G     ',
+].join('\n');
+const autoPage = async (store = {}) => {
+  const page = await boot({ scale: SCALE, respond: inlayBackground });
+  seed(page);
+  Object.assign(page.store, { shopAutoBuy: true }, store);
+  const sent = [];
+  page.w.CatworldShopCollect.setSender(text => { sent.push(text); return true; });
+  return { page, sent };
+};
+
+ui('auto buy: once the list is complete, the buy names and the inlays under the price cap are bought at once, largest number first', async () => {
+  const { page, sent } = await autoPage();
+  try {
+    page.output(`<span>${AUTO_LIST}</span>`);
+    assert.ok(await waitFor(() => sent.length === 1, 2000), 'bought without a click');
+    assert.deepEqual(sent, ['buy 30;buy 12;buy 5'], '七彩螢石 is 2G, over the default 1G cap; 包子 and 烈火棍 are not wanted');
+    assert.ok(await waitFor(() => shopBox(page), 2000));
+    assert.match(shopBox(page).textContent, /自動購買：已送出 3 個 buy（約 85S）：30 無名物品、12 月耀石、5 不知名藥草/);
+    assert.equal(buyButton(page), undefined, 'no manual buy-all button when buying automatically');
+    assert.match(shopBox(page).textContent, /沒有自動買（單件超過 1G 或讀不到價格）/);
+    assert.ok(buttonOf(page, '買 31 七彩螢石'), 'the one over the cap gets its own buy button');
+  } finally {
+    page.close();
+  }
+});
+
+ui('auto buy waits for the last page: nothing is sent while 未完繼續 is showing, then both pages are bought together', async () => {
+  const { page, sent } = await autoPage({ shopBuyNames: '甲劍、丙劍' });
+  try {
+    page.output(`<span>${PAGE_ONE}</span>`);
+    assert.ok(await waitFor(() => shopBox(page), 2000));
+    await sleep(100);
+    assert.deepEqual(sent, [], 'the game is waiting for ENTER, a buy now would be taken as page input');
+    assert.match(shopBox(page).textContent, /等 list 全部列完/);
+    page.output(`<span>${PAGE_TWO}</span>`);
+    assert.ok(await waitFor(() => sent.length === 1, 2000));
+    assert.deepEqual(sent, ['buy 3;buy 1']);
+  } finally {
+    page.close();
+  }
+});
+
+ui('auto buy: a price cap of 0 means no cap, and unticked inlays are not bought', async () => {
+  const { page, sent } = await autoPage({ shopAutoBuyMax: 0, shopInlayOff: ['月耀石'] });
+  try {
+    page.output(`<span>${AUTO_LIST}</span>`);
+    assert.ok(await waitFor(() => sent.length === 1, 2000));
+    assert.deepEqual(sent, ['buy 31;buy 30;buy 5']);
+  } finally {
+    page.close();
+  }
+});
+
+ui('auto buy happens once per list: the same list again without its header buys nothing, a new list buys again', async () => {
+  const { page, sent } = await autoPage();
+  try {
+    page.output(`<span>${AUTO_LIST}</span>`);
+    assert.ok(await waitFor(() => sent.length === 1, 2000));
+    page.output(`<span>${AUTO_LIST.split('\n').slice(1).join('\n')}</span>`);
+    await sleep(150);
+    assert.equal(sent.length, 1, 'a repaint of the same list is not bought again');
+    page.output(`<span>${AUTO_LIST}</span>`);
+    assert.ok(await waitFor(() => sent.length === 2, 2000), 'a new list (with its header) is bought again');
+  } finally {
+    page.close();
+  }
+});
+
+ui('auto buy off (the default): nothing is sent by itself and the buy-all button stays', async () => {
+  const page = await boot({ scale: SCALE, respond: inlayBackground });
+  try {
+    seed(page);
+    const sent = [];
+    page.w.CatworldShopCollect.setSender(text => { sent.push(text); return true; });
+    page.output(`<span>${AUTO_LIST}</span>`);
+    assert.ok(await waitFor(() => shopBox(page), 2000));
+    await sleep(100);
+    assert.deepEqual(sent, []);
+    assert.match(buyButton(page).textContent, /買全部符合的 2 件/, 'the button still covers only the buy names');
+  } finally {
+    page.close();
+  }
+});
+
+ui('auto buy without the inlay list buys only the buy names and says the inlays could not be read', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    seed(page);
+    page.store.shopAutoBuy = true;
+    const sent = [];
+    page.w.CatworldShopCollect.setSender(text => { sent.push(text); return true; });
+    page.output(`<span>${AUTO_LIST}</span>`);
+    assert.ok(await waitFor(() => sent.length === 1, 2000));
+    assert.deepEqual(sent, ['buy 30;buy 5']);
+    assert.ok(await waitFor(() => /讀不到鑲嵌物清單/.test(shopBox(page)?.textContent ?? ''), 2000));
+  } finally {
+    page.close();
+  }
+});
