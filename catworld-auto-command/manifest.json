@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.194.0",
+  "version": "1.195.0",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
@@ -123,6 +123,8 @@
         "assets/battle-ginkgo.png",
         "assets/enemy-unknown.png",
         "assets/red-flower-henchman.png",
+        "assets/red-flower-member.png",
+        "assets/red-flower-senior.png",
         "assets/nearby-players.png",
         "assets/player-horse-tired-practice.png",
         "assets/player-horse-tired-combat.png",

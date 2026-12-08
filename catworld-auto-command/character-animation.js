@@ -247,7 +247,7 @@ function sceneForRoom(room) {
   const hash = [...room.key].reduce((value, ch) => (value * 31 + ch.charCodeAt(0)) >>> 0, 0);
   return hash % 2 ? 'mountain' : 'forest';
 }
-function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', tombMonsterUrl = '', factionMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '', nearbyPlayersUrl = '', redFlowerHenchmanUrl = '' } = {}) {
+function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', tombMonsterUrl = '', factionMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '', nearbyPlayersUrl = '', redFlowerHenchmanUrl = '', redFlowerMemberUrl = '', redFlowerSeniorUrl = '' } = {}) {
   const doc = root.ownerDocument || root;
   const make = (tag, text) => { const node = doc.createElement(tag); if (text) node.textContent = text; return node; };
   const style = make('style', STYLE);
@@ -421,13 +421,15 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     const isHenchman = /(?:囉嘍|嘍囉)/.test(name)
       && (/紅花會/.test(name) || /^(?:囉嘍|嘍囉)$/.test(name.trim()) || /^red pupil$/i.test(String(opponent?.id || '').trim()))
       && redFlowerHenchmanUrl;
-    const url = isHenchman || [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl, factionMonsterUrl][Number(sheet)];
+    const isRedFlower = /紅花會/.test(name) || /^red pupil$/i.test(String(opponent?.id || '').trim()) || /^(?:高級幫眾|幫眾)$/.test(name.trim());
+    const specialUrl = isHenchman || (isRedFlower && (/高級幫眾/.test(name) ? redFlowerSeniorUrl : /幫眾/.test(name) ? redFlowerMemberUrl : ''));
+    const url = specialUrl || [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl, factionMonsterUrl][Number(sheet)];
     enemy.dataset.kind = kind;
-    const known = Boolean(isHenchman || (entry && url));
+    const known = Boolean(specialUrl || (entry && url));
     const artUrl = known ? url : unknownMonsterUrl;
     enemyArt.style.backgroundImage = artUrl ? `url("${artUrl}")` : 'none';
-    enemyArt.style.backgroundSize = known && !isHenchman ? `384px ${sheet === 6 ? 640 : sheet && sheet < 5 ? 512 : 256}px` : 'contain';
-    enemyArt.style.backgroundPosition = known && !isHenchman ? `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px` : 'center';
+    enemyArt.style.backgroundSize = known && !specialUrl ? `384px ${sheet === 6 ? 640 : sheet && sheet < 5 ? 512 : 256}px` : 'contain';
+    enemyArt.style.backgroundPosition = known && !specialUrl ? `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px` : 'center';
     enemyArt.textContent = artUrl ? '' : '外觀待補';
     enemyArt.setAttribute('role', 'img');
     enemyArt.setAttribute('aria-label', known ? `${name}（外觀示意）` : artUrl ? `${name}（通用小怪）` : '外觀待補');
