@@ -2,7 +2,9 @@
 
 `character-animation.js` 的 `attach(root, imageUrl, monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl, factionMonsterUrl, sceneUrl, appearances, { scenes, unknownMonsterUrl, nearbyPlayersUrl })` 建立可收合的面板區塊，回傳 `setWeapon`、`setAppearance`、`render`、`setMotion`。沿用主要武器設定，區塊內的切換不改裝備設定；浮動面板將外觀、武器、播放選擇保存到 characterAnimationPreferences，重新整理後恢復，尚未手動選武器時沿用主要武器。素材 `assets/characters.png` 為八欄六列，六列依序是劍、刀、杖、鞭、拳套、暗器；前四欄練功，後四欄戰鬥，用 CSS steps 播放。
 
-待機與練功時，`renderPanel` 以 `CatworldMapCollect.currentRoom` 取得所在房間，再用巡怪共用的 `mapPlayers` 讀同房玩家；戰鬥時隱藏。最多畫三個 50×84px 的武林小角色，有同房玩家時主角縮至 0.8 倍騰出空間，人數超出時顯示 `+N`；角色標籤只在滑鼠移入或鍵盤／觸控聚焦時出現，避免名稱常駐擠滿場景。遊戲目前的 map 名單只有玩家 ID，沒有名稱，因此標籤暫時顯示 ID；render 傳入 `{ id, name }` 時才會優先顯示名稱。`assets/nearby-players.png` 是三個概念角色的橫向圖集，列入動畫素材下載清單與 web-accessible 資源。
+待機與練功時，`renderPanel` 以 `CatworldMapCollect.currentRoom` 取得所在房間，再用巡怪共用的 `mapPlayers` 讀同房玩家；戰鬥時隱藏。最多畫三個等比例顯示的武林小角色，主角維持原本大小，人數超出時顯示 `+N`；角色標籤只在滑鼠移入或鍵盤／觸控聚焦時出現。遊戲目前的 map 名單只有玩家 ID，沒有名稱，因此標籤暫時顯示 ID；render 傳入 `{ id, name }` 時優先顯示名稱。`assets/nearby-players.png` 是三個概念角色的橫向圖集。
+
+區域名稱含「銀杏」或依房間鍵分配到銀杏林的森林格子使用 `battle-ginkgo.png`，圖片尚未取得時回退森林。銀杏林在待機或練功且動畫開啟時飄落銀杏葉。紅花會囉嘍使用 `red-flower-henchman.png`，素材未取得時沿用紅花會幫眾圖。一般特攻維持角色原有比例和位置。
 
 Mukoda 的坐騎依 `l` 輸出中 `(mukoda)` 識別字前的角色列自動判斷；Mukoda、猴大、小馬怪、筍大與 Fenrir 都會在選中的外觀下切到對應的四種坐騎八欄六列圖集，沿用六種武器列順序；預設外觀不切換騎乘圖。Mukoda 的黃色中等狀態與紅色快昏倒圖保留站立姿勢並使用清晰圖集，沒有支援的坐騎或 `l` 輸出顯示下馬時回到步行圖集；`sc` 的人物名稱列不會更新坐騎狀態。四種坐騎不顯示為外觀選項；preview 的「騎乘預覽」控制只模擬偵測結果。圖集列入 `character-assets.js` 下載清單與 `manifest.json` web-accessible 資源，發布到 `catworld-assets` 分支。
 

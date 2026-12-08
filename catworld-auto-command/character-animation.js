@@ -56,7 +56,7 @@ const ENEMIES = [
   ['big-slug', /大蛞蝓|\bbig slug\b/i, 4, 6],
   ['desert-amoeba', /沙漠變形蟲|\bbug\b/i, 5, 6],
   ['blood-leech', /吸血水蛭|\bbloodsucker leech\b/i, 6, 6],
-  ['red-flower-society', /紅花會.*(?:囉嘍|幫眾|高級幫眾)|\bred pupil\b/i, 7, 6],
+  ['red-flower-society', /紅花會.*(?:囉嘍|嘍囉|幫眾|高級幫眾)|\bred pupil\b/i, 7, 6],
   ['mongol-general', /征南大將軍 蒙古將軍/i, 8, 6],
   ['stone-statue', /石像|\bstone\s*$/i, 9, 6],
   ['xiake-servant', /俠客島 僕人/i, 10, 6],
@@ -178,16 +178,20 @@ const STYLE = `
 .cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
 /* 高度固定：對手名字換行或出現、消失都不改變面板高度，貼在畫面底部的浮動面板才不會上下跳 */
 .cw-character-stage { position:relative; height:176px; box-sizing:border-box; }
-.cw-character-stage[data-nearby="true"] { justify-content:flex-start; }
-.cw-character-stage[data-nearby="true"] .cw-character-sprite { transform:scale(.8); transform-origin:left bottom; margin-right:-32px; }
-.cw-nearby-players { display:flex; flex:0 0 150px; height:90px; align-items:flex-end; justify-content:flex-start; gap:0; position:relative; }
+.cw-character-stage[data-nearby="true"] { justify-content:center; }
+.cw-nearby-players { display:flex; flex:0 0 auto; height:90px; align-items:flex-end; justify-content:flex-start; gap:0; position:relative; }
 .cw-nearby-players[hidden] { display:none; }
-.cw-nearby-player { display:block; flex:0 0 50px; width:50px; height:84px; margin-left:0; padding:0; border:0; background-color:transparent; background-repeat:no-repeat; background-size:300% 100%; pointer-events:auto; position:relative; }
+.cw-nearby-player { display:block; flex:0 0 68px; width:68px; height:84px; margin-left:0; padding:0; border:0; background-color:transparent; background-repeat:no-repeat; background-size:auto 100%; pointer-events:auto; position:relative; }
 .cw-nearby-player:first-child { margin-left:0; }
 .cw-nearby-player:hover, .cw-nearby-player:focus { z-index:2; }
 .cw-nearby-name { display:none; position:absolute; left:50%; bottom:100%; transform:translateX(-50%); white-space:nowrap; padding:2px 5px; color:#fff; background:#17212dee; border:1px solid #ffffff66; border-radius:4px; font:11px Arial,sans-serif; }
 .cw-nearby-player:hover .cw-nearby-name, .cw-nearby-player:focus .cw-nearby-name { display:block; }
-.cw-nearby-count { position:absolute; top:-2px; right:-2px; border:1px solid #ffffff88; border-radius:12px; padding:3px 4px; color:#fff; background:#17212ddd; font:700 11px Arial,sans-serif; text-align:center; }
+.cw-nearby-count { position:absolute; top:-16px; right:0; border:1px solid #ffffff88; border-radius:12px; padding:3px 4px; color:#fff; background:#17212ddd; font:700 11px Arial,sans-serif; text-align:center; }
+.cw-character[open][data-animate="true"]:not([data-mode="combat"]) .cw-character-stage[data-scene="ginkgo"]::before,
+.cw-character[open][data-animate="true"]:not([data-mode="combat"]) .cw-character-stage[data-scene="ginkgo"]::after { content:""; position:absolute; z-index:3; pointer-events:none; width:24px; height:25px; clip-path:polygon(49% 100%,47% 69%,38% 67%,28% 74%,17% 77%,9% 68%,3% 52%,4% 35%,10% 19%,18% 8%,27% 4%,35% 6%,50% 33%,61% 4%,72% 3%,82% 12%,91% 25%,97% 42%,97% 58%,90% 68%,80% 69%,65% 64%,54% 67%,52% 70%,52% 100%); background:repeating-conic-gradient(from 220deg at 50% 68%,#a44a16 0deg 2deg,#e99827 3deg 13deg,#f5c452 14deg 18deg); opacity:0; animation:cw-leaf-drift 5s linear infinite; }
+.cw-character-stage[data-scene="ginkgo"]::before { left:48%; top:4px; }
+.cw-character-stage[data-scene="ginkgo"]::after { left:76%; top:4px; animation-delay:-1.5s !important; }
+@keyframes cw-leaf-drift { 0% {opacity:0;transform:translate(0,0) rotate(-25deg)} 8%,80% {opacity:1} 25% {transform:translate(10px,16px) rotate(35deg)} 50% {transform:translate(2px,35px) rotate(-15deg)} 75% {transform:translate(14px,54px) rotate(50deg)} 90%,100% {opacity:0;transform:translate(8px,70px) rotate(80deg)} }
 .cw-character[data-vital="tired"] .cw-character-sprite:not([data-vital-art="true"]):not([data-upright="true"]) { filter:saturate(.7); rotate:-4deg; }
 .cw-character[data-vital="tired"] .cw-character-sprite[data-upright="true"] { filter:saturate(.7); }
 .cw-character[data-vital="faint"] .cw-character-sprite:not([data-vital-art="true"]):not([data-upright="true"]) { filter:saturate(.4); rotate:-12deg; }
@@ -219,8 +223,8 @@ const STYLE = `
   75% {background-position:-480px -362px}
   87.5%,100% {background-position:-480px -362px}
 }
-.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"] { position:relative; z-index:2; transform-origin:center bottom; animation:cw-combat .72s steps(4) infinite,cw-generic-lunge .65s ease-out 1 forwards; transform:translateX(0) scale(var(--generic-attack-scale,var(--character-scale,1))); }
-.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"][data-generic-attack="true"] { animation:cw-eight .96s steps(8) infinite,cw-generic-lunge .65s ease-out 1 forwards; }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"] { position:relative; z-index:2; transform-origin:center bottom; animation:cw-combat .72s steps(4) infinite; transform:scale(var(--character-scale,1)); }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"][data-generic-attack="true"] { animation:cw-eight .96s steps(8) infinite; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"]::after { content:""; position:absolute; z-index:3; left:72px; top:48px; width:82px; height:76px; opacity:0; pointer-events:none; filter:drop-shadow(0 0 4px #ffc950); animation:cw-generic-flash .65s ease-out 1 forwards; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="劍"]::after,
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="刀"]::after { background:linear-gradient(135deg,transparent 40%,#fff 44%,#ffd257 49%,#ff8d27 53%,transparent 58%); clip-path:polygon(0 80%,70% 0,100% 0,28% 100%); }
@@ -229,21 +233,21 @@ const STYLE = `
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="鞭"]::after { background:radial-gradient(ellipse at 8% 86%,transparent 48%,#fff 52%,#ffc950 58%,transparent 64%); }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="拳套"]::after { left:82px; top:58px; width:58px; height:58px; background:radial-gradient(circle at 60% 45%,#fff 0 8%,#ffe083 13%,#ff9e35 24%,transparent 58%); }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-generic-attack="true"][data-special-weapon="暗器"]::after { background:radial-gradient(circle at 72% 28%,#fff 0 3px,#ffc950 5px,transparent 8px),radial-gradient(circle at 82% 50%,#fff 0 3px,#ffc950 5px,transparent 8px),radial-gradient(circle at 68% 72%,#fff 0 3px,#ffc950 5px,transparent 8px); }
-@keyframes cw-generic-lunge { 0%,100% {transform:translateX(0) scale(var(--generic-attack-scale,var(--character-scale,1)))} 38% {transform:translateX(12px) scale(var(--generic-attack-scale,var(--character-scale,1)))} }
 @keyframes cw-generic-flash { 0%,35% {opacity:0;transform:translate(-12px,8px) scale(.65)} 42% {opacity:1;transform:translate(0) scale(1)} 66% {opacity:.8;transform:translate(15px,-3px) scale(1.08)} 100% {opacity:0;transform:translate(28px,-8px) scale(1.15)} }
 `;
 function sceneForRoom(room) {
   const name = room?.areaName || '';
+  if (/銀杏/.test(name)) return 'ginkgo';
   if (/洞|窟|墓|地牢|地下/.test(name)) return 'cave';
   if (/寺|廟|宮|殿|館|客棧|書院/.test(name)) return 'indoor';
   if (/城|鎮|村|市|街|莊/.test(name)) return 'town';
   if (/山|峰|嶺|崖|谷/.test(name)) return 'mountain';
-  if (/林|森|竹|草|野/.test(name) || !room?.key) return 'forest';
+  if (/林|森|竹|草|野/.test(name) || !room?.key) return room?.key && [...room.key].reduce((value, ch) => (value * 31 + ch.charCodeAt(0)) >>> 0, 0) % 2 ? 'ginkgo' : 'forest';
   // 沒有逐格地形資料時，以房間鍵固定分配戶外示意背景，更新畫面不會隨機跳動。
   const hash = [...room.key].reduce((value, ch) => (value * 31 + ch.charCodeAt(0)) >>> 0, 0);
   return hash % 2 ? 'mountain' : 'forest';
 }
-function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', tombMonsterUrl = '', factionMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '', nearbyPlayersUrl = '' } = {}) {
+function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMonsterUrl = '', commonMonsterUrl = '', wildMonsterUrl = '', tombMonsterUrl = '', factionMonsterUrl = '', sceneUrl = '', appearances = {}, { scenes = {}, unknownMonsterUrl = '', nearbyPlayersUrl = '', redFlowerHenchmanUrl = '' } = {}) {
   const doc = root.ownerDocument || root;
   const make = (tag, text) => { const node = doc.createElement(tag); if (text) node.textContent = text; return node; };
   const style = make('style', STYLE);
@@ -339,7 +343,6 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     specialAttackTimer = null;
     delete sprite.dataset.specialAttack;
     delete sprite.dataset.genericAttack;
-    sprite.style.removeProperty('--generic-attack-scale');
     sprite.style.backgroundSize = '';
     sprite.style.backgroundPosition = '';
     updateAtlas();
@@ -351,10 +354,6 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     finishSpecialAttack();
     if (!url) {
       sprite.dataset.genericAttack = 'true';
-      const appearance = appearanceSelect.value;
-      const scale = Number.parseFloat(sprite.style.getPropertyValue('--character-scale')) || 1;
-      const attackScale = appearance === '猴大' ? 0.95 : scale;
-      sprite.style.setProperty('--generic-attack-scale', String(attackScale));
       specialAttackTimer = setTimeout(finishSpecialAttack, 800);
       return true;
     }
@@ -366,7 +365,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     return true;
   }
   sprite.addEventListener('animationend', event => {
-    if (event.animationName === 'cw-special-attack' || event.animationName === 'cw-generic-lunge') finishSpecialAttack();
+    if (event.animationName === 'cw-special-attack') finishSpecialAttack();
   });
   function render({ combat = false, practice = false, paused = false, fainted = false, opponent = null, room = null, qi = null, nearbyPlayers = [] } = {}) {
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
@@ -378,8 +377,8 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     updateAtlas();
     setWeapon(select.value);
     const scene = sceneForRoom(room);
-    const background = scenes[scene] || sceneUrl;
-    stage.dataset.scene = scene;
+    const background = scenes[scene] || (scene === 'ginkgo' ? scenes.forest : '') || sceneUrl;
+    stage.dataset.scene = scene === 'ginkgo' && !scenes.ginkgo ? 'forest' : scene;
     const backgroundImage = background ? `url("${background}")` : '';
     if (stage.style.backgroundImage !== backgroundImage) stage.style.backgroundImage = backgroundImage;
     const presentPlayers = Array.isArray(nearbyPlayers) ? nearbyPlayers : [];
@@ -419,13 +418,16 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     enemyName.title = name;
     const entry = ENEMIES.find(([, pattern]) => pattern.test(`${name} ${opponent?.id || ''}`));
     const [kind, , frame = 0, sheet = 0] = entry || ['unknown'];
-    const url = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl, factionMonsterUrl][Number(sheet)];
+    const isHenchman = /(?:囉嘍|嘍囉)/.test(name)
+      && (/紅花會/.test(name) || /^(?:囉嘍|嘍囉)$/.test(name.trim()) || /^red pupil$/i.test(String(opponent?.id || '').trim()))
+      && redFlowerHenchmanUrl;
+    const url = isHenchman || [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl, factionMonsterUrl][Number(sheet)];
     enemy.dataset.kind = kind;
-    const known = entry && url;
+    const known = Boolean(isHenchman || (entry && url));
     const artUrl = known ? url : unknownMonsterUrl;
     enemyArt.style.backgroundImage = artUrl ? `url("${artUrl}")` : 'none';
-    enemyArt.style.backgroundSize = known ? `384px ${sheet === 6 ? 640 : sheet && sheet < 5 ? 512 : 256}px` : 'contain';
-    enemyArt.style.backgroundPosition = known ? `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px` : 'center';
+    enemyArt.style.backgroundSize = known && !isHenchman ? `384px ${sheet === 6 ? 640 : sheet && sheet < 5 ? 512 : 256}px` : 'contain';
+    enemyArt.style.backgroundPosition = known && !isHenchman ? `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px` : 'center';
     enemyArt.textContent = artUrl ? '' : '外觀待補';
     enemyArt.setAttribute('role', 'img');
     enemyArt.setAttribute('aria-label', known ? `${name}（外觀示意）` : artUrl ? `${name}（通用小怪）` : '外觀待補');
