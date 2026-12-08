@@ -9,6 +9,11 @@
     "sha256": "5b0e0b177f4d3698e33f37797e7246afec310a7855de787d69fb1c38be0d7678",
     "size": 105214
   },
+  "battle-ginkgo": {
+    "file": "battle-ginkgo.webp",
+    "sha256": "03d7f0f0e5f606edeb3bb4045af20616accbb167547b7e05135d1a6685d5cb14",
+    "size": 389728
+  },
   "battle-indoor": {
     "file": "battle-indoor.webp",
     "sha256": "7c1b4d93f9c123b40f59edfccb7f428c718337a243f9256caa5486876b7db8d2",
@@ -318,5 +323,10 @@
     "file": "players-special.webp",
     "sha256": "d90d09bab0643a1185dce6398e6f1075f23396d1c15657f6bc45ab3712fd80b2",
     "size": 877948
+  },
+  "red-flower-henchman": {
+    "file": "red-flower-henchman.webp",
+    "sha256": "8c22183964aafec5f61e383e65af78c331d6e74a8863e7aecbb4437d1475c004",
+    "size": 145016
   }
 }
