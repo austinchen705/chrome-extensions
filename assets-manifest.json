@@ -328,5 +328,15 @@
     "file": "red-flower-henchman.webp",
     "sha256": "8c22183964aafec5f61e383e65af78c331d6e74a8863e7aecbb4437d1475c004",
     "size": 145016
+  },
+  "red-flower-member": {
+    "file": "red-flower-member.webp",
+    "sha256": "dbfd6571fe282d1c0df9ed5910bee5bf05b9a82d94ab02ab110c09a9af37dca2",
+    "size": 140978
+  },
+  "red-flower-senior": {
+    "file": "red-flower-senior.webp",
+    "sha256": "16c19d837e519158c0e1a061874ac1c52154e6270244376920b9bc2c342dba53",
+    "size": 173960
   }
 }
