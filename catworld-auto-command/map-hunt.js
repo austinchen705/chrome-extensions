@@ -111,7 +111,7 @@ const FIELDS = [
   { key: 'specialCommand', group: 'special', show: full, row: 'special', label: '特攻指令', hint: '可空，可以是你的別名；等特攻冷卻條跑完、角色不忙碌才送', type: 'text', default: '' },
   { key: 'specialIntervalSec', group: 'special', show: full, row: 'special', label: '最小間隔（秒）', type: 'number', default: 10, min: 1, max: 600 },
   { key: 'specialOnce', group: 'special', show: full, label: '每隻怪只放一次特攻', hint: '開＝每隻怪的一場戰鬥最多送一次特攻，下一隻再送一次；被圍攻（好幾隻在打你）不受這個限制，照最小間隔一直送。被拒或忙碌沒送出去不算，等到送得出去才送；關＝照最小間隔一直送', type: 'select', options: ON_OFF, default: 'off' },
-  { key: 'openerHasSpecial', group: 'special', show: full, label: '開打時一起放特攻', hint: '別名已含＝開打指令（例如別名裡帶 pf）本身會放特攻；自動包成 do＝開打時送「do 開打指令 順位, 特攻指令」一次送出，不用自己設別名（特攻冷卻條還在跑、或特攻指令含 ; 或 @等待 時不包，照一般開打，冷卻條跑完馬上補送特攻）。兩種都是：送出後 3 秒內看到特攻冷卻條在跑，就當這場特攻放過了；3 秒內沒跑，就補送一次上面的特攻指令（之後照「每場只放一次」或最小間隔）。補刀、拒戰改 kill、逾時重送、被圍攻都不包', type: 'select', options: [['off', '關'], ['on', '別名已含'], ['do', '自動包成 do']], default: 'off' },
+  { key: 'openerHasSpecial', group: 'special', show: full, label: '開打時一起放特攻', hint: '別名已含＝開打指令（例如別名裡帶 pf）本身會放特攻；自動包成 do＝開打時送「do 開打指令 順位,特攻指令」一次送出（逗號後面不能有空格），不用自己設別名（特攻冷卻條還在跑、或特攻指令含 ; 或 @等待 時不包，照一般開打，冷卻條跑完馬上補送特攻）。兩種都是：送出後 3 秒內看到特攻冷卻條在跑，就當這場特攻放過了；3 秒內沒跑，就補送一次上面的特攻指令（之後照「每場只放一次」或最小間隔）。補刀、拒戰改 kill、逾時重送、被圍攻都不包', type: 'select', options: [['off', '關'], ['on', '別名已含'], ['do', '自動包成 do']], default: 'off' },
   { key: 'healMode', group: 'heal', label: '補氣方式', type: 'select', options: [['eat', '吃藥'], ['rest', '自己回']], default: 'eat' },
   { key: 'ginBelow', group: 'heal', row: 'gin', label: '精低於 %', hint: '0＝不看', type: 'number', default: 0, min: 0, max: 99 },
   { key: 'ginCommand', group: 'heal', row: 'gin', label: '精低時的指令', hint: '空白＝不看', type: 'text', default: '' },
@@ -1086,7 +1086,7 @@ function create(deps) {
       const doMode = !finishing && state.settings.openerHasSpecial === 'do' && Boolean(special);
       const wrap = doMode && !/[;；]|@等待/.test(special) && !deps.cooling?.('perform');
       const opener = aim(finishing ? finishCmd() : noFight ? killCmd() : fightCmd(), mob);
-      if (!deps.send(wrap ? `do ${opener}, ${special}` : opener)) finish('指令送不出去，已停止', { alert: true });
+      if (!deps.send(wrap ? `do ${opener},${special}` : opener)) finish('指令送不出去，已停止', { alert: true });
       else if (wrap || (!finishing && state.settings.openerHasSpecial === 'on' && special)) { state.fight.openerAt = state.ticks; state.fight.openerPending = true; state.fight.openerBarRunning = Boolean(deps.cooling?.('perform')); }
       else if (doMode) state.fight.topUp = '冷卻條還在跑或特攻是巨集，開打沒包特攻';
     });

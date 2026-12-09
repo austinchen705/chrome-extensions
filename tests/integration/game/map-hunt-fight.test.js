@@ -625,13 +625,13 @@ ui('opener special do: the opener goes out as one do with the special, and no se
     page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 1, specialOnce: 'on', openerHasSpecial: 'do' };
     const bar = performBar(page);
     const script = command => {
-      if (command === `do ${FIGHT}, pt`) { say(page, '你揮拳打中測試怪。'); bar.running = true; setTimeout(() => { bar.running = false; }, 60); return true; }
+      if (command === `do ${FIGHT},pt`) { say(page, '你揮拳打中測試怪。'); bar.running = true; setTimeout(() => { bar.running = false; }, 60); return true; }
       return false;
     };
     const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script });
     await pick(page, MOB);
     click(page, '.hstart');
-    assert.ok(await waitFor(() => countOf(game, `do ${FIGHT}, pt`) >= 1, 4000), 'the opener is wrapped in do');
+    assert.ok(await waitFor(() => countOf(game, `do ${FIGHT},pt`) >= 1, 4000), 'the opener is wrapped in do');
     await sleep(600);
     assert.equal(countOf(game, FIGHT), 0, 'no bare fight');
     assert.equal(countOf(game, 'pt'), 0, 'no separate special');
@@ -656,7 +656,7 @@ ui('opener special do: with the bar still running from the last fight the opener
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => countOf(game, FIGHT) >= 1, 4000), 'a bare fight goes out');
-    assert.equal(countOf(game, `do ${FIGHT}, pt`), 0, 'not wrapped while the bar runs');
+    assert.equal(countOf(game, `do ${FIGHT},pt`), 0, 'not wrapped while the bar runs');
     await sleep(300);
     assert.equal(countOf(game, 'pt'), 0, 'nothing while the bar runs');
     bar.running = false;
