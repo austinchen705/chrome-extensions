@@ -617,6 +617,78 @@ ui('opener special: a bar that stops and runs again inside the window means the 
   }
 });
 
+// 自動包成 do（openerHasSpecial: 'do'）：開打和特攻包成一個 do 一起送，不用自己設別名
+ui('opener special do: the opener goes out as one do with the special, and no separate special follows when the bar runs', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 1, specialOnce: 'on', openerHasSpecial: 'do' };
+    const bar = performBar(page);
+    const script = command => {
+      if (command === `do ${FIGHT}, pt`) { say(page, '你揮拳打中測試怪。'); bar.running = true; setTimeout(() => { bar.running = false; }, 60); return true; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, `do ${FIGHT}, pt`) >= 1, 4000), 'the opener is wrapped in do');
+    await sleep(600);
+    assert.equal(countOf(game, FIGHT), 0, 'no bare fight');
+    assert.equal(countOf(game, 'pt'), 0, 'no separate special');
+    assert.doesNotMatch(await huntLog(page), /特攻補放/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('opener special do: with the bar still running from the last fight the opener is a bare fight and the special follows once the bar has finished', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 60, specialOnce: 'on', openerHasSpecial: 'do' };
+    const bar = performBar(page);
+    bar.running = true;
+    const script = command => {
+      if (command === FIGHT || command === 'pt') { say(page, '你揮拳打中測試怪。'); return true; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, FIGHT) >= 1, 4000), 'a bare fight goes out');
+    assert.equal(countOf(game, `do ${FIGHT}, pt`), 0, 'not wrapped while the bar runs');
+    await sleep(300);
+    assert.equal(countOf(game, 'pt'), 0, 'nothing while the bar runs');
+    bar.running = false;
+    assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 4000), 'the special follows without waiting the 60-second interval');
+    await sleep(300);
+    assert.equal(countOf(game, 'pt'), 1, 'exactly one special');
+    assert.match(await huntLog(page), /特攻補放/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('opener special do: a special that is a macro (has ;) is not wrapped, the opener is a bare fight', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt;pp', specialIntervalSec: 60, specialOnce: 'on', openerHasSpecial: 'do' };
+    performBar(page);
+    const script = command => {
+      if (command === FIGHT) { say(page, '你揮拳打中測試怪。'); return true; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, FIGHT) >= 1, 4000), 'a bare fight goes out');
+    assert.ok(!game.log.some(command => command.startsWith('do ')), 'nothing is wrapped in do');
+  } finally {
+    page.close();
+  }
+});
+
 ui('fight: the special attack repeats while the monster lives, a busy refusal is just waited out, and it stops with the end sentence', async () => {
   const page = await boot({ scale: SCALE });
   try {

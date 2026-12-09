@@ -111,7 +111,7 @@ const FIELDS = [
   { key: 'specialCommand', group: 'special', show: full, row: 'special', label: '特攻指令', hint: '可空，可以是你的別名；等特攻冷卻條跑完、角色不忙碌才送', type: 'text', default: '' },
   { key: 'specialIntervalSec', group: 'special', show: full, row: 'special', label: '最小間隔（秒）', type: 'number', default: 10, min: 1, max: 600 },
   { key: 'specialOnce', group: 'special', show: full, label: '每隻怪只放一次特攻', hint: '開＝每隻怪的一場戰鬥最多送一次特攻，下一隻再送一次；被圍攻（好幾隻在打你）不受這個限制，照最小間隔一直送。被拒或忙碌沒送出去不算，等到送得出去才送；關＝照最小間隔一直送', type: 'select', options: ON_OFF, default: 'off' },
-  { key: 'openerHasSpecial', group: 'special', show: full, label: '開打指令已經含特攻', hint: '開＝開打指令（例如別名裡帶 pf）本身會放特攻：送出後 3 秒內看到特攻冷卻條在跑，就當這場特攻放過了；3 秒內沒跑，就補送一次上面的特攻指令（之後照「每場只放一次」或最小間隔）。補刀與被圍攻不受影響', type: 'select', options: ON_OFF, default: 'off' },
+  { key: 'openerHasSpecial', group: 'special', show: full, label: '開打時一起放特攻', hint: '別名已含＝開打指令（例如別名裡帶 pf）本身會放特攻；自動包成 do＝開打時送「do 開打指令 順位, 特攻指令」一次送出，不用自己設別名（特攻冷卻條還在跑、或特攻指令含 ; 或 @等待 時不包，照一般開打，冷卻條跑完馬上補送特攻）。兩種都是：送出後 3 秒內看到特攻冷卻條在跑，就當這場特攻放過了；3 秒內沒跑，就補送一次上面的特攻指令（之後照「每場只放一次」或最小間隔）。補刀、拒戰改 kill、逾時重送、被圍攻都不包', type: 'select', options: [['off', '關'], ['on', '別名已含'], ['do', '自動包成 do']], default: 'off' },
   { key: 'healMode', group: 'heal', label: '補氣方式', type: 'select', options: [['eat', '吃藥'], ['rest', '自己回']], default: 'eat' },
   { key: 'ginBelow', group: 'heal', row: 'gin', label: '精低於 %', hint: '0＝不看', type: 'number', default: 0, min: 0, max: 99 },
   { key: 'ginCommand', group: 'heal', row: 'gin', label: '精低時的指令', hint: '空白＝不看', type: 'text', default: '' },
@@ -1081,8 +1081,14 @@ function create(deps) {
       // 特攻從開打算起隔一個間隔才送第一次，免得緊跟在 fight 後面被拒戰時得到「你要對誰施展這個招式」
       state.fight = { mob, name: shortName(mob), engaged: false, wrong: false, resolve, finishing, calm, hostileAt: state.hostile, knockout, knockedOut: false, killSent: viaKill, buffer: '', noTarget: false, waited: 0, lastSpecial: state.ticks, checking: false, silentChecks: 0, endWords, reKills: 0 };
       deps.notify();
-      if (!deps.send(aim(finishing ? finishCmd() : noFight ? killCmd() : fightCmd(), mob))) finish('指令送不出去，已停止', { alert: true });
-      else if (!finishing && state.settings.openerHasSpecial === 'on' && state.settings.specialCommand) { state.fight.openerAt = state.ticks; state.fight.openerPending = true; state.fight.openerBarRunning = Boolean(deps.cooling?.('perform')); }
+      // 自動包成 do：開打和特攻一個指令送出，中間沒有時間差。特攻冷卻條還在跑（包進去會被拒）或特攻是巨集（; 或 @等待 塞不進 do）就不包，冷卻條跑完馬上補送（topUp）
+      const special = state.settings.specialCommand;
+      const doMode = !finishing && state.settings.openerHasSpecial === 'do' && Boolean(special);
+      const wrap = doMode && !/[;；]|@等待/.test(special) && !deps.cooling?.('perform');
+      const opener = aim(finishing ? finishCmd() : noFight ? killCmd() : fightCmd(), mob);
+      if (!deps.send(wrap ? `do ${opener}, ${special}` : opener)) finish('指令送不出去，已停止', { alert: true });
+      else if (wrap || (!finishing && state.settings.openerHasSpecial === 'on' && special)) { state.fight.openerAt = state.ticks; state.fight.openerPending = true; state.fight.openerBarRunning = Boolean(deps.cooling?.('perform')); }
+      else if (doMode) state.fight.topUp = '冷卻條還在跑或特攻是巨集，開打沒包特攻';
     });
   }
   // 被圍攻時的等待：不送 fight／kill（角色被打時自動還手），只靠 fightTick 放特攻、逾時 l；任一隻打你的怪的結束字出現（onText）或逾時 l 看不到醒著在打你的（lookCheck）就結束。
@@ -1405,7 +1411,7 @@ function create(deps) {
     // 每隻怪只放一次（specialOnce）開著時，這場送過就不再送；被圍攻不受限制（使用者要求：三隻一起打你只放一次不夠），照最小間隔送
     const onceDone = settings.specialOnce === 'on' && !fight.siege && fight.specialSent;
     if (settings.specialCommand && !onceDone && !fight.finishing && !fight.noTarget && !fight.openerPending && (fight.topUp || state.ticks - fight.lastSpecial >= settings.specialIntervalSec * TICKS_PER_SEC) && !deps.cooling?.('perform')) {
-      if (fight.topUp) { fight.topUp = false; record(deps.room() ?? '-', '特攻補放', '開打指令的特攻沒放出去'); }
+      if (fight.topUp) { record(deps.room() ?? '-', '特攻補放', typeof fight.topUp === 'string' ? fight.topUp : '開打指令的特攻沒放出去'); fight.topUp = false; }
       fight.lastSpecial = state.ticks;
       state.lastSpecialTick = state.ticks;
       fight.specialSent = true;
@@ -1678,7 +1684,8 @@ function create(deps) {
         keep = items.filter(item => !item.marked && !item.worn && keepers.has(item.name.replace(/\s+/g, '')));
         stage('keep');
       }
-      for (const item of keep) {
+      // 從背包後面往前送：give 掉的那件不在身上了，同 ID 排在後面的「ID N」會變成 N-1，倒著送前面的編號才不會跑
+      for (const item of [...keep].reverse()) {
         if (!SAFE_ID.test(item.id)) { fail(`物品 ID「${item.id}」不能放進指令，已停止，沒有賣東西`); return; }
         const kind = settings.altId ? 'give' : 'secure';
         const command = settings.altId ? `give ${item.ref} to ${settings.altId}` : `secure ${item.ref}`;

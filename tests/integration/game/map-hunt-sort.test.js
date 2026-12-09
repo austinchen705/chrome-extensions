@@ -186,6 +186,21 @@ ui('sort: with an alt ID the good armor is given to the alt instead of marked, t
   }
 });
 
+// 同 ID 的好裝備有兩件：給掉第一件後第二件就不再是「ID 2」，所以從編號大的給起
+ui('sort: two kept items with the same ID are given from the higher number down', async () => {
+  const page = await sortPage({ altId: 'mukoda' });
+  try {
+    const state = sortState({ bag: [...herbBag, `    ${ARMOR}(black armor) [view][wear]`] });
+    world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: sortScript(page, state) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.deepEqual(state.given, ['give black armor 2 to mukoda', 'give black armor to mukoda']);
+  } finally {
+    page.close();
+  }
+});
+
 ui('sort: sell-everything mode skips the inventory and marking and sells right after the trip', async () => {
   const page = await sortPage({ sortKeep: 'none', altId: 'mukoda' });
   try {

@@ -262,6 +262,7 @@ ui('the opener-has-special switch sits in the special group and is off by defaul
     const select = field(doc, 'openerHasSpecial');
     assert.ok(doc.getElementById('fold-hunt-special').contains(select));
     assert.equal(select.value, 'off');
+    assert.deepEqual([...select.options].map(option => option.value), ['off', 'on', 'do']);
   } finally {
     dom.window.close();
   }
