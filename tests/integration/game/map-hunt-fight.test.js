@@ -2802,3 +2802,79 @@ ui('title: an engage line naming another monster (even with the same tail but an
     page.close();
   }
 });
+
+// ---- 打全體（fightAll）：開打指令一次打整間（例如別名 do fight *,pss），全部倒下前不補刀、不撿屍 ----
+const ALL_SETTINGS = { ...SIEGE_SETTINGS, fightAll: 'on', fightCommand: 'fss', finishCommand: 'k' };
+
+ui('fight all: the opener goes once without a position, the hunt waits until every monster is down, finishes them all with one k *, then loots once per corpse', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = ALL_SETTINGS;
+    const lines = mobsLines(3);
+    let specials = 0;
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, { say: tell }) => {
+      if (command === 'fss') { lines.fill(MOB_FIGHTING); tell('你對著測試怪說道：在下領教壯士的高招！'); return true; }
+      if (command === 'sp') {
+        specials += 1;
+        if (specials === 1) { lines[0] = KNOCKED_LINE; tell(KO_LINE); }
+        if (specials === 2) { lines[1] = KNOCKED_LINE; lines[2] = KNOCKED_LINE; tell(KO_LINE); tell(KO_LINE); }
+        return true;
+      }
+      if (command === 'k *') { lines.fill(CORPSE_LINE); ['測試怪死了。', '測試怪死了。', '測試怪死了。'].forEach(tell); return true; }
+      return command === 'gc';
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.deepEqual(game.log, ['e', 'e', 'l', 'fss', 'sp', 'l', 'sp', 'l', 'k *', 'l', 'gc', 'gc', 'gc'], 'no position on the opener, no k 1 and no gc while any monster is still up, one k * for all, three gc at the end');
+    const log = await huntLog(page);
+    assert.match(log, /t\/c 開打 全體 3 隻/);
+    assert.match(log, /t\/c 補刀 全體 3 隻/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('fight all: a monster that will not fight gets the refusal command once, without a position', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...ALL_SETTINGS, killCommand: 'kss', refuseKeyword: '不想跟你較量' };
+    const lines = mobsLines(1);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, { say: tell }) => {
+      if (command === 'fss') { tell('測試怪不想跟你較量。'); return true; }
+      if (command === 'kss') { lines.fill(KNOCKED_LINE); tell(KO_LINE); return true; }
+      if (command === 'k *') { lines.fill(CORPSE_LINE); tell('測試怪死了。'); return true; }
+      return command === 'gc' || command === 'sp';
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.equal(countOf(game, 'kss'), 1, game.log.join(','));
+    assert.ok(!game.log.some(command => /^(fss|kss) \d/.test(command)), game.log.join(','));
+    assert.deepEqual(game.log.slice(-3), ['k *', 'l', 'gc']);
+  } finally {
+    page.close();
+  }
+});
+
+ui('siege: a special refused with 「招式」只能在戰鬥中使用 is not sent again while waiting', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = SIEGE_SETTINGS;
+    const lines = [MOB_FIGHTING];
+    const game = world(page, { at: 'a', arrivals: { c: { lines: [...lines, GANG_ATTACK] } }, looks: { c: { lines } }, script: (command, { say: tell }) => {
+      if (command === 'sp') { tell('「飛燕十八擊」只能在戰鬥中使用。'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'sp') >= 1, 6000), game.log.join(','));
+    await sleep(400); // 間隔 1 秒、時間放大 20 倍：沒停的話這段時間會再送好幾次
+    assert.equal(countOf(game, 'sp'), 1, game.log.join(','));
+  } finally {
+    page.close();
+  }
+});

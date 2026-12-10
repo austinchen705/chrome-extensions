@@ -46,7 +46,7 @@ const LOOT_PART_TICKS = 2; // 撿屍指令送出一段後等遊戲回應（忙�
 const LOOT_REPLY_TICKS = 3; // 好幾隻打你的房間，撿屍送出後再等這麼久看會不會被拒（「你還在戰鬥中」）才離開
 const CORPSE_WAIT_TICKS = 5 * TICKS_PER_SEC; // 打完最後一隻、不重數就離開時，最多等撿屍指令送完這麼久（巡怪結束會丟掉還沒送出的指令）
 const EAT_GAP_TICKS = 5 * TICKS_PER_SEC; // 吃藥指令至少間隔 5 秒
-const NO_TARGET = /你要對誰施展這個招式|只能對戰鬥中的對手使用/; // 特攻沒有對象：這一場不再送
+const NO_TARGET = /你要對誰施展這個招式|只能對戰鬥中的對手使用|只能在戰鬥中使用/; // 特攻沒有對象：這一場不再送（「「飛燕十八擊」只能在戰鬥中使用。」是使用者貼的真實輸出）
 // 補刀時昏迷的怪醒過來（使用者貼的真實輸出：「扶桑浪人慢慢睜開眼睛，清醒了過來。」「扶桑浪人一見到你，愣了一愣，大叫：「我宰了你！」」）；NFKC 之後比對，所以逗號寫半形
 const WAKE_UP = /慢慢睜開眼睛,清醒了過來|一見到你,愣了一愣/;
 const ENGAGE = /你對著(\S+?)(?:說道|喝道)/;
@@ -97,6 +97,7 @@ const FIELDS = [
   { key: 'prescan', group: 'move', label: '打怪前先補掃沒走過的房間', hint: '沒有圖資的房間才掃，走過的、走不到的不再掃；掃完再開始打', type: 'select', options: ON_OFF, default: 'on' },
   { key: 'fightMode', group: 'fight', label: '戰鬥方式', wide: true, hint: '只下 fight：戰鬥、補氣、撿屍交給你的觸發規則，巡怪只看 i 與 l 的輸出；吃藥模式照樣吃藥，氣低於危險線回家', type: 'select', options: [['full', '完整（巡怪自己打、補氣、撿屍）'], ['assist', '只下 fight（交給你的觸發規則）']], default: 'full' },
   { key: 'fightCommand', group: 'fight', verify: 'fight', label: '開打用的指令', hint: '開打時送「這個指令 順位」，順位＝這隻怪在 l 列出的 ※ 怪物行裡是第幾個（例如 fight 3）。遊戲的 fight 順位數的是 look 顯示的所有東西，前面有玩家或物品時會偏；fight NPC 順位只數 NPC，比較準。可以填你的別名，例如 f 或 fn（不能有 ; 或 @等待，否則用 fight）', type: 'text', default: 'fight' },
+  { key: 'fightAll', group: 'fight', show: full, label: '開打指令會打全體', hint: '開＝開打用的指令本身就打整間的怪（例如別名 do fight *,pss）：開打只送一次、不接順位，之後等到每一隻都倒下（只照間隔放特攻，不補刀、不撿屍、不送打完一隻後的習慣指令），全部昏了送一次「補刀用的指令 *」，全死了才照屍體數撿屍。怪不想打時送一次「怪不想打時用的指令」，也不接順位', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'killCommand', group: 'fight', verify: 'kill', show: full, label: '怪不想打時用的指令', hint: '怪不想跟你打時改送「這個指令 順位」；可以填你的別名，例如 kx', type: 'text', default: 'kill' },
   { key: 'finishCommand', group: 'fight', verify: 'kill', show: full, label: '補刀用的指令', hint: '怪被打昏後送「這個指令 順位」把它殺掉；可以填你的別名，空白就用 k', type: 'text', default: 'k' },
   { key: 'afterKillCommand', group: 'fight', show: full, label: '怪倒下後送的指令', hint: '可多個，用 ; 分隔', type: 'text', default: 'gc' },
@@ -785,6 +786,8 @@ function create(deps) {
     let lootRetries = 0;
     let lootChain = Promise.resolve(); // 撿屍指令一段一段送的進度（sendLoot）
     let lootSending = false;
+    let allLeft = null; // 打全體：上一次開打時還沒昏的怪數（沒減少就算一次打不動，下一次改用怪不想打時用的指令）
+    let allTries = 0;
     const corpsesAtStart = first.corpses ?? 0;
     state.lootRefused = 0;
     state.buried = 0;
@@ -928,6 +931,25 @@ function create(deps) {
       recounts = 0;
       seen.add(target.full);
       const knocked = target.state === KNOCKED_OUT;
+      // 打全體：開打指令一次打整間（不接順位），等每一隻都倒下；全部昏了送一次「補刀用的指令 *」，全死了才撿屍（迴圈開頭照屍體數撿）
+      if (state.settings.fightAll === 'on') {
+        const up = mine.filter(mob => mob.state !== KNOCKED_OUT);
+        const down = mine.filter(mob => mob.state === KNOCKED_OUT);
+        const progress = info.monsters.filter(mob => mob.state !== KNOCKED_OUT).length;
+        if (!knocked) {
+          if (allLeft === null || progress < allLeft) allTries = 0;
+          else if ((allTries += 1) >= MAX_STUCK) { sendLoot(); leave('打不動'); return; }
+          allLeft = progress;
+        }
+        mine.forEach(mob => seen.add(mob.full));
+        record(here, knocked ? '補刀' : counter ? '反擊' : '開打', `全體 ${knocked ? down.length : up.length} 隻`);
+        const text = await siegeWait(token, knocked ? down : up, knocked ? { finishing: true, need: down.length } : { opener: allTries > 0 || up.some(mob => deps.noFight?.(mob.full)) ? killCmd() : fightCmd() });
+        if (state !== token || text === 'stopped') return;
+        if (knocked) { downs = Math.max(downs, state.hostile); if (state.settings.loadMaxPercent > 0) state.loadFought = true; }
+        info = text ? takeLook(text) : await lookAgain();
+        if (!info) return;
+        continue;
+      }
       record(here, counter ? '反擊' : '開打', `${target.full}${knocked ? '（補刀）' : ''}`);
       // calm：補刀時剛看的 l 沒有 <戰鬥中>（沒有醒著在打你的），氣低於危險線也先補完（見 fightOne）
       let outcome = await fightOne(token, target, knocked ? { finishing: true, calm: !info.monsters.some(awake) } : {});
@@ -1093,16 +1115,26 @@ function create(deps) {
   }
   // 被圍攻時的等待：不送 fight／kill（角色被打時自動還手），只靠 fightTick 放特攻、逾時 l；任一隻打你的怪的結束字出現（onText）或逾時 l 看不到醒著在打你的（lookCheck）就結束。
   // 回 l 的原文（逾時那次看的；沒有就由呼叫端重看）、被停止回 'stopped'。特攻的間隔接著上一次算（state.lastSpecialTick），不會每次重新等一個間隔
-  function siegeWait(token, attackers) {
+  // 打全體（fightAll）也用它：opener＝開打指令（不接順位，送出後才開始等，特攻從這時起算間隔）；finishing＝送「補刀用的指令 *」、只認死亡的字、不放特攻，
+  // need＝要看到幾行死亡的字才結束（一次補刀殺好幾隻）
+  function siegeWait(token, attackers, { opener = null, finishing = false, need = 0 } = {}) {
     return new Promise(resolve => {
+      const knockout = splitIds(state.settings.knockoutKeywords);
       const fight = {
-        mob: attackers[0], name: '', names: attackers.map(shortName), siege: true, engaged: true, wrong: false, finishing: false, calm: false, hostileAt: state.hostile,
-        knockout: splitIds(state.settings.knockoutKeywords), knockedOut: false, killSent: true, buffer: '', noTarget: false, waited: 0, lastSpecial: state.lastSpecialTick ?? state.ticks,
-        checking: false, silentChecks: 0, endWords: splitIds(state.settings.endKeywords), reKills: 0,
+        mob: attackers[0], name: '', names: attackers.map(shortName), siege: true, all: Boolean(opener || finishing), engaged: true, wrong: false, finishing, calm: false, hostileAt: state.hostile,
+        knockout, knockedOut: false, killSent: !opener, buffer: '', noTarget: false, waited: 0, lastSpecial: opener ? state.ticks : state.lastSpecialTick ?? state.ticks,
+        checking: false, silentChecks: 0, endWords: finishing ? withoutKnockout(splitIds(state.settings.endKeywords), knockout) : splitIds(state.settings.endKeywords), reKills: 0, need, deaths: 0,
         resolve: outcome => resolve(outcome === 'stopped' ? 'stopped' : fight.lookText ?? null),
       };
       state.fight = fight;
       deps.notify();
+      const command = finishing ? `${finishCmd()} *` : opener;
+      if (!command) return;
+      // 開打指令照「開打時一起放特攻」：自動包成 do 的照樣包，別名已含的照樣看冷卻條
+      const special = state.settings.specialCommand;
+      const wrap = !finishing && state.settings.openerHasSpecial === 'do' && Boolean(special) && !/[;；]|@等待/.test(special) && !deps.cooling?.('perform');
+      if (!deps.send(wrap ? `do ${command},${special}` : command)) { finish('指令送不出去，已停止', { alert: true }); return; }
+      if (!finishing && special && (wrap || state.settings.openerHasSpecial === 'on')) { fight.openerAt = state.ticks; fight.openerPending = true; fight.openerBarRunning = Boolean(deps.cooling?.('perform')); }
     });
   }
   // 同一行有這隻怪的短名稱、而且符合 pattern（醒來的句子用）
@@ -1183,14 +1215,14 @@ function create(deps) {
     if (NO_TARGET.test(fight.buffer)) fight.noTarget = true;
     if (!fight.killSent && settings.refuseKeyword && fight.buffer.includes(settings.refuseKeyword)) {
       fight.killSent = true;
-      fight.endWords = withoutKnockout(fight.endWords, fight.knockout); // 改用 kill 打：昏倒不算結束，等它死
+      if (!fight.all) fight.endWords = withoutKnockout(fight.endWords, fight.knockout); // 改用 kill 打：昏倒不算結束，等它死（打全體的照舊，昏了就回去看房間）
       if (fight.mob.full && !deps.noFight?.(fight.mob.full)) {
         deps.markNoFight?.(fight.mob.full);
-        record(deps.room() ?? '-', '拒戰', `${fight.name} 記成不能 fight，之後直接用 ${killCmd()}`);
+        record(deps.room() ?? '-', '拒戰', `${fight.name || shortName(fight.mob)} 記成不能 fight，之後直接用 ${killCmd()}`);
       }
       fight.noTarget = false; // 前面的特攻對著還沒開打的怪，不算這場沒有目標
       fight.buffer = '';
-      deps.send(aim(killCmd(), fight.mob));
+      deps.send(fight.all ? killCmd() : aim(killCmd(), fight.mob));
       return;
     }
     // 還沒開打就回「你想攻擊誰」：那個順位沒有東西，結束這一場（回 missing），由 fightRoom 重看房間；不然要等到逾時才看
@@ -1216,6 +1248,12 @@ function create(deps) {
         fight.name = engaged[1];
         record(deps.room() ?? '-', '打到別隻', engaged[1]);
       }
+    }
+    if (fight.need) {
+      // 打全體的補刀：一次殺好幾隻，數這一批新的輸出裡有幾行死亡的字（同一行要有其中一隻的短名稱）
+      fight.deaths += text.normalize('NFKC').split(/\r?\n/).filter(line => fight.endWords.some(word => line.includes(word)) && fight.names.some(name => line.includes(name))).length;
+      if (fight.deaths >= fight.need) { fight.buffer = ''; endFight(fight); }
+      return;
     }
     if (fight.finishing) {
       // 補刀時這隻醒過來：改成一般的打（結束字含昏迷的字、可以放特攻，間隔從醒來算起），又被打昏就由 fightRoom 再補刀
