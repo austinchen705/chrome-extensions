@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { singleCharacterStorage } = require('../../helpers/single-character-storage');
 
 let JSDOM = null;
 try {
@@ -38,11 +39,9 @@ async function boot(stored = {}) {
         runtime: { getManifest: () => ({ version: '0.0.0' }), getURL: file => file, onMessage: { addListener() {} }, sendMessage: async () => ({}) },
         storage: {
           local: {
-            get: async keys => Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, JSON.parse(JSON.stringify(store[key]))])),
-            set: async values => {
-              Object.assign(store, JSON.parse(JSON.stringify(values)));
-              changeListeners.forEach(listener => listener(Object.fromEntries(Object.keys(values).map(key => [key, { newValue: values[key] }])), 'local'));
-            },
+            ...singleCharacterStorage(store, { onSet: values => {
+            changeListeners.forEach(listener => listener(Object.fromEntries(Object.keys(values).map(key => [key, { newValue: values[key] }])), 'local'));
+            } }),
           },
           sync: { get: async () => ({}), set: async () => {} },
           session: { get: async () => ({}), set: async () => {} },

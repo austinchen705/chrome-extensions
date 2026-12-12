@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { singleCharacterStorage } = require('../../helpers/single-character-storage');
 
 let JSDOM = null;
 try {
@@ -31,11 +32,7 @@ async function boot(store = {}, { game = null } = {}) {
       window.chrome = {
         runtime: { getManifest: () => ({ version: '0.0.0' }), getURL: file => file, onMessage: { addListener() {} }, sendMessage: async () => ({}) },
         storage: {
-          local: {
-            get: async keys => Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, JSON.parse(JSON.stringify(store[key]))])),
-            set: async values => { Object.assign(store, JSON.parse(JSON.stringify(values))); },
-            remove: async keys => { [].concat(keys).forEach(key => { delete store[key]; }); },
-          },
+          local: singleCharacterStorage(store),
           sync: { get: async () => ({}), set: async () => {} },
           session: { get: async () => ({}), set: async () => {} },
           onChanged: { addListener() {} },

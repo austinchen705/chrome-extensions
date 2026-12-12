@@ -9,6 +9,10 @@ const readExtraSites = async () => CatworldGameUrls.extraPatterns((await chrome.
 const pageTabId = Number(new URLSearchParams(location.search).get('tab')) || null;
 if (pageTabId) document.body.classList.add('page');
 
+// 觸發、定時、隨機、主要武器與巡怪相關的設定分角色存（character-store.js）：設定頁讀寫它們一律走這個 store，角色是下拉選單選中的那個
+let selectedCharacter = '';
+const store = CatworldCharacterStore.create({ storage: chrome.storage.local, onChanged: chrome.storage.onChanged, character: () => selectedCharacter });
+
 async function getTab() {
   if (pageTabId) {
     try { return await chrome.tabs.get(pageTabId); } catch { /* 遊戲分頁已關閉，往下找別的 */ }
@@ -73,7 +77,7 @@ function readSettings() {
 }
 
 // 定時、隨機的指令與指令間隔：改了就存，不用按開始（按開始時才檢查秒數是否合理；遊戲頁讀到時會再整理）
-const saveTimerSettings = () => chrome.storage.local.set({ settings: readSettings() });
+const saveTimerSettings = () => store.set({ settings: readSettings() });
 ['timer', 'random'].forEach(name => document.querySelector(`[data-pane="${name}"]`).addEventListener('change', saveTimerSettings));
 
 // 驗證、錯誤、警告的訊息一律用同一組顏色：error 紅、warn 琥珀、info 不上色（樣式是 popup.html 的 .msg-error／.msg-warn）
@@ -121,7 +125,7 @@ $('start').addEventListener('click', async () => {
     if (!settings.fixedItems.length) throw new Error('至少要有一個固定指令');
     const badFixed = settings.fixedItems.find(item => item.maxSeconds < item.minSeconds);
     if (badFixed) throw new Error(`固定指令「${badFixed.command}」的最長秒數不能小於最短秒數`);
-    await chrome.storage.local.set({ settings });
+    await store.set({ settings });
     const started = await send({ type: 'START', settings });
     if (started?.ok === false) throw new Error(started.error);
     setStatus(`執行中：固定：${settings.fixedItems.map(item => item.command).join(' / ')}`);
@@ -139,7 +143,7 @@ $('randomStart').addEventListener('click', async () => {
     if (!settings.randomItems.length) throw new Error('至少要有一個隨機指令');
     const badRandom = settings.randomItems.find(item => item.maxSeconds < item.minSeconds);
     if (badRandom) throw new Error(`隨機指令「${badRandom.command}」的最長秒數不能小於最短秒數`);
-    await chrome.storage.local.set({ settings });
+    await store.set({ settings });
     const started = await send({ type: 'START_RANDOM', settings });
     if (started?.ok === false) throw new Error(started.error);
     setRandomStatus(`執行中：${settings.randomItems.map(item => item.command).join(' / ')}`);
@@ -894,7 +898,7 @@ chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' &
 const weaponValue = value => (CatworldZapItems.WEAPON_TYPES.includes(value) ? value : '');
 $('mainWeapon').replaceChildren(...['', ...CatworldZapItems.WEAPON_TYPES].map(type => element('option', { value: type, textContent: type || '未設定' })));
 $('mainWeapon').addEventListener('change', () => {
-  chrome.storage.local.set({ mainWeapon: weaponValue($('mainWeapon').value) });
+  store.set({ mainWeapon: weaponValue($('mainWeapon').value) });
 });
 
 // 附屬能力門檻：存起來，遊戲頁的面板監聽 storage 變化，馬上生效。門檻不是 1 以上的整數就不存，欄位還原
@@ -1260,8 +1264,8 @@ function createTriggerPane(group) {
 
   // 兩組存在同一個 storage key，各寫各的那一組，不覆蓋另一組
   async function save() {
-    const { triggerGroupSettings } = await chrome.storage.local.get('triggerGroupSettings');
-    await chrome.storage.local.set({ triggerGroupSettings: { ...triggerGroupSettings, [group.id]: readSettings() } });
+    const { triggerGroupSettings } = await store.get('triggerGroupSettings');
+    await store.set({ triggerGroupSettings: { ...triggerGroupSettings, [group.id]: readSettings() } });
   }
 
   // 沒勾選的限制，數字欄位反灰
@@ -1490,7 +1494,7 @@ CatworldMapHunt.FIELDS.forEach(item => {
   input.addEventListener('change', () => {
     huntSettings = CatworldMapHunt.normalizeSettings({ ...huntSettings, [item.key]: input.value });
     showHuntSettings();
-    chrome.storage.local.set({ [CatworldMapHunt.SETTINGS_KEY]: huntSettings });
+    store.set({ [CatworldMapHunt.SETTINGS_KEY]: huntSettings });
   });
   cell.append(label, input);
   // 開打／打死用的指令：驗證按鈕請遊戲分頁送 alias、讀別名列表，顯示這個指令展開後是什麼（content.js 的 HUNT_VERIFY_ALIAS）；
@@ -1587,7 +1591,7 @@ showHuntSettings();
 // 從手動紀錄調整：手動紀錄（面板「● 記錄」）每段結束時累積進 mapHuntProfile（hunt-profile.js），這裡顯示累積了多少、可清除
 async function showHuntProfile() {
   const key = CatworldHuntProfile.PROFILE_KEY;
-  const profile = CatworldHuntProfile.normalizeProfile((await chrome.storage.local.get(key))[key]);
+  const profile = CatworldHuntProfile.normalizeProfile((await store.get(key))[key]);
   $('huntProfileInfo').textContent = profile.segments
     ? `累積 ${profile.commands} 個指令，來自 ${profile.segments} 段紀錄（進房 ${profile.rooms} 間、停下來的房間 ${profile.stops} 間、倒下 ${profile.downs} 隻）`
     : '還沒有累積的資料，用面板「● 記錄」手打幾輪';
@@ -1636,32 +1640,32 @@ $('huntTuneApply').addEventListener('click', () => {
   const values = Object.assign({}, ...picked.map(row => row.value));
   huntSettings = CatworldMapHunt.normalizeSettings({ ...huntSettings, ...values });
   showHuntSettings();
-  chrome.storage.local.set({ [CatworldMapHunt.SETTINGS_KEY]: huntSettings });
+  store.set({ [CatworldMapHunt.SETTINGS_KEY]: huntSettings });
   msg.textContent = `已套用 ${picked.length} 項：${picked.map(row => row.label).join('、')}`;
   markLevel(msg, 'info');
 });
 $('huntProfileClear').addEventListener('click', async () => {
   if (!confirm('清除從手動紀錄累積的資料？清掉就回不來了。')) return;
-  await chrome.storage.local.remove(CatworldHuntProfile.PROFILE_KEY);
+  await store.remove(CatworldHuntProfile.PROFILE_KEY);
   showHuntProfile();
 });
 showHuntProfile();
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes[CatworldHuntProfile.PROFILE_KEY]) showHuntProfile(); });
+store.onChanged((changes, area) => { if (area === 'local' && changes[CatworldHuntProfile.PROFILE_KEY]) showHuntProfile(); });
 // 跨區路線編輯器（map-hunt-chain-ui.js）：路線、勾選、蒐集資料任何一個變了（包括遊戲頁改的）就重讀重畫
 const huntChainKeys = [CatworldMapHunt.CHAIN_KEY, CatworldMapHuntUI.PICKS_KEY, CatworldMapCollect.STORAGE_KEY, CatworldMapHunt.CHAIN_TRIAL_KEY];
 const huntChain = CatworldMapHuntChainUI.attach($('huntChain'), {
   load: async () => {
-    const data = await chrome.storage.local.get(huntChainKeys);
+    const data = await store.get(huntChainKeys);
     return { chain: data[CatworldMapHunt.CHAIN_KEY], picks: data[CatworldMapHuntUI.PICKS_KEY], store: data[CatworldMapCollect.STORAGE_KEY], trial: data[CatworldMapHunt.CHAIN_TRIAL_KEY] };
   },
-  saveChain: chain => chrome.storage.local.set({ [CatworldMapHunt.CHAIN_KEY]: chain }),
+  saveChain: chain => store.set({ [CatworldMapHunt.CHAIN_KEY]: chain }),
   // 讀最新的勾選再只換這一區，不蓋掉遊戲頁剛存的別區（和面板「選怪」一樣）
   savePicks: async (area, names) => {
-    const fresh = (await chrome.storage.local.get(CatworldMapHuntUI.PICKS_KEY))[CatworldMapHuntUI.PICKS_KEY] || {};
-    await chrome.storage.local.set({ [CatworldMapHuntUI.PICKS_KEY]: { ...fresh, [area]: names } });
+    const fresh = (await store.get(CatworldMapHuntUI.PICKS_KEY))[CatworldMapHuntUI.PICKS_KEY] || {};
+    await store.set({ [CatworldMapHuntUI.PICKS_KEY]: { ...fresh, [area]: names } });
   },
 });
-chrome.storage.onChanged.addListener((changes, area) => {
+store.onChanged((changes, area) => {
   if (area === 'local' && huntChainKeys.some(key => changes[key])) huntChain.refresh();
 });
 huntChain.refresh();
@@ -1700,10 +1704,119 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'STATE_CHANGED' && (!pageTabId || sender.tab?.id === pageTabId)) refreshLive();
 });
 
-(async () => {
-  const data = await chrome.storage.local.get(['settings', 'idleSettings', 'triggerGroupSettings', 'triggerSettings', 'popupTab', 'persistentAlert', 'zapThresholds', 'mainWeapon', 'zapFeatures', 'equipmentKeep', 'equipmentScore', 'equipAutoRead', 'autoReward', CatworldStopKeywords.KEY, CatworldChatReply.SETTINGS_KEY, CatworldChatScript.SETTINGS_KEY, CatworldChatScript.STATE_KEY, 'popupFolds', CatworldShopCollect.MIN_PRICE_KEY, CatworldShopCollect.BUY_NAMES_KEY, CatworldShopCollect.SKIP_NAMES_KEY, CatworldShopCollect.AUTO_BUY_KEY, CatworldShopCollect.AUTO_BUY_MAX_KEY, CatworldShopCollect.INLAY_OFF_KEY, CatworldMapHunt.SETTINGS_KEY]);
+// 角色下拉選單：選項是儲存裡所有出現過「原鍵@角色名」的角色，加上設定頁控制的遊戲分頁的角色與最近用過的角色；
+// 預設選遊戲分頁的角色（讀分頁標題），讀不到選最近用過的角色。這裡只改設定頁自己選的角色，不動 lastCharacter（那是遊戲頁的事）。
+// 沒有任何角色可選時，分角色的欄位用 inert 鎖住（寫入會因為沒有角色而丟錯），並提示原因
+const { PER_CHARACTER_KEYS, LAST_KEY, SEP, keyFor } = CatworldCharacterStore;
+const characterSelect = $('characterSelect');
+const characterSource = $('characterSource');
+const characterLocks = () => [document.querySelector('[data-pane="timer"]'), document.querySelector('[data-pane="random"]'), ...Object.values(panes).map(pane => pane.root), $('mainWeapon'), $('huntFields'), $('fold-hunt-profile'), $('fold-hunt-chain')];
+const CHARACTER_KEY_LABELS = '巡怪設定、巡怪勾選的怪、跨區路線、手動紀錄累積的資料、觸發（戰鬥與練功）、定時與隨機、主要武器類型';
+let tabCharacter = '';
+function characterMessage(text, level) {
+  $('characterMsg').textContent = text;
+  $('characterMsg').hidden = !text;
+  markLevel($('characterMsg'), level);
+}
+// 只看網址 ?tab= 的那個遊戲分頁（沒帶 ?tab=、分頁已關閉都算讀不到）
+async function gameTabCharacter() {
+  if (!pageTabId) return '';
+  let tab;
+  try { tab = await chrome.tabs.get(pageTabId); } catch { return ''; }
+  if (!CatworldGameUrls.isGameUrl(tab.url, await readExtraSites())) return '';
+  return CatworldCloudSync.characterFromTitle(tab.title);
+}
+const ownerOf = name => PER_CHARACTER_KEYS.find(key => name.startsWith(key + SEP));
+async function refreshCharacters() {
+  const all = await chrome.storage.local.get(null);
+  const names = new Set(Object.keys(all).map(name => (ownerOf(name) ? name.slice(ownerOf(name).length + SEP.length) : '')));
+  names.add(tabCharacter);
+  names.add(all[LAST_KEY]);
+  const list = [...names].filter(name => typeof name === 'string' && name).sort();
+  characterSelect.replaceChildren(...list.map(name => element('option', { value: name, textContent: name })));
+  characterSelect.value = list.includes(selectedCharacter) ? selectedCharacter : '';
+  characterSource.replaceChildren(element('option', { value: '', textContent: '選來源角色…' }), ...list.filter(name => name !== selectedCharacter).map(name => element('option', { value: name, textContent: name })));
+  return list;
+}
+function lockCharacterFields() {
+  const none = !selectedCharacter;
+  characterLocks().forEach(node => node.toggleAttribute('inert', none));
+  $('characterCopy').disabled = none;
+  $('characterDelete').disabled = none;
+  characterSource.disabled = none;
+  characterMessage(none ? '找不到任何角色：請先在遊戲分頁登入一次角色，這裡的角色設定才能編輯。' : '', 'warn');
+}
+// 頁上分角色的欄位全部換成選中角色的值
+async function loadCharacterFields() {
+  const data = await store.get(['settings', 'triggerGroupSettings', 'triggerSettings', 'mainWeapon', CatworldMapHunt.SETTINGS_KEY]);
   huntSettings = CatworldMapHunt.normalizeSettings(data[CatworldMapHunt.SETTINGS_KEY]);
   showHuntSettings();
+  $('mainWeapon').value = weaponValue(data.mainWeapon);
+  $('commandDelayMs').value = data.settings?.commandDelayMs ?? 500;
+  // 舊格式（固定：一行一個 + 共用秒數；隨機：randomCommands + 共用秒數）由 normalizeFixedItems／normalizeRandomItems 轉成每個指令一列；
+  // 固定指令從沒設定過時是預設的 ps;px
+  renderItems('fixedItems', CatworldTimer.normalizeFixedItems(data.settings));
+  renderItems('randomItems', CatworldTimer.normalizeRandomItems(data.settings));
+  // 舊版只有一組觸發設定（triggerSettings），升級時整份放進練功
+  const savedGroups = Engine.loadGroupSettings(data);
+  Object.values(panes).forEach(pane => pane.render(savedGroups[pane.group.id]));
+  await showHuntProfile();
+  await huntChain.refresh();
+}
+async function selectCharacter(who) {
+  selectedCharacter = who;
+  await refreshCharacters();
+  lockCharacterFields();
+  await loadCharacterFields();
+}
+characterSelect.addEventListener('change', () => selectCharacter(characterSelect.value));
+// 別處（遊戲頁第一次讀到新角色）寫進新角色的「原鍵@角色名」時，選項跟著更新
+chrome.storage.onChanged.addListener((changes, area) => {
+  const listed = [...characterSelect.options].map(option => option.value);
+  if (area === 'local' && Object.keys(changes).some(name => ownerOf(name) && !listed.includes(name.slice(ownerOf(name).length + SEP.length)))) refreshCharacters();
+});
+$('characterCopy').addEventListener('click', async () => {
+  const from = characterSource.value;
+  const to = selectedCharacter;
+  if (!to) return;
+  if (!from) { characterMessage('請先選要複製的來源角色', 'warn'); return; }
+  if (!confirm(`把「${from}」的${CHARACTER_KEY_LABELS}整份複製到「${to}」？「${to}」現在的這些設定會被蓋掉，來源沒有的項目會被清掉，蓋掉就回不來了。`)) return;
+  try {
+    const source = await chrome.storage.local.get(PER_CHARACTER_KEYS.map(key => keyFor(key, from)));
+    const set = {};
+    const remove = [];
+    PER_CHARACTER_KEYS.forEach(key => {
+      if (source[keyFor(key, from)] === undefined) remove.push(keyFor(key, to));
+      else set[keyFor(key, to)] = source[keyFor(key, from)];
+    });
+    if (Object.keys(set).length) await chrome.storage.local.set(set);
+    if (remove.length) await chrome.storage.local.remove(remove);
+    await loadCharacterFields();
+    characterMessage(`已把「${from}」的設定複製到「${to}」`);
+  } catch (e) { characterMessage(`複製失敗：${e.message}`, 'error'); }
+});
+$('characterDelete').addEventListener('click', async () => {
+  const who = selectedCharacter;
+  if (!who) return;
+  if (!confirm(`刪除「${who}」的${CHARACTER_KEY_LABELS}？刪掉就回不來了；這個角色下次登入時會重新從最近用過的角色複製。`)) return;
+  try {
+    await chrome.storage.local.remove(PER_CHARACTER_KEYS.map(key => keyFor(key, who)));
+    // 刪掉的角色如果還是遊戲分頁或最近用過的角色，選它會馬上重新複製一份，所以先換選別的角色
+    const others = (await refreshCharacters()).filter(name => name !== who);
+    const last = (await chrome.storage.local.get(LAST_KEY))[LAST_KEY];
+    await selectCharacter([tabCharacter, last].find(name => others.includes(name)) || others[0] || who);
+    characterMessage(`已刪除「${who}」的設定`);
+  } catch (e) { characterMessage(`刪除失敗：${e.message}`, 'error'); }
+});
+
+(async () => {
+  tabCharacter = await gameTabCharacter();
+  selectedCharacter = tabCharacter || (await chrome.storage.local.get(LAST_KEY))[LAST_KEY] || '';
+  if (typeof selectedCharacter !== 'string') selectedCharacter = '';
+  await refreshCharacters();
+  lockCharacterFields();
+  const data = await chrome.storage.local.get(['idleSettings', 'popupTab', 'persistentAlert', 'zapThresholds', 'zapFeatures', 'equipmentKeep', 'equipmentScore', 'equipAutoRead', 'autoReward', CatworldStopKeywords.KEY, CatworldChatReply.SETTINGS_KEY, CatworldChatScript.SETTINGS_KEY, CatworldChatScript.STATE_KEY, 'popupFolds', CatworldShopCollect.MIN_PRICE_KEY, CatworldShopCollect.BUY_NAMES_KEY, CatworldShopCollect.SKIP_NAMES_KEY, CatworldShopCollect.AUTO_BUY_KEY, CatworldShopCollect.AUTO_BUY_MAX_KEY, CatworldShopCollect.INLAY_OFF_KEY]);
+  await loadCharacterFields();
   $('shopSkipNames').value = typeof data[CatworldShopCollect.SKIP_NAMES_KEY] === 'string' ? data[CatworldShopCollect.SKIP_NAMES_KEY] : CatworldShopCollect.DEFAULT_SKIP_NAMES;
   $('shopBuyNames').value = typeof data[CatworldShopCollect.BUY_NAMES_KEY] === 'string' ? data[CatworldShopCollect.BUY_NAMES_KEY] : CatworldShopCollect.DEFAULT_BUY_NAMES;
   shopMinSilver = CatworldShopCollect.normalizeMinSilver(data[CatworldShopCollect.MIN_PRICE_KEY]);
@@ -1727,7 +1840,6 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   showChatReply(CatworldChatReply.normalizeSettings(data[CatworldChatReply.SETTINGS_KEY]));
   scriptDay = CatworldChatScript.normalizeState(data[CatworldChatScript.STATE_KEY]);
   showChatScript(CatworldChatScript.normalizeSettings(data[CatworldChatScript.SETTINGS_KEY]));
-  $('mainWeapon').value = weaponValue(data.mainWeapon);
   equipmentKeep = CatworldZapEquipment.normalizeKeepRule(data.equipmentKeep);
   showEquipmentKeep();
   equipmentScore = CatworldZapEquipment.normalizeScoreRule(data.equipmentScore);
@@ -1736,14 +1848,6 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   showEquipAutoRead();
   zapThresholds = CatworldZapMobs.normalizeThresholds(data.zapThresholds);
   showZapThresholds();
-  if (data.settings) $('commandDelayMs').value = data.settings.commandDelayMs ?? 500;
-  // 舊格式（固定：一行一個 + 共用秒數；隨機：randomCommands + 共用秒數）由 normalizeFixedItems／normalizeRandomItems 轉成每個指令一列；
-  // 固定指令從沒設定過時是預設的 ps;px
-  renderItems('fixedItems', CatworldTimer.normalizeFixedItems(data.settings));
-  renderItems('randomItems', CatworldTimer.normalizeRandomItems(data.settings));
-  // 舊版只有一組觸發設定（triggerSettings），升級時整份放進練功
-  const savedGroups = Engine.loadGroupSettings(data);
-  Object.values(panes).forEach(pane => pane.render(savedGroups[pane.group.id]));
   // 舊版的分頁名稱是 trigger（現在叫練功）
   const lastTab = data.popupTab === 'trigger' ? 'practice' : data.popupTab;
   showTab(panes[lastTab] || ['random', 'idle', 'settings'].includes(lastTab) ? lastTab : 'timer');
