@@ -23,6 +23,7 @@ const GMCP_STEP_TIMEOUT_TICKS = 10; // 位置從伺服器來時走一步的等�
 const MAX_SKIPS = 3;
 const MAX_WRONG = 3; // 同一個目標走錯房間幾次就略過
 const SAFE_ID = /^[A-Za-z][A-Za-z0-9 _.'-]*$/;
+const FINISH_LOOK_SEC = 3; // 打全體補刀：送出後、看到死亡的字後隔幾秒看一次房間
 const MAX_STUCK = 3; // 連續幾次打完指令後怪的數量沒減少就略過這間
 const LOG_MAX = 2000; // 巡怪紀錄最多留幾行
 const JITTER_STOP_RATIO = 0.3; // 擬人化：重生前停打秒數每輪偏移 ±30%
@@ -788,6 +789,7 @@ function create(deps) {
     let lootSending = false;
     let allLeft = null; // 打全體：上一次開打時還沒昏的怪數（沒減少就算一次打不動，下一次改用怪不想打時用的指令）
     let allTries = 0;
+    let allFinishes = 0; // 打全體：連續送了幾次「補刀用的指令 *」還有怪躺著
     const corpsesAtStart = first.corpses ?? 0;
     state.lootRefused = 0;
     state.buried = 0;
@@ -874,7 +876,7 @@ function create(deps) {
       }
       const owed = (info.corpses ?? 0) + state.buried - corpsesAtStart - looted - loot;
       if (owed > 0) loot += owed;
-      if (loot && !info.monsters.some(awake)) sendLoot();
+      if (loot && !info.monsters.some(awake) && state.settings.fightAll !== 'on') sendLoot(); // 打全體：全死了才撿（沒有目標時撿）
       const attackers = besiegers(info, token);
       if (attackers.length) {
         sieged = true;
@@ -936,7 +938,9 @@ function create(deps) {
         const up = mine.filter(mob => mob.state !== KNOCKED_OUT);
         const down = mine.filter(mob => mob.state === KNOCKED_OUT);
         const progress = info.monsters.filter(mob => mob.state !== KNOCKED_OUT).length;
+        if (knocked && (allFinishes += 1) > MAX_STUCK) { sendLoot(); leave('補刀打不死'); return; }
         if (!knocked) {
+          allFinishes = 0;
           if (allLeft === null || progress < allLeft) allTries = 0;
           else if ((allTries += 1) >= MAX_STUCK) { sendLoot(); leave('打不動'); return; }
           allLeft = progress;
@@ -1122,8 +1126,9 @@ function create(deps) {
       const knockout = splitIds(state.settings.knockoutKeywords);
       const fight = {
         mob: attackers[0], name: '', names: attackers.map(shortName), siege: true, all: Boolean(opener || finishing), engaged: true, wrong: false, finishing, calm: false, hostileAt: state.hostile,
-        knockout, knockedOut: false, killSent: !opener, buffer: '', noTarget: false, waited: 0, lastSpecial: opener ? state.ticks : state.lastSpecialTick ?? state.ticks,
+        knockout, knockedOut: false, killSent: !opener, buffer: '', noTarget: false, lastSpecial: opener ? state.ticks : state.lastSpecialTick ?? state.ticks,
         checking: false, silentChecks: 0, endWords: finishing ? withoutKnockout(splitIds(state.settings.endKeywords), knockout) : splitIds(state.settings.endKeywords), reKills: 0, need, deaths: 0,
+        waited: finishing ? Math.max(0, (state.settings.fightTimeoutSec - FINISH_LOOK_SEC) * TICKS_PER_SEC) : 0,
         resolve: outcome => resolve(outcome === 'stopped' ? 'stopped' : fight.lookText ?? null),
       };
       state.fight = fight;
@@ -1253,6 +1258,7 @@ function create(deps) {
       // 打全體的補刀：一次殺好幾隻，數這一批新的輸出裡有幾行死亡的字（同一行要有其中一隻的短名稱）
       fight.deaths += text.normalize('NFKC').split(/\r?\n/).filter(line => fight.endWords.some(word => line.includes(word)) && fight.names.some(name => line.includes(name))).length;
       if (fight.deaths >= fight.need) { fight.buffer = ''; endFight(fight); }
+      else if (fight.deaths) fight.waited = Math.max(fight.waited, (state.settings.fightTimeoutSec - FINISH_LOOK_SEC) * TICKS_PER_SEC);
       return;
     }
     if (fight.finishing) {
@@ -1291,6 +1297,8 @@ function create(deps) {
       if (fight.siege) {
         const attackers = besiegers(info, token);
         if (attackers.length) { record(deps.room() ?? '-', '還在打', attackers.map(mob => mob.name).join('、')); return; } // 沒有上限地等，要不要撤退交給危險線
+        // 打全體的補刀：還有目標躺著就再送一次「補刀用的指令 *」繼續等；連續 MAX_STUCK 次就交回 fightRoom（它會再補刀，有上限）
+        if (fight.need && info.monsters.some(mob => mob.state === KNOCKED_OUT && fight.names.includes(shortName(mob))) && (fight.silentChecks += 1) < MAX_STUCK) { deps.send(`${finishCmd()} *`); return; }
         fight.lookText = text;
         endFight(fight);
         return;

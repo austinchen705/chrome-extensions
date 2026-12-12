@@ -2859,6 +2859,49 @@ ui('fight all: a monster that will not fight gets the refusal command once, with
   }
 });
 
+ui('fight all: a monster that died on its own before k * does not keep the hunt waiting for its death line', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...ALL_SETTINGS, fightTimeoutSec: 600 };
+    const lines = mobsLines(3);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, { say: tell }) => {
+      if (command === 'fss') { lines.fill(KNOCKED_LINE); [KO_LINE, KO_LINE, KO_LINE].forEach(tell); return true; }
+      // 開打時下的是 kill，怪昏了遊戲會自己殺：k * 之前已經死了一隻（那行死亡句早就印過），k * 只印兩行
+      if (command === 'k *') { lines.fill(CORPSE_LINE); ['測試怪死了。', '測試怪死了。'].forEach(tell); return true; }
+      return command === 'gc' || command === 'sp';
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), game.log.join(','));
+    assert.equal(countOf(game, 'gc'), 3, game.log.join(','));
+  } finally {
+    page.close();
+  }
+});
+
+ui('fight all: corpses of monsters that died first are not looted while another one is still knocked out', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = ALL_SETTINGS;
+    const lines = mobsLines(3);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, { say: tell }) => {
+      if (command === 'fss') { lines.fill(MOB_FIGHTING); return true; }
+      if (command === 'sp') { lines[0] = CORPSE_LINE; lines[1] = CORPSE_LINE; lines[2] = KNOCKED_LINE; ['測試怪死了。', '測試怪死了。', KO_LINE].forEach(tell); return true; }
+      if (command === 'k *') { lines[2] = CORPSE_LINE; tell('測試怪死了。'); return true; }
+      return command === 'gc';
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), game.log.join(','));
+    assert.ok(game.log.indexOf('k *') >= 0 && game.log.indexOf('gc') > game.log.indexOf('k *'), game.log.join(','));
+    assert.equal(countOf(game, 'gc'), 3, game.log.join(','));
+  } finally {
+    page.close();
+  }
+});
+
 ui('siege: a special refused with 「招式」只能在戰鬥中使用 is not sent again while waiting', async () => {
   const page = await boot({ scale: SCALE });
   try {
