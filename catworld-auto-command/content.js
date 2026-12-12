@@ -2201,6 +2201,7 @@ hunt = CatworldMapHunt.create({
   // 帶 animation-duration（web.css 的 @keyframes cooldown 從寬 100% 跑到 0，跑一次）。子 div 的 CSS 動畫還在跑＝冷卻中；讀不到元素或動畫＝不在冷卻
   cooling: cooldownRunning,
   busy: charBusy,
+  status: readStatus,
   now: () => Date.now(),
   uptimePhase: readUptimePhase,
   macroRunning: () => [...macroRuns].some(run => run.owner === 'hunt'),

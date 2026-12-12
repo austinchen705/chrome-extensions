@@ -403,6 +403,58 @@ ui('vitals: low jing sends its command and an empty shen command is skipped', as
   }
 });
 
+// 中毒：狀態欄寫毒名（x 後面是還會發作幾次），不在戰鬥中才送解毒指令；只對「解得了的毒」送，送 3 次還在就這一場不再送
+const poisonPage = async (status, settings = {}) => {
+  const page = await boot({ scale: SCALE });
+  page.store.mapMonsters = mobsAt('c');
+  page.store.mapHuntSettings = { ...REQUIRED, poisonCommand: 'ep', ...settings };
+  page.w.document.body.insertAdjacentHTML('beforeend', `<span id="status">${status}</span>`);
+  return page;
+};
+
+ui('poison: a listed poison in the status sends the cure command, and nothing more once the status is back to normal', async () => {
+  const page = await poisonPage('龍涎毒 x3');
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: [] } } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
+    page.w.document.getElementById('status').textContent = '正常';
+    await sleep(1500);
+    assert.equal(countOf(game, 'ep'), 1, game.log.join('|'));
+    assert.match(await huntLog(page), /解毒 龍涎毒，送 ep（第 1 次）/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('poison: a listed poison that stays is tried 3 times and then left alone; an unlisted poison is only logged', async () => {
+  // 氣低、自己回模式：到了有怪的房間先休息，巡怪一直開著（解毒是走路、看房間、休息時每秒看）
+  const page = await poisonPage('龍涎毒 x9', { healMode: 'rest', restBelow: 50, restResume: 80 });
+  try {
+    setKee(page, 20);
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(async () => /送 3 次還在/.test(await huntLog(page)), 6000), game.log.join('|'));
+    await sleep(1500);
+    assert.equal(countOf(game, 'ep'), 3, game.log.join('|'));
+  } finally {
+    page.close();
+  }
+  const other = await poisonPage('火毒 x2');
+  try {
+    const game = world(other, { at: 'a', looks: { c: { lines: [] } } });
+    await pick(other, MOB);
+    click(other, '.hstart');
+    assert.ok(await waitFor(async () => /中了 火毒，不在「解得了的毒」清單/.test(await huntLog(other)), 4000));
+    await sleep(1000);
+    assert.equal(countOf(game, 'ep'), 0, game.log.join('|'));
+  } finally {
+    other.close();
+  }
+});
+
 for (const how of ['status', 'bar']) {
   ui(`busy: while the character is busy (${how === 'status' ? 'the status says 忙碌' : 'the busy cooldown bar runs'}) the hunt neither walks nor fights`, async () => {
     const page = await boot({ scale: SCALE });
