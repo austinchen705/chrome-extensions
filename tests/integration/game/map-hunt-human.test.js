@@ -424,8 +424,8 @@ ui('manual: rooms, a printed death line and knockout words become events, and a 
     await sleep(120);
     click(page, '.hmanual');
     assert.equal(manualLines(await huntLog(page)).length, 3, 'the manual summary is still written as before');
-    assert.ok(await waitFor(() => page.store.mapHuntProfile, 1000), 'the segment was accumulated');
-    const profile = JSON.parse(JSON.stringify(page.store.mapHuntProfile));
+    assert.ok(await waitFor(() => page.store['mapHuntProfile@小明'], 1000), 'the segment was accumulated');
+    const profile = JSON.parse(JSON.stringify(page.store['mapHuntProfile@小明']));
     assert.equal(profile.segments, 1);
     assert.equal(profile.commands, 6);
     assert.equal(profile.rooms, 2, 'a to b to c');

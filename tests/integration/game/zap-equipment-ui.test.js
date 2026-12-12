@@ -53,7 +53,7 @@ function boot({ startResult = true, stored = {}, title = '小貓的世界 WEB', 
     },
     runtime: { sendMessage: async () => ({ ok: false, error: 'unused' }) },
   };
-  ['zap-mobs.js', 'zap-items.js', 'zap-equipment.js', 'zap-panel.js', 'zap-equipment-ui.js'].forEach(file => w.eval(fs.readFileSync(path.join(root, file), 'utf8')));
+  ['character-store.js', 'zap-mobs.js', 'zap-items.js', 'zap-equipment.js', 'zap-panel.js', 'zap-equipment-ui.js'].forEach(file => w.eval(fs.readFileSync(path.join(root, file), 'utf8')));
   const host = w.document.createElement('div');
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.innerHTML = '<div class="panel"><div class="head"></div><div class="body"></div></div>';

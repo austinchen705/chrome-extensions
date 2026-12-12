@@ -91,7 +91,7 @@ ui('hunt: refuses when the ticked monster has no room on the map, and a stale ti
     assert.ok(await waitFor(() => /沒有蒐集到勾選的怪的房間/.test(huntText(page)), 2000), huntText(page));
     assert.deepEqual(game.log, []);
     // 儲存裡留著、但這個區域已經沒有的怪，視為沒勾
-    page.store.mapHuntPicks = { t: ['別的怪(other)'] };
+    page.store['mapHuntPicks@小明'] = { t: ['別的怪(other)'] };
     click(page, '.hstart');
     assert.ok(await waitFor(() => /請先按「選怪」勾選要巡的怪/.test(huntText(page)), 2000), huntText(page));
   } finally {
@@ -216,7 +216,7 @@ ui('hunt: several monsters can be ticked, and the target rooms are the rooms of 
     page.store.mapMonsters = { ...mobsIn(MOB, 'd'), ...mobsIn(MOB_B, 'c') };
     const game = world(page, { at: 'a' });
     await pick(page, MOB, MOB_B);
-    assert.deepEqual([...page.store.mapHuntPicks.t].sort(), [MOB, MOB_B].sort(), 'the ticks are saved per area');
+    assert.deepEqual([...page.store['mapHuntPicks@小明'].t].sort(), [MOB, MOB_B].sort(), 'the ticks are saved per area');
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
     assert.deepEqual(game.log, ['e', 'e', 'l', 'e', 'l'], 'c (only the second monster) is nearer, then d');
@@ -250,7 +250,7 @@ ui('hunt: ticks made earlier come back ticked, and an area with no collected mon
     await openPicker(page, MOB);
     assert.equal(pickBoxes(page).find(box => box.value === MOB).checked, true);
     tick(page, pickBoxes(page)[0], false);
-    assert.ok(await waitFor(() => page.store.mapHuntPicks.t.length === 0), 'unticking is saved too');
+    assert.ok(await waitFor(() => page.store['mapHuntPicks@小明'].t.length === 0), 'unticking is saved too');
   } finally {
     page.close();
   }

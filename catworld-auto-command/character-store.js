@@ -108,5 +108,19 @@ function create({ storage, onChanged, character }) {
   return { get, set, remove, touch, onChanged: listen };
 }
 
-globalThis.CatworldCharacterStore = { PER_CHARACTER_KEYS, LAST_KEY, SEP, keyFor, create };
+// 遊戲頁共用的一份：content script 的各模組都從 gameStore() 拿同一個 facade，角色由 content.js 用 bindGame 給（讀自分頁標題）。
+// 模組載入時 content.js 還沒綁定，讀不到角色名時 facade 給最近用過的角色的值；content.js 讀到角色名或換角色時呼叫 announce，
+// 快取了分角色的值的模組用 onCharacter 登記重讀。
+let gameCharacter = () => '';
+let game = null;
+const gameListeners = [];
+const gameStore = () => (game ||= create({ storage: chrome.storage.local, onChanged: chrome.storage.onChanged, character: () => gameCharacter() }));
+const bindGame = character => {
+  gameCharacter = character;
+  return gameStore();
+};
+const onCharacter = listener => { gameListeners.push(listener); };
+const announce = () => gameListeners.forEach(listener => { try { listener(); } catch (error) { console.error('[catworld] 換角色後重讀失敗', error); } });
+
+globalThis.CatworldCharacterStore = { PER_CHARACTER_KEYS, LAST_KEY, SEP, keyFor, create, gameStore, bindGame, onCharacter, announce };
 })();

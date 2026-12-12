@@ -193,13 +193,17 @@ function attach(root, { readExp, startSteps }) {
   };
   const validWeapon = value => (ZI.WEAPON_TYPES.includes(value) ? value : '');
   const refresh = () => { if (!box.hidden) runQuery(); };
-  chrome.storage.local.get([THRESHOLDS_KEY, WEAPON_KEY, ROUTES_KEY, MAP_KEY]).then(data => {
+  // 主要武器類型分角色：走遊戲頁共用的依角色換鍵儲存，換角色後重讀
+  const characterStore = CatworldCharacterStore.gameStore();
+  const loadWeapon = () => characterStore.get(WEAPON_KEY).then(data => { mainWeapon = validWeapon(data[WEAPON_KEY]); }).catch(() => {});
+  CatworldCharacterStore.onCharacter(loadWeapon);
+  loadWeapon();
+  chrome.storage.local.get([THRESHOLDS_KEY, ROUTES_KEY, MAP_KEY]).then(data => {
     mapStore = withBuiltinMap(data[MAP_KEY]);
     customRoutes = Z.parseCustomRoutes(JSON.stringify(data[ROUTES_KEY] ?? {})).routes ?? {};
     thresholds = Z.normalizeThresholds(data[THRESHOLDS_KEY]);
-    mainWeapon = validWeapon(data[WEAPON_KEY]);
   });
-  chrome.storage.onChanged?.addListener((changes, area) => {
+  characterStore.onChanged((changes, area) => {
     if (area !== 'local') return;
     if (changes[WEAPON_KEY]) mainWeapon = validWeapon(changes[WEAPON_KEY].newValue);
     if (changes[MAP_KEY]) mapStore = withBuiltinMap(changes[MAP_KEY].newValue);

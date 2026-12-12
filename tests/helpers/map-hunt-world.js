@@ -102,10 +102,13 @@ const tick = (page, box, checked) => {
   box.dispatchEvent(new page.w.Event('change', { bubbles: true }));
 };
 
+// 分角色的鍵實際存成「原鍵@角色名」，角色是分頁標題 ` - ` 前面那段
+const characterKey = (page, key) => `${key}@${page.w.document.title.split(' - ')[0]}`;
+
 const pick = async (page, ...names) => {
   await openPicker(page, ...names);
   names.forEach(name => tick(page, pickBoxes(page).find(box => box.value === name), true));
-  assert.ok(await waitFor(() => names.every(name => page.store.mapHuntPicks?.t?.includes(name))), 'the ticks are saved');
+  assert.ok(await waitFor(() => names.every(name => page.store[characterKey(page, 'mapHuntPicks')]?.t?.includes(name))), 'the ticks are saved');
 };
 
 const huntText = page => panelRoot(page).querySelector('.hunt-text').textContent;
@@ -715,6 +718,7 @@ module.exports = {
   openPicker,
   tick,
   pick,
+  characterKey,
   huntText,
   huntDetail,
   click,

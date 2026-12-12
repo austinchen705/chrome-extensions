@@ -523,7 +523,7 @@ async function flush() {
   timer = null;
   armedUntil = 0;
   try {
-    const data = await chrome.storage.local.get([DB_KEY, NON_EQUIP_KEY, MIN_PRICE_KEY, BUY_NAMES_KEY, SKIP_NAMES_KEY, AUTO_BUY_KEY, AUTO_BUY_MAX_KEY, INLAY_OFF_KEY, 'zapFeatures', 'wornEquipment', 'mainWeapon', 'equipmentKeep', 'equipmentScore']);
+    const data = await CatworldCharacterStore.gameStore().get([DB_KEY, NON_EQUIP_KEY, MIN_PRICE_KEY, BUY_NAMES_KEY, SKIP_NAMES_KEY, AUTO_BUY_KEY, AUTO_BUY_MAX_KEY, INLAY_OFF_KEY, 'zapFeatures', 'wornEquipment', 'mainWeapon', 'equipmentKeep', 'equipmentScore']);
     if (data.zapFeatures?.shop !== true) return;
     let db = data[DB_KEY] || {};
     const at = text.search(CHECK_PHRASE);

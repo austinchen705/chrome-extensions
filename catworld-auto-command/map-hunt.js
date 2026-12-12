@@ -2768,6 +2768,7 @@ function create(deps) {
     noteAlert = false;
     deps.notify();
     try {
+      if (deps.character && !deps.character()) return fail('讀不到角色名');
       const settings = await deps.settings();
       const chain = normalizeChain(await deps.chain?.());
       if (cancelled) return fail('已取消', false);

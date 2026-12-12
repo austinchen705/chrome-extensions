@@ -362,7 +362,7 @@ const alertAccount = () => (knownCharacter = characterName() || knownCharacter);
 // 目前角色：分頁標題的角色名；警報閃標題時標題讀不到，沿用閃之前記住的
 const currentCharacter = () => characterName() || (titleTimer ? knownCharacter : '');
 // 依角色換鍵的儲存：分角色的鍵（見 character-store.js）用原鍵名讀寫，實際存成「原鍵@角色名」
-const characterStore = CatworldCharacterStore.create({ storage: chrome.storage.local, onChanged: chrome.storage.onChanged, character: currentCharacter });
+const characterStore = CatworldCharacterStore.bindGame(currentCharacter);
 const NO_CHARACTER = '讀不到角色名';
 let activeCharacter = ''; // 這個分頁上次讀到的角色
 // 讀得到角色名時：補齊這個角色的設定並記成最近用過的角色；和上次讀到的不同就是換角色，全部停下（之後的讀寫已經是新角色的）
@@ -373,7 +373,7 @@ function watchCharacter() {
   if (who === activeCharacter) return;
   const switched = activeCharacter !== '';
   activeCharacter = who;
-  characterStore.touch().catch(() => {});
+  characterStore.touch().then(CatworldCharacterStore.announce).catch(() => {});
   if (switched) stopEverything('換角色了，已停止');
 }
 // 開始前的檢查：讀不到角色名就不能開始（會用到別的角色的設定）；回傳不能開始的原因，空字串＝可以。先過一次 watchCharacter，剛換角色的舊流程要先停
@@ -1318,7 +1318,7 @@ async function start(newSettings) {
   settings = { ...settings, ...newSettings };
   armDetection();
   running = true;
-  await chrome.storage.local.set({ running: true, settings, stopReason: '' });
+  await characterStore.set({ running: true, settings, stopReason: '' });
   requestScAtStart('timer');
   startFixedItems();
   renderPanel();
@@ -1354,7 +1354,7 @@ async function startRandom(newSettings) {
   settings = { ...settings, ...newSettings };
   armDetection();
   randomRunning = true;
-  await chrome.storage.local.set({ randomRunning: true, settings, stopReason: '' });
+  await characterStore.set({ randomRunning: true, settings, stopReason: '' });
   requestScAtStart('random');
   scheduleRandomCommand();
   renderPanel();
@@ -1567,8 +1567,8 @@ async function startTriggers(group, config) {
 
 // 兩組的設定存在同一個 storage key，各寫各的那一組，不覆蓋另一組
 async function saveGroupConfig(id, config) {
-  const { triggerGroupSettings } = await chrome.storage.local.get('triggerGroupSettings');
-  await chrome.storage.local.set({ triggerGroupSettings: { ...triggerGroupSettings, [id]: config } });
+  const { triggerGroupSettings } = await characterStore.get('triggerGroupSettings');
+  await characterStore.set({ triggerGroupSettings: { ...triggerGroupSettings, [id]: config } });
 }
 
 function stopTriggers(group, note = '已停止') {
@@ -1764,8 +1764,7 @@ function refreshHuntChainNote() {
   huntChainNoteAt = Date.now();
   const H = CatworldMapHunt;
   // 孤兒程式（擴充功能重新載入後）讀儲存會直接丟例外：包起來，面板重畫不能因此中斷
-  Promise.resolve().then(() => Promise.all([characterStore.get(H.SETTINGS_KEY), chrome.storage.local.get(H.CHAIN_KEY), mapStore()])).then(([own, shared, store]) => {
-    const data = { ...shared, ...own };
+  Promise.resolve().then(() => Promise.all([characterStore.get([H.SETTINGS_KEY, H.CHAIN_KEY]), mapStore()])).then(([data, store]) => {
     const names = {};
     CatworldMapCollect.rows(store).forEach(row => { names[row.area] ||= row.areaName || ''; });
     const text = H.chainStatus(H.normalizeSettings(data[H.SETTINGS_KEY]), data[H.CHAIN_KEY], names);
@@ -2133,7 +2132,7 @@ chrome.storage.onChanged?.addListener((changes, area) => {
 hunt = CatworldMapHunt.create({
   // 要巡的區域與那一區勾的怪：沒指定區域＝地圖目前顯示的那一區（跨區巡怪換區後指定下一區）
   target: async (area = gmcpLocation()?.area ?? CatworldMapHuntUI.visibleArea(document)) => {
-    const { mapHuntPicks } = await chrome.storage.local.get(CatworldMapHuntUI.PICKS_KEY);
+    const { mapHuntPicks } = await characterStore.get(CatworldMapHuntUI.PICKS_KEY);
     // 儲存裡留著、但這個區域已經沒有蒐集到的怪（資料清掉了）不算
     const here = CatworldMapHuntUI.mobsOfArea(await mapStore(), area);
     return { area, mobs: CatworldMapHuntUI.pickedFor(mapHuntPicks, area).filter(mob => here.includes(mob)) };
@@ -2155,7 +2154,7 @@ hunt = CatworldMapHunt.create({
   rideRooms: async () => (await chrome.storage.local.get(CatworldMapCollect.RIDE_KEY))[CatworldMapCollect.RIDE_KEY],
   areaHtml: area => document.getElementById(`m-${area}`)?.innerHTML ?? '',
   readStore: mapStore,
-  chain: async () => (await chrome.storage.local.get(CatworldMapHunt.CHAIN_KEY))[CatworldMapHunt.CHAIN_KEY],
+  chain: async () => (await characterStore.get(CatworldMapHunt.CHAIN_KEY))[CatworldMapHunt.CHAIN_KEY],
   saveTrial: results => chrome.storage.local.set({ [CatworldMapHunt.CHAIN_TRIAL_KEY]: results }),
   learnVisit: async (key, seen) => {
     const storageKey = CatworldMapCollect.STORAGE_KEY;
@@ -2179,7 +2178,7 @@ hunt = CatworldMapHunt.create({
   // 回 { total: 鑑定出幾件, mainWeapon, kept: [{ name, category, why }] }，巡怪紀錄寫留了什麼、為什麼
   keepers: async text => {
     const E = CatworldZapEquipment;
-    const data = await chrome.storage.local.get(['wornEquipment', 'mainWeapon', 'equipmentKeep', 'equipmentScore']);
+    const data = await characterStore.get(['wornEquipment', 'mainWeapon', 'equipmentKeep', 'equipmentScore']);
     const worn = data.wornEquipment?.[characterName()];
     const options = { mainWeapon: data.mainWeapon, exp: readGameNumber('exp'), keep: E.normalizeKeepRule(data.equipmentKeep), score: E.normalizeScoreRule(data.equipmentScore) };
     const blocks = E.parseEquipmentBlocks(text);
@@ -2293,8 +2292,8 @@ function accumulateProfile(events) {
   try { extracted = CatworldHuntProfile.extract(events, huntSettings); } catch (error) { return; }
   profileWrite = profileWrite.then(async () => {
     const key = CatworldHuntProfile.PROFILE_KEY;
-    const stored = (await chrome.storage.local.get(key))[key];
-    await chrome.storage.local.set({ [key]: CatworldHuntProfile.merge(stored, extracted) });
+    const stored = (await characterStore.get(key))[key];
+    await characterStore.set({ [key]: CatworldHuntProfile.merge(stored, extracted) });
   }).catch(() => {});
 }
 // 這一段寫成摘要（有指令才寫），然後清空，下一段從頭記
@@ -2540,7 +2539,7 @@ function initPanel() {
       characterAnimation = globalThis.CatworldCharacterAnimation?.attachFloating(root, url('characters'), url('monsters'), url('monsters-extra'), url('monsters-batch3'), url('monsters-common'), url('monsters-wild'), url('monsters-tomb'), url('monsters-factions'), url('battle-forest'), { '猴大':{practice:url('player-monkey-cute'),combat:url('player-monkey-cute'),tired:{practice:url('player-monkey-tired-practice'),combat:url('player-monkey-tired-combat')},faint:{practice:url('player-monkey-faint-practice'),combat:url('player-monkey-faint-combat')}}, '小馬怪':{practice:url('player-horse'),combat:url('player-horse'),tired:{practice:url('player-horse-tired-practice'),combat:url('player-horse-tired-combat')},faint:{practice:url('player-horse-faint-practice'),combat:url('player-horse-faint-combat')}}, '筍大':{practice:url('player-bamboo'),combat:url('player-bamboo'),frames:4,tired:{practice:url('player-bamboo-tired'),combat:url('player-bamboo-tired')},faint:{practice:url('player-bamboo-faint'),combat:url('player-bamboo-faint')}}, 'Fenrir':{practice:url('player-fenrir-practice'),combat:url('player-fenrir-combat')}, 'Mukoda':{practice:url('player-mukoda-practice'),combat:url('player-mukoda-practice'),special:{'劍':url('player-mukoda-special-sword')},tired:{practice:url('player-mukoda-tired-practice'),combat:url('player-mukoda-tired-combat')},faint:{practice:url('player-mukoda-faint-practice'),combat:url('player-mukoda-faint-combat')}}, 'Mukoda・騎白馬':{practice:url('player-mukoda-mount-white-practice'),combat:url('player-mukoda-mount-white-combat'),frames:8}, 'Mukoda・騎烏黑駒':{practice:url('player-mukoda-mount-black-practice'),combat:url('player-mukoda-mount-black-combat'),frames:8}, 'Mukoda・騎赤兔馬':{practice:url('player-mukoda-mount-redhare-practice'),combat:url('player-mukoda-mount-redhare-combat'),frames:8}, 'Mukoda・騎聖獸斯雷普尼爾':{practice:url('player-mukoda-mount-holy-practice'),combat:url('player-mukoda-mount-holy-combat'),frames:8}, '猴大・騎白馬':mountSkin('player-monkey-cute-mount-white'), '猴大・騎烏黑駒':mountSkin('player-monkey-cute-mount-black'), '猴大・騎赤兔馬':mountSkin('player-monkey-cute-mount-redhare'), '猴大・騎聖獸斯雷普尼爾':mountSkin('player-monkey-cute-mount-holy'), '小馬怪・騎白馬':mountSkin('player-horse-mount-white'), '小馬怪・騎烏黑駒':mountSkin('player-horse-mount-black'), '小馬怪・騎赤兔馬':mountSkin('player-horse-mount-redhare'), '小馬怪・騎聖獸斯雷普尼爾':mountSkin('player-horse-mount-holy'), '筍大・騎白馬':mountSkin('player-bamboo-mount-white'), '筍大・騎烏黑駒':mountSkin('player-bamboo-mount-black'), '筍大・騎赤兔馬':mountSkin('player-bamboo-mount-redhare'), '筍大・騎聖獸斯雷普尼爾':mountSkin('player-bamboo-mount-holy'), 'Fenrir・騎白馬':mountSkin('player-fenrir-mount-white'), 'Fenrir・騎烏黑駒':mountSkin('player-fenrir-mount-black'), 'Fenrir・騎赤兔馬':mountSkin('player-fenrir-mount-redhare'), 'Fenrir・騎聖獸斯雷普尼爾':mountSkin('player-fenrir-mount-holy') }, { scenes:Object.fromEntries(['forest','town','mountain','indoor','cave','ginkgo'].map(name => [name,url('battle-' + name)])), unknownMonsterUrl:url('enemy-unknown'), nearbyPlayersUrl:url('nearby-players'), redFlowerHenchmanUrl:url('red-flower-henchman'), redFlowerMemberUrl:url('red-flower-member'), redFlowerSeniorUrl:url('red-flower-senior') });
       characterAnimation?.setMount(animationMount?.mount());
       characterAnimation?.setStatus(status.text, status.level);
-      chrome.storage.local.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
+      characterStore.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
     };
     // 動畫開著時遊戲頁一載入就請 background 檢查角色圖要不要更新（節流與補檔由 background 判斷）
     chrome.storage.local.get('characterAnimationEnabled').then(data => {
@@ -2548,7 +2547,8 @@ function initPanel() {
     }).catch(() => {});
     mountCharacterAnimation().catch(error => console.error('[catworld] 角色動畫初始化失敗', error));
     watchSpecialAttackCooldown();
-    chrome.storage.onChanged.addListener((changes, area) => {
+    CatworldCharacterStore.onCharacter(() => characterStore.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {}));
+    characterStore.onChanged((changes, area) => {
       if (area !== 'local') return;
       if (changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);
       if (changes.characterAssets || changes.characterAnimationEnabled?.newValue === true) mountCharacterAnimation().catch(() => {});
@@ -2658,7 +2658,7 @@ function initPanel() {
   // 直接用會跑到改之前的舊設定
   panel.start.addEventListener('click', async () => {
     if (running) return;
-    const { settings: saved } = await chrome.storage.local.get('settings');
+    const { settings: saved } = await characterStore.get('settings');
     if (saved) settings = { ...settings, ...saved };
     if (running) return;
     if (!fixedItems().length) {
@@ -2670,7 +2670,7 @@ function initPanel() {
   panel.stop.addEventListener('click', () => { if (running) stop(); });
   panel.rstart.addEventListener('click', async () => {
     if (randomRunning) return;
-    const { settings: saved } = await chrome.storage.local.get('settings');
+    const { settings: saved } = await characterStore.get('settings');
     if (saved) settings = { ...settings, ...saved };
     if (randomRunning) return;
     if (!randomItems().length) {
@@ -2690,7 +2690,7 @@ function initPanel() {
     const row = panel.groups[group.id];
     row.start.addEventListener('click', async () => {
       if (group.on) return;
-      const saved = CatworldTriggerEngine.loadGroupSettings(await chrome.storage.local.get(['triggerGroupSettings', 'triggerSettings']));
+      const saved = CatworldTriggerEngine.loadGroupSettings(await characterStore.get(['triggerGroupSettings', 'triggerSettings']));
       if (saved[group.id]) group.config = saved[group.id];
       if (group.on) return;
       if (!group.config) {
@@ -2707,8 +2707,8 @@ function initPanel() {
   try {
     CatworldMapHuntUI.attach(root, {
       readStore: mapStore,
-      readPicks: async () => (await chrome.storage.local.get(CatworldMapHuntUI.PICKS_KEY))[CatworldMapHuntUI.PICKS_KEY],
-      writePicks: picks => chrome.storage.local.set({ [CatworldMapHuntUI.PICKS_KEY]: picks }),
+      readPicks: async () => (await characterStore.get(CatworldMapHuntUI.PICKS_KEY))[CatworldMapHuntUI.PICKS_KEY],
+      writePicks: picks => characterStore.set({ [CatworldMapHuntUI.PICKS_KEY]: picks }),
       readNoFight: async () => (await chrome.storage.local.get(CatworldMapHuntUI.NO_FIGHT_KEY))[CatworldMapHuntUI.NO_FIGHT_KEY],
       writeNoFight: names => chrome.storage.local.set({ [CatworldMapHuntUI.NO_FIGHT_KEY]: names }),
       relayout: () => panel.replace(),
@@ -3238,7 +3238,16 @@ chrome.storage.onChanged?.addListener((changes, area) => {
   }
 });
 
-chrome.storage.local.get(['running', 'randomRunning', 'settings', 'triggerGroupSettings', 'triggerSettings', 'persistentAlert', 'autoReward', CatworldStopKeywords.KEY, CatworldChatReply.SETTINGS_KEY, CatworldChatScript.SETTINGS_KEY, CatworldChatScript.STATE_KEY, EMOTE_KEY]).then(data => {
+// 分角色的設定（定時、隨機與觸發兩組）：載入時讀一次，讀到角色名或換角色後重讀；跑著的不動
+async function loadCharacterSettings() {
+  const data = await characterStore.get(['settings', 'triggerGroupSettings', 'triggerSettings']);
+  if (data.settings && !running && !randomRunning) settings = { ...settings, ...data.settings };
+  // 規則設定會留著，但開關不會：重新整理遊戲頁後觸發不會自己恢復。舊版只有一組設定，升級時放進練功
+  const savedGroups = CatworldTriggerEngine.loadGroupSettings(data);
+  groupList.forEach(item => { if (!item.on) item.config = savedGroups[item.id]; });
+}
+CatworldCharacterStore.onCharacter(() => loadCharacterSettings().then(renderPanel).catch(() => {}));
+chrome.storage.local.get(['running', 'randomRunning', 'persistentAlert', 'autoReward', CatworldStopKeywords.KEY, CatworldChatReply.SETTINGS_KEY, CatworldChatScript.SETTINGS_KEY, CatworldChatScript.STATE_KEY, EMOTE_KEY]).then(async data => {
   persistentAlert = data.persistentAlert === true;
   emoteSettings = CatworldEmote.normalizeSettings(data[EMOTE_KEY]);
   chatReply = CatworldChatReply.normalizeSettings(data[CatworldChatReply.SETTINGS_KEY]);
@@ -3247,13 +3256,10 @@ chrome.storage.local.get(['running', 'randomRunning', 'settings', 'triggerGroupS
   if (chatScript.enabled) loadScripts();
   stopKeywords = CatworldStopKeywords.normalize(data[CatworldStopKeywords.KEY]);
   autoReward = data.autoReward !== false;
-  if (data.settings) settings = { ...settings, ...data.settings };
-  // 規則設定會留著，但開關不會：重新整理遊戲頁後觸發不會自己恢復。舊版只有一組設定，升級時放進練功
-  const savedGroups = CatworldTriggerEngine.loadGroupSettings(data);
-  groupList.forEach(item => { item.config = savedGroups[item.id]; });
   // Safety choice: a page reload does not silently resume automation.
   running = false;
   randomRunning = false;
+  await loadCharacterSettings();
   if (data.running) chrome.storage.local.set({ running: false, stopReason });
   if (data.randomRunning) chrome.storage.local.set({ randomRunning: false, stopReason });
   renderPanel();

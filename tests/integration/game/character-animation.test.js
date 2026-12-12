@@ -212,7 +212,7 @@ ui('重新載入恢復外觀、武器與播放選擇，主要武器不覆蓋手�
     assert.equal(root.querySelector('[aria-label="角色外觀"]').value,'小馬怪');
     assert.equal(root.querySelector('[aria-label="武器"]').value,'鞭');
     assert.equal(root.querySelector('input[type=checkbox]').checked,false);
-    restored.changeListeners.forEach(fn=>fn({mainWeapon:{newValue:'刀'}},'local'));
+    restored.changeListeners.forEach(fn=>fn({'mainWeapon@小明':{newValue:'刀'}},'local'));
     assert.equal(root.querySelector('[aria-label="武器"]').value,'鞭');
   } finally {restored.close();}
 });
@@ -440,15 +440,15 @@ ui('真實面板沿用主要武器，練功 timer 播放練功但戰鬥 timer �
     assert.ok(await waitFor(() => box.dataset.mode === 'practice',1000));
     await page.ask({ type:'STOP_TRIGGER', group:'practice' });
     assert.equal(box.dataset.mode, 'idle');
-    await page.w.chrome.storage.local.set({ triggerGroupSettings:{ combat:{
+    await page.w.chrome.storage.local.set({ 'triggerGroupSettings@小明':{ combat:{
       rules:[{kind:'keyword',enabled:true,pattern:'口渴',commands:['drink'],cooldown:3}], requireNormal:false,
     } } });
     root.querySelector('[data-group="combat"] .tstart').click();
     assert.ok(await waitFor(async () => (await page.ask({type:'STATUS'})).triggerGroups.combat.on, 1000));
     assert.equal(box.dataset.mode, 'idle');
     await page.ask({type:'STOP_TRIGGER',group:'combat'});
-    await page.w.chrome.storage.local.set({ mainWeapon:'暗器' });
-    page.changeListeners.forEach(listener => listener({ mainWeapon:{ newValue:'暗器' } }, 'local'));
+    await page.w.chrome.storage.local.set({ 'mainWeapon@小明':'暗器' });
+    page.changeListeners.forEach(listener => listener({ 'mainWeapon@小明':{ newValue:'暗器' } }, 'local'));
     assert.equal(box.querySelector('select').value, '暗器');
   } finally { page.close(); }
 });

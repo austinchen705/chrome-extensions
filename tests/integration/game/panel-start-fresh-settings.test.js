@@ -43,7 +43,7 @@ ui('panel trigger start picks up rules changed while the page is open', async ()
     assert.ok(await waitFor(async () => (await page.ask({ type: 'STATUS' })).triggerGroups.practice.on, 1000));
     await page.ask({ type: 'STOP_TRIGGER', group: 'practice' });
     // 設定頁把規則改成另一個關鍵字
-    await page.w.chrome.storage.local.set({ triggerGroupSettings: { practice: { rules: [keyword('口渴', ['eat'])], delayMax: 0, requireNormal: false } } });
+    await page.w.chrome.storage.local.set({ 'triggerGroupSettings@小明': { practice: { rules: [keyword('口渴', ['eat'])], delayMax: 0, requireNormal: false } } });
     panel(page).querySelector('[data-group="practice"] .tstart').click();
     assert.ok(await waitFor(async () => (await page.ask({ type: 'STATUS' })).triggerGroups.practice.on, 1000));
     page.output('<span>你覺得口渴。</span>');

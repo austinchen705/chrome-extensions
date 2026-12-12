@@ -35,7 +35,7 @@ function boot({ startResult = true, items, calls = [], changeListeners = [], rep
     storage: { local: { get: async () => store, set: async () => {} }, onChanged: { addListener: fn => changeListeners.push(fn) } },
     runtime: { sendMessage: async message => { calls.push(message.type); return reply ?? { ok: true, items, total: items.length }; } },
   };
-  ['zap-mobs.js', 'map-collect.js', 'zap-items.js', 'zap-equipment.js', 'zap-panel.js'].forEach(file => w.eval(fs.readFileSync(path.join(root, file), 'utf8')));
+  ['character-store.js', 'zap-mobs.js', 'map-collect.js', 'zap-items.js', 'zap-equipment.js', 'zap-panel.js'].forEach(file => w.eval(fs.readFileSync(path.join(root, file), 'utf8')));
   const host = w.document.createElement('div');
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.innerHTML = '<div class="panel"><div class="head"></div><div class="body"></div></div>';

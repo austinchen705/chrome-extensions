@@ -99,15 +99,19 @@ function attach(root, { overlay, readExp, startSteps, isBusy = () => false }) {
       return false;
     }
   };
-  chrome.storage.local.get([WORN_KEY, WEAPON_KEY, KEEP_KEY, SCORE_KEY, AUTO_KEY]).then(data => {
+  // 主要武器類型分角色：走遊戲頁共用的依角色換鍵儲存，換角色後重讀
+  const characterStore = CatworldCharacterStore.gameStore();
+  const loadWeapon = () => characterStore.get(WEAPON_KEY).then(data => { mainWeapon = validWeapon(data[WEAPON_KEY]); updateStatus(); }).catch(() => {});
+  CatworldCharacterStore.onCharacter(loadWeapon);
+  loadWeapon();
+  chrome.storage.local.get([WORN_KEY, KEEP_KEY, SCORE_KEY, AUTO_KEY]).then(data => {
     stores = normalizeStores(data[WORN_KEY]);
-    mainWeapon = validWeapon(data[WEAPON_KEY]);
     keep = E.normalizeKeepRule(data[KEEP_KEY]);
     score = E.normalizeScoreRule(data[SCORE_KEY]);
     auto = E.normalizeAutoRead(data[AUTO_KEY]);
     updateStatus();
   }).catch(error => note(`讀取已存的基準失敗：${error.message}`, 'error'));
-  chrome.storage.onChanged?.addListener((changes, area) => {
+  characterStore.onChanged((changes, area) => {
     if (area !== 'local') return;
     if (changes[WORN_KEY]) stores = normalizeStores(changes[WORN_KEY].newValue);
     if (changes[WEAPON_KEY]) mainWeapon = validWeapon(changes[WEAPON_KEY].newValue);
