@@ -2838,6 +2838,7 @@ function create(deps) {
     noteAlert = false;
     deps.notify();
     try {
+      if (deps.character && !deps.character()) return fail('讀不到角色名');
       const target = await deps.target();
       if (scan && !target?.area) return fail('讀不到地圖目前顯示的區域（地圖視窗沒有開？）');
       const here = deps.room();
@@ -2914,7 +2915,7 @@ function create(deps) {
       record(target.area, '目標房間', `${[...targets].join(' ') || '（沒有）'}`);
       baseSkipped.forEach(item => record(item.key, '略過', item.why));
       if (chain && !prescan && !targets.size) record(target.area, '略過區', '這一區沒有勾選的怪的房間');
-      record(target.area, prescan ? '開始（打怪前補掃）' : scan ? '開始（掃描）' : scholar ? '開始（找書生）' : '開始', `怪 ${scan || scholar ? '-' : state.mobs.join('、')}；目標 ${targets.size} 間；從 ${here}；${['fightMode', 'loopRounds', 'stopBeforeSpawnSec', 'healMode', 'prescan', 'learnExits', 'finishKnockedOut', 'humanize'].map(key => `${key}=${settings[key]}`).join(' ')}`);
+      record(target.area, prescan ? '開始（打怪前補掃）' : scan ? '開始（掃描）' : scholar ? '開始（找書生）' : '開始', `${deps.character?.() ? `角色 ${deps.character()}；` : ''}怪 ${scan || scholar ? '-' : state.mobs.join('、')}；目標 ${targets.size} 間；從 ${here}；${['fightMode', 'loopRounds', 'stopBeforeSpawnSec', 'healMode', 'prescan', 'learnExits', 'finishKnockedOut', 'humanize'].map(key => `${key}=${settings[key]}`).join(' ')}`);
       if (scholar) {
         // 現在還在這個重生的時間窗內就馬上開始，否則等下一個重生
         const server = deps.now() + offset;

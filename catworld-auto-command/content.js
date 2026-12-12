@@ -359,6 +359,28 @@ CatworldMapCollect.setLocationSource(gmcpLocation);
 // 警報帶的帳號（角色名）：警報閃標題時標題會輪流換成提示字，讀不到角色名，所以記住上一次讀到的
 let knownCharacter = '';
 const alertAccount = () => (knownCharacter = characterName() || knownCharacter);
+// 目前角色：分頁標題的角色名；警報閃標題時標題讀不到，沿用閃之前記住的
+const currentCharacter = () => characterName() || (titleTimer ? knownCharacter : '');
+// 依角色換鍵的儲存：分角色的鍵（見 character-store.js）用原鍵名讀寫，實際存成「原鍵@角色名」
+const characterStore = CatworldCharacterStore.create({ storage: chrome.storage.local, onChanged: chrome.storage.onChanged, character: currentCharacter });
+const NO_CHARACTER = '讀不到角色名';
+let activeCharacter = ''; // 這個分頁上次讀到的角色
+// 讀得到角色名時：補齊這個角色的設定並記成最近用過的角色；和上次讀到的不同就是換角色，全部停下（之後的讀寫已經是新角色的）
+function watchCharacter() {
+  const who = characterName();
+  if (!who) return;
+  knownCharacter = who;
+  if (who === activeCharacter) return;
+  const switched = activeCharacter !== '';
+  activeCharacter = who;
+  characterStore.touch().catch(() => {});
+  if (switched) stopEverything('換角色了，已停止');
+}
+// 開始前的檢查：讀不到角色名就不能開始（會用到別的角色的設定）；回傳不能開始的原因，空字串＝可以。先過一次 watchCharacter，剛換角色的舊流程要先停
+function characterBlock() {
+  watchCharacter();
+  return currentCharacter() ? '' : NO_CHARACTER;
+}
 // 靜默結束這一場：清掉等待中的計時器、排在佇列裡還沒送出的台詞，不補送任何收尾
 function cancelScript() {
   clearTimeout(scriptWaitTimer);
@@ -1284,6 +1306,12 @@ function armDetection() {
 
 // 定時（固定指令）：只管固定指令；隨機指令是獨立的 startRandom／stopRandom
 async function start(newSettings) {
+  const blocked = characterBlock();
+  if (blocked) {
+    stopReason = blocked;
+    renderPanel();
+    return { ok: false, error: blocked };
+  }
   clearFixedTimers();
   dropQueue('timer');
   cancelMacros('timer');
@@ -1294,6 +1322,7 @@ async function start(newSettings) {
   requestScAtStart('timer');
   startFixedItems();
   renderPanel();
+  return { ok: true };
 }
 
 // 定時或隨機停止：只停自己的；兩個都沒在跑、也沒有觸發等功能時才清共用的計時器與驗證碼狀態（和以前一個開關時一樣）
@@ -1313,6 +1342,12 @@ async function stop(reason = '已停止') {
 }
 
 async function startRandom(newSettings) {
+  const blocked = characterBlock();
+  if (blocked) {
+    stopReason = blocked;
+    renderPanel();
+    return { ok: false, error: blocked };
+  }
   clearRandomTimers();
   dropQueue('random');
   cancelMacros('random');
@@ -1323,6 +1358,7 @@ async function startRandom(newSettings) {
   requestScAtStart('random');
   scheduleRandomCommand();
   renderPanel();
+  return { ok: true };
 }
 
 async function stopRandom(reason = '已停止') {
@@ -1467,6 +1503,12 @@ function expandHuntCommand(command) {
 
 // 兩組觸發各自獨立；送出佇列的來源記成 trigger:<組>，停掉某一組只丟掉那一組還沒送的指令
 async function startTriggers(group, config) {
+  const blocked = characterBlock();
+  if (blocked) {
+    group.note = blocked;
+    renderPanel();
+    return { ok: false, error: blocked };
+  }
   if (!CatworldTriggerEngine.hasActiveRules(config)) {
     group.note = '沒有可用的觸發規則（項目、門檻、指令都要填）';
     renderPanel();
@@ -1722,7 +1764,8 @@ function refreshHuntChainNote() {
   huntChainNoteAt = Date.now();
   const H = CatworldMapHunt;
   // 孤兒程式（擴充功能重新載入後）讀儲存會直接丟例外：包起來，面板重畫不能因此中斷
-  Promise.resolve().then(() => Promise.all([chrome.storage.local.get([H.SETTINGS_KEY, H.CHAIN_KEY]), mapStore()])).then(([data, store]) => {
+  Promise.resolve().then(() => Promise.all([characterStore.get(H.SETTINGS_KEY), chrome.storage.local.get(H.CHAIN_KEY), mapStore()])).then(([own, shared, store]) => {
+    const data = { ...shared, ...own };
     const names = {};
     CatworldMapCollect.rows(store).forEach(row => { names[row.area] ||= row.areaName || ''; });
     const text = H.chainStatus(H.normalizeSettings(data[H.SETTINGS_KEY]), data[H.CHAIN_KEY], names);
@@ -1930,7 +1973,7 @@ function scholarEvent(hit) {
 const SCHOLAR_TAKEN = ASK.take.pattern;
 async function readScholarBags() {
   const key = CatworldMapHunt.SETTINGS_KEY;
-  const refs = CatworldMapHunt.bagList(CatworldMapHunt.normalizeSettings((await chrome.storage.local.get(key))[key]));
+  const refs = CatworldMapHunt.bagList(CatworldMapHunt.normalizeSettings((await characterStore.get(key))[key]));
   const bags = [];
   for (const bag of refs) bags.push({ bag, text: await askGame(`l ${bag}`, 'bag', sendScholarStep(`l ${bag}`)) });
   return bags;
@@ -2020,7 +2063,7 @@ async function learnedNpcs() {
 }
 // 回傳小寫的 ID 集合（英文 ID 不分大小寫）
 async function huntNpcs() {
-  const { [CatworldMapHunt.SETTINGS_KEY]: saved } = await chrome.storage.local.get(CatworldMapHunt.SETTINGS_KEY);
+  const { [CatworldMapHunt.SETTINGS_KEY]: saved } = await characterStore.get(CatworldMapHunt.SETTINGS_KEY);
   return new Set([...CatworldMapHunt.splitIds(CatworldMapHunt.normalizeSettings(saved).npcWhitelist), ...await learnedNpcs()].map(id => id.toLowerCase()));
 }
 async function learnHuntNpc(id) {
@@ -2156,7 +2199,8 @@ hunt = CatworldMapHunt.create({
   exits: async () => (await chrome.storage.local.get(CatworldMapHunt.EXITS_KEY))[CatworldMapHunt.EXITS_KEY] ?? {},
   saveExits: learned => chrome.storage.local.set({ [CatworldMapHunt.EXITS_KEY]: learned }),
   // 巡怪開始時讀的設定，間隔也在這時更新（送出佇列用 huntSettings）
-  settings: async () => (huntSettings = CatworldMapHunt.normalizeSettings((await chrome.storage.local.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY])),
+  settings: async () => (huntSettings = CatworldMapHunt.normalizeSettings((await characterStore.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY])),
+  character: currentCharacter,
   watch: handler => {
     const observer = new MutationObserver(records => handler(addedText(records)));
     observer.observe(document.getElementById('content'), { subtree: true, childList: true, characterData: true });
@@ -2441,6 +2485,7 @@ function initPanel() {
           <span class="mini"><button class="mstop">停止</button></span></div>
         <div class="line hunt-line"><span class="t">巡怪</span><span class="s hunt-text"></span>
           <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscanclear" title="清掉這一區「已走過／走不到」的掃描紀錄，下次按「掃描」會重新走這一區（怪物紀錄不受影響）（按兩次）">↺</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">📖</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消；綠底＝這一格已記過）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">🐴</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button></span></div>
+        <div class="line hunt-char-line"><span class="s hunt-char"></span></div>
         <div class="line scholar-line"><span class="t">書生</span><span class="mini"><button class="sbtn" title="書生助手：打開時先檢查技能數有沒有超過靈性上限（只檢查這一次，不會自動 abandon）">書生助手</button></span><span class="s scholar-text"></span></div>
         <div class="line reward-line" hidden><span class="t">獎勵</span><span class="s reward-text"></span></div>
         <div class="line script-line" hidden><span class="t">劇本</span><span class="s script-text"></span></div>
@@ -2458,7 +2503,7 @@ function initPanel() {
     randomText: $('.random-text'), rstart: $('.rstart'), rstop: $('.rstop'),
     idleText: $('.idle-text'), istart: $('.istart'), istop: $('.istop'),
     macroText: $('.macro-text'), mstop: $('.mstop'),
-    huntText: $('.hunt-text'), hstart: $('.hstart'), hscan: $('.hscan'), hscanclear: $('.hscanclear'), hscholar: $('.hscholar'), hstop: $('.hstop'), hride: $('.hride'), hmanual: $('.hmanual'),
+    huntText: $('.hunt-text'), huntChar: $('.hunt-char'), hstart: $('.hstart'), hscan: $('.hscan'), hscanclear: $('.hscanclear'), hscholar: $('.hscholar'), hstop: $('.hstop'), hride: $('.hride'), hmanual: $('.hmanual'),
     sbtn: $('.sbtn'), scholarText: $('.scholar-text'),
     rewardLine: $('.reward-line'), rewardText: $('.reward-text'),
     scriptLine: $('.script-line'), scriptText: $('.script-text'),
@@ -2593,6 +2638,7 @@ function initPanel() {
     // 地圖巡怪：預設關閉，關著時整個「巡怪」列（含選怪清單）藏起來；關掉時正在巡就停下來
     const huntOn = features?.hunt === true;
     root.querySelector('.hunt-line').hidden = !huntOn;
+    root.querySelector('.hunt-char-line').hidden = !huntOn;
     if (!huntOn) {
       const pickBox = root.querySelector('.hunt-pick');
       if (pickBox) pickBox.hidden = true;
@@ -2673,11 +2719,13 @@ function initPanel() {
   }
   panel.hstart.addEventListener('click', async () => {
     if (hunt.on()) return;
+    watchCharacter();
     armDetection();
     await hunt.start();
   });
   panel.hscan.addEventListener('click', async () => {
     if (hunt.on()) return;
+    watchCharacter();
     armDetection();
     await hunt.start({ scan: true });
   });
@@ -2686,6 +2734,7 @@ function initPanel() {
     if (hunt.on() || scholarHelper.checking) return;
     if (!scholarHelper.on) await toggleScholarHelper();
     if (!scholarHelper.on || hunt.on()) return;
+    watchCharacter();
     armDetection();
     await hunt.start({ scholar: true });
   });
@@ -2832,7 +2881,8 @@ function initPanel() {
   });
 
   document.documentElement.append(host);
-  setInterval(renderPanel, 1000);
+  setInterval(() => { watchCharacter(); renderPanel(); }, 1000);
+  watchCharacter();
   renderPanel();
 }
 
@@ -2975,6 +3025,8 @@ function renderPanel() {
     panel.huntText.textContent = huntLineText;
     panel.replace();
   }
+  const charText = `目前角色：${currentCharacter() || '讀不到'}`;
+  if (panel.huntChar.textContent !== charText) panel.huntChar.textContent = charText;
   panel.huntText.classList.toggle('alert', huntInfo.alert);
   panel.huntText.title = huntInfo.detail || '';
   panel.hstart.disabled = hunt.on();
@@ -3066,7 +3118,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
   if (message.type === 'START') {
-    start(message.settings).then(() => sendResponse({ ok: true }));
+    start(message.settings).then(sendResponse);
     return true;
   }
   if (message.type === 'STOP') {
@@ -3074,7 +3126,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message.type === 'START_RANDOM') {
-    startRandom(message.settings).then(() => sendResponse({ ok: true }));
+    startRandom(message.settings).then(sendResponse);
     return true;
   }
   if (message.type === 'STOP_RANDOM') {

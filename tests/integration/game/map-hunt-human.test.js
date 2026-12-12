@@ -61,7 +61,7 @@ ui('hunt log: records what each room showed and did, counts other people without
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
     const { ok, text } = await page.ask({ type: 'HUNT_LOG' });
     assert.equal(ok, true);
-    assert.match(text, /開始 怪 測試怪\(test mob\)；目標 2 間/);
+    assert.match(text, /開始 角色 小明；怪 測試怪\(test mob\)；目標 2 間/);
     assert.match(text, /目標房間 t\/c t\/d/, 'which rooms it meant to visit');
     assert.match(text, /t\/a 走 e → 目標 t\/c（還要 2 步/, 'each step toward a target');
     assert.match(text, /t\/b 走到\n/, 'and where it landed');

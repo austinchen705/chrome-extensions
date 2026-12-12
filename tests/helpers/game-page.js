@@ -35,6 +35,8 @@ const waitFor = async (condition, ms = 3000) => {
 async function boot({ scale = 1, builtin = false, preload = '', initialStore = {}, respond = null } = {}) {
   const dom = new JSDOM('<html><body><div id="main"><div id="content"><span id="message"></span></div></div><div id="buttons"><div id="uptime">00:00</div></div><div class="invisible" id="presence"><div id="presence_header">驗證</div><div id="presence_prompt"></div><img id="presence_image"></div><form id="f"><input id="input"></form></body></html>', { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
+  // 巡怪、觸發、定時、隨機讀不到角色名就不能開始，所以預設是有角色名的分頁；要測讀不到的測試自己清掉 document.title
+  w.document.title = '小明 - 貓的世界';
   const sent = [];
   w.document.getElementById('f').addEventListener('submit', event => {
     event.preventDefault();
@@ -71,6 +73,7 @@ async function boot({ scale = 1, builtin = false, preload = '', initialStore = {
       local: {
         get: async keys => Object.fromEntries([].concat(keys ?? []).filter(key => key in store).map(key => [key, store[key]])),
         set: async values => { Object.assign(store, values); },
+        remove: async keys => { [].concat(keys).forEach(key => { delete store[key]; }); },
       },
       onChanged: { addListener: fn => changeListeners.push(fn) },
     },

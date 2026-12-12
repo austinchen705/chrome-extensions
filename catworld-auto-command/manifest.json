@@ -46,6 +46,7 @@
         "captcha-grid.js",
         "presence-shape.js",
         "instance-guard.js",
+        "character-store.js",
         "stop-keywords.js",
         "chat-reply.js",
         "chat-script.js",

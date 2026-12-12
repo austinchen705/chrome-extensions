@@ -106,7 +106,7 @@ async function send(message) {
     if (String(e?.message || e).includes('Receiving end does not exist')) {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'skill-levels.js', 'character-assets.js', 'character-animation.js', 'move-arts.js', 'move-arts-data.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'content.js']
+        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'character-store.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'skill-levels.js', 'character-assets.js', 'character-animation.js', 'move-arts.js', 'move-arts-data.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'content.js']
       });
       await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['macro-notes.css'] });
       return await chrome.tabs.sendMessage(tab.id, message);
@@ -122,7 +122,8 @@ $('start').addEventListener('click', async () => {
     const badFixed = settings.fixedItems.find(item => item.maxSeconds < item.minSeconds);
     if (badFixed) throw new Error(`固定指令「${badFixed.command}」的最長秒數不能小於最短秒數`);
     await chrome.storage.local.set({ settings });
-    await send({ type: 'START', settings });
+    const started = await send({ type: 'START', settings });
+    if (started?.ok === false) throw new Error(started.error);
     setStatus(`執行中：固定：${settings.fixedItems.map(item => item.command).join(' / ')}`);
   } catch (e) { setStatus(e.message, 'error'); }
 });
@@ -139,7 +140,8 @@ $('randomStart').addEventListener('click', async () => {
     const badRandom = settings.randomItems.find(item => item.maxSeconds < item.minSeconds);
     if (badRandom) throw new Error(`隨機指令「${badRandom.command}」的最長秒數不能小於最短秒數`);
     await chrome.storage.local.set({ settings });
-    await send({ type: 'START_RANDOM', settings });
+    const started = await send({ type: 'START_RANDOM', settings });
+    if (started?.ok === false) throw new Error(started.error);
     setRandomStatus(`執行中：${settings.randomItems.map(item => item.command).join(' / ')}`);
   } catch (e) { setRandomStatus(e.message, 'error'); }
 });

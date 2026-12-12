@@ -946,7 +946,8 @@ ui('heal: rest mode only needs the home command', async () => {
     click(page, '.hstart');
     assert.ok(await waitFor(() => /填：回家指令/.test(huntText(page)), 3000), huntText(page));
     assert.equal(/吃藥指令|沒藥時遊戲回的字/.test(huntText(page)), false);
-    page.store.mapHuntSettings = { healMode: 'rest', homeCommand: 'recall', loopRounds: 'off', prescan: 'off' };
+    // 第一次按開始已經把共用設定複製給這個角色，之後改的要寫進這個角色自己的那份
+    page.store['mapHuntSettings@小明'] = { healMode: 'rest', homeCommand: 'recall', loopRounds: 'off', prescan: 'off' };
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
     assert.equal(game.log[0], 'e', 'it walks: nothing makes it rest or eat');
