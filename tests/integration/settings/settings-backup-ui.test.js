@@ -27,6 +27,7 @@ async function boot(store = {}, { clipboardFails = false, readFails = false } = 
   const flags = { writeFails: false, removeFails: false, hold: null }; // 設定頁載入時自己也會寫儲存，所以寫入失敗要在載入完成後才打開
   const copied = [];
   const downloads = [];
+  let loaded = false; // 設定頁載入時自己也會讀整個儲存，讀取失敗要在載入完成後才打開
   const dom = await JSDOM.fromFile(path.join(root, 'popup.html'), {
     runScripts: 'dangerously',
     resources: 'usable',
@@ -43,8 +44,9 @@ async function boot(store = {}, { clipboardFails = false, readFails = false } = 
           local: {
             get: async keys => {
               if (flags.hold) await flags.hold; // 讓測試卡在「讀現有儲存」的等待中
-              if (readFails && Array.isArray(keys) && keys.includes('mapMonsters')) throw new Error('quota');
-              return Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, JSON.parse(JSON.stringify(store[key]))]));
+              if (readFails && loaded && keys === null) throw new Error('quota');
+              const names = keys === null ? Object.keys(store) : [].concat(keys).filter(key => key in store);
+              return Object.fromEntries(names.map(key => [key, JSON.parse(JSON.stringify(store[key]))]));
             },
             set: async values => { if (flags.writeFails || flags.failSet?.(values)) throw new Error('disk full'); Object.assign(store, JSON.parse(JSON.stringify(values))); },
             remove: async keys => { if (flags.writeFails || flags.removeFails) throw new Error('disk full'); [].concat(keys).forEach(key => { delete store[key]; }); },
@@ -62,6 +64,8 @@ async function boot(store = {}, { clipboardFails = false, readFails = false } = 
   });
   const doc = dom.window.document;
   assert.ok(await waitFor(() => listeners.length > 0), 'the settings page loaded');
+  await sleep(100);
+  loaded = true;
   // 下載用 <a download> 點一下：記下檔名並擋掉 jsdom 的導覽
   doc.addEventListener('click', event => {
     const link = event.target.closest?.('a[download]');
@@ -603,5 +607,53 @@ ui('the restore button is off while an import is running', async () => {
     assert.ok(await waitFor(() => store.settings.fresh === 1));
   } finally {
     page.dom.window.close();
+  }
+});
+
+// ---- 分角色的鍵（原鍵@角色名）跟著備份走 ----
+ui('copy exports the character keys inside their original blocks, and nothing for lookalike keys', async () => {
+  const store = { 'settings@A': { c: 'a' }, 'settings@B': { c: 'b' }, 'mainWeapon@A': '劍', 'mapHuntPicks@B': { z: [] }, 'zapThresholds@A': { no: 1 }, lastCharacter: 'A' };
+  const page = await boot(store);
+  try {
+    page.click('backupCopy');
+    assert.ok(await waitFor(() => page.copied.length === 1));
+    const { blocks } = JSON.parse(page.copied[0]);
+    assert.deepEqual(blocks.timer, { 'settings@A': { c: 'a' }, 'settings@B': { c: 'b' } });
+    assert.deepEqual(blocks.helpers, { 'mainWeapon@A': '劍' });
+    assert.deepEqual(blocks.hunt, { 'mapHuntPicks@B': { z: [] } });
+    assert.ok(!page.copied[0].includes('zapThresholds@A') && !page.copied[0].includes('lastCharacter'));
+  } finally {
+    page.dom.window.close();
+  }
+});
+
+ui('importing a block replaces its character keys as a whole, and restore brings the previous characters back', async () => {
+  const store = { 'settings@A': { c: 'old-a' }, 'settings@B': { c: 'old-b' }, 'mainWeapon@B': '鞭', lastCharacter: 'A' };
+  const page = await boot(store);
+  try {
+    paste(page, backupFile({ timer: { 'settings@A': { c: 'new-a' }, 'settings@C': { c: 'new-c' } } }));
+    assert.ok(await waitFor(() => planShown(page)));
+    page.click('backupImportApply');
+    assert.ok(await waitFor(() => /已匯入 1 個區塊/.test(page.text('backupImportMsg'))));
+    assert.deepEqual(store['settings@A'], { c: 'new-a' });
+    assert.deepEqual(store['settings@C'], { c: 'new-c' });
+    assert.ok(!('settings@B' in store), 'a character key the file lacks is removed');
+    assert.equal(store['mainWeapon@B'], '鞭', 'a block that was not in the file is left alone');
+    assert.equal(store.lastCharacter, 'A');
+    page.dom.window.close();
+    const again = await boot(store);
+    try {
+      assert.ok(await waitFor(() => restoreButton(again).disabled === false));
+      again.dom.window.confirm = () => true;
+      again.click('backupRestore');
+      assert.ok(await waitFor(() => /已還原/.test(again.text('backupImportMsg'))));
+      assert.deepEqual(store['settings@A'], { c: 'old-a' });
+      assert.deepEqual(store['settings@B'], { c: 'old-b' });
+      assert.ok(!('settings@C' in store), 'a character that the import added is removed again');
+    } finally {
+      again.dom.window.close();
+    }
+  } finally {
+    try { page.dom.window.close(); } catch { /* 已關 */ }
   }
 });

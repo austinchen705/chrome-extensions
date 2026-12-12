@@ -70,7 +70,7 @@ ui('character: each character hunts with its own fight command, taken from the t
 });
 
 ui('character: the same tab after it changes character hunts with the new character\'s settings', async () => {
-  const page = await bootAs(MING, { 'mapHuntSettings@小明': own('fa'), 'mapHuntSettings@小華': own('fb') });
+  const page = await bootAs(MING, { 'mapHuntSettings@小明': own('fa'), 'mapHuntSettings@小華': own('fb'), 'mapHuntPicks@小華': { t: [MOB] } });
   try {
     const looks = { c: { lines: mobsLines(1) } };
     page.store.mapMonsters = mobsAt('c');
@@ -168,7 +168,7 @@ ui('character: with no character name readable, hunt, timer, random and both tri
 });
 
 ui('character: when the tab changes character while things run, all of them stop with a notice, and pressing start again uses the new character', async () => {
-  const page = await bootAs(MING, { 'mapHuntSettings@小明': own('fa', { fightTimeoutSec: 600 }), 'mapHuntSettings@小華': own('fb') });
+  const page = await bootAs(MING, { 'mapHuntSettings@小明': own('fa', { fightTimeoutSec: 600 }), 'mapHuntSettings@小華': own('fb'), 'mapHuntPicks@小華': { t: [MOB] } });
   try {
     const flow = { hang: true };
     const looks = { c: { lines: mobsLines(1) } };
@@ -207,7 +207,7 @@ const MOB_ROW = { ...mobsIn(MOB, 'd'), ...mobsIn(MOB_B, 'c') };
 
 ui('character: the ticked monsters are per character, so each one hunts only the rooms of its own ticks, and ticking in one tab does not touch the other', async () => {
   for (const [name, expected] of [[HUA, ['e', 'e', 'l']], [MING, ['e', 'e', 'e', 'l']]]) {
-    const page = await bootAs(name, { 'mapHuntPicks@小明': { t: [MOB] }, 'mapHuntPicks@小華': { t: [MOB_B] } });
+    const page = await bootAs(name, { 'mapHuntPicks@小明': { t: [MOB] }, 'mapHuntPicks@小華': { t: [MOB_B] }, 'mapHuntSettings@小明': REQUIRED, 'mapHuntSettings@小華': REQUIRED });
     try {
       page.store.mapMonsters = MOB_ROW;
       const game = world(page, { at: 'a' });
@@ -231,6 +231,8 @@ ui('character: each character has its own cross-area route, and the trial walks 
   try {
     page.store['mapHuntChain@小明'] = { areas: [{ area: 't', sortReturn: '' }, { area: 'u', sortReturn: '' }], moves: ['go-x'], back: 'go-w' };
     page.store['mapHuntChain@小華'] = { areas: [{ area: 't', sortReturn: '' }, { area: 'u', sortReturn: '' }], moves: ['go-u'], back: 'go-t' };
+    // 已經有路線的角色就不是新角色，其他設定不會再從別處補，要自己有一份
+    for (const who of ['小明', '小華']) { page.store['mapHuntSettings@' + who] = page.store.mapHuntSettings; page.store['mapHuntPicks@' + who] = page.store.mapHuntPicks; }
     const game = chainWorld(page, { move: { 'go-x': ['u', 'p'], 'go-w': ['t', 'a'], 'go-u': ['u', 'p'], 'go-t': ['t', 'a'] } });
     assert.equal((await page.ask({ type: 'HUNT_CHAIN_TRIAL' })).ok, true);
     assert.ok(await waitFor(() => /試跑完成/.test(huntText(page)), 6000), huntText(page));
@@ -414,6 +416,28 @@ ui('character: with only the old single-group triggerSettings saved, the first c
     panel(page).querySelector('[data-group="combat"] .tstart').click();
     await sleep(100);
     assert.equal(await triggerOn(page, 'combat'), false, 'the combat group starts empty');
+  } finally {
+    page.close();
+  }
+});
+
+ui('character: a start message that names another character than this tab is refused, writes nothing and starts nothing', async () => {
+  const page = await bootAs(HUA, { lastCharacter: HUA, 'settings@小華': { fixedItems: [{ command: 'mine', minSeconds: 5, maxSeconds: 9 }] }, 'triggerGroupSettings@小華': groups('eat') });
+  try {
+    await sleep(100);
+    const before = JSON.stringify(page.store);
+    for (const message of [{ type: 'START', settings: START.settings }, { type: 'START_RANDOM', settings: START.settings }, { type: 'START_TRIGGER', group: 'practice', config: groups('new').practice }]) {
+      const reply = await page.ask({ ...message, character: MING });
+      assert.equal(reply.ok, false, message.type);
+      assert.equal(reply.error, `設定頁選的是 ${MING}，這個分頁是 ${HUA}`, message.type);
+    }
+    assert.equal(await page.running(), false);
+    assert.equal((await page.ask({ type: 'STATUS' })).randomRunning, false);
+    assert.equal(await triggerOn(page, 'practice'), false);
+    await sleep(100);
+    assert.equal(JSON.stringify(page.store), before, 'nothing is written to the storage');
+    assert.equal((await page.ask({ type: 'START', settings: START.settings, character: HUA })).ok, true, 'the same character starts');
+    assert.equal((await page.ask({ type: 'START', settings: START.settings })).ok, true, 'a message without a character keeps working');
   } finally {
     page.close();
   }

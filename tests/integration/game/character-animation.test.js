@@ -427,7 +427,7 @@ ui('真實面板沿用主要武器，練功 timer 播放練功但戰鬥 timer �
     const box = page.w.document.getElementById('catworld-character-panel').shadowRoot.querySelector('.cw-character');
     assert.ok(box);
     assert.equal(box.querySelector('select').value, '鞭');
-    await page.w.chrome.storage.local.set({ triggerGroupSettings: { practice: {
+    await page.w.chrome.storage.local.set({ 'triggerGroupSettings@小明': { practice: {
       rules: [{ kind:'keyword', enabled:true, pattern:'口渴', commands:['drink'], cooldown:3 }],
       requireNormal:false,
     } } });

@@ -364,6 +364,7 @@ const currentCharacter = () => characterName() || (titleTimer ? knownCharacter :
 // 依角色換鍵的儲存：分角色的鍵（見 character-store.js）用原鍵名讀寫，實際存成「原鍵@角色名」
 const characterStore = CatworldCharacterStore.bindGame(currentCharacter);
 const NO_CHARACTER = '讀不到角色名';
+const CHARACTER_SWITCHED = '換角色了，已停止';
 let activeCharacter = ''; // 這個分頁上次讀到的角色
 // 讀得到角色名時：補齊這個角色的設定並記成最近用過的角色；和上次讀到的不同就是換角色，全部停下（之後的讀寫已經是新角色的）
 function watchCharacter() {
@@ -374,12 +375,20 @@ function watchCharacter() {
   const switched = activeCharacter !== '';
   activeCharacter = who;
   characterStore.touch().then(CatworldCharacterStore.announce).catch(() => {});
-  if (switched) stopEverything('換角色了，已停止');
+  if (switched) stopEverything(CHARACTER_SWITCHED);
 }
 // 開始前的檢查：讀不到角色名就不能開始（會用到別的角色的設定）；回傳不能開始的原因，空字串＝可以。先過一次 watchCharacter，剛換角色的舊流程要先停
 function characterBlock() {
   watchCharacter();
   return currentCharacter() ? '' : NO_CHARACTER;
+}
+// 設定頁開始時帶 character（它選中的角色）：和這個分頁登入的角色不同就不能開始，不然設定頁的那份會寫進分頁的角色；
+// 沒帶或讀不到角色名時回空字串（讀不到由各個開始函式的 characterBlock 擋）
+function characterMismatch(expected) {
+  if (!expected) return '';
+  watchCharacter();
+  const who = currentCharacter();
+  return who && who !== expected ? `設定頁選的是 ${expected}，這個分頁是 ${who}` : '';
 }
 // 靜默結束這一場：清掉等待中的計時器、排在佇列裡還沒送出的台詞，不補送任何收尾
 function cancelScript() {
@@ -3051,7 +3060,7 @@ function renderPanel() {
   panel.scholarText.classList.toggle('warn', scholarHelper.level === 'warn');
   panel.mstop.disabled = !macroRuns.size;
   panel.avoidMap();
-  panel.timerText.classList.toggle('alert', captchaStopped);
+  panel.timerText.classList.toggle('alert', captchaStopped || (!running && [NO_CHARACTER, CHARACTER_SWITCHED].includes(stopReason)));
   panel.start.disabled = running;
   panel.stop.disabled = !running;
   panel.rstart.disabled = randomRunning;
@@ -3116,6 +3125,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false, error: String(error?.message || error) });
     }
     return;
+  }
+  if (['START', 'START_RANDOM', 'START_TRIGGER'].includes(message.type)) {
+    const mismatch = characterMismatch(message.character);
+    if (mismatch) { sendResponse({ ok: false, error: mismatch }); return; }
   }
   if (message.type === 'START') {
     start(message.settings).then(sendResponse);

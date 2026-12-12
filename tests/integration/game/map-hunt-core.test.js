@@ -48,6 +48,7 @@ const {
   CHAIN,
   chainWorld,
   chainPage,
+  characterKey,
 } = require('../../helpers/map-hunt-world');
 
 ui('hunt: walks to the room that has the chosen monster, looks at it, and is done when every target room was handled', async () => {
@@ -618,6 +619,7 @@ ui('hunt: stopping while an NPC is being remembered does not send another finger
   try {
     page.store.mapMonsters = mobsAt('c');
     const game = world(page, { at: 'a', looks: { c: { lines: [MOB_LINE, PERSON('smith', '鑄造師'), PERSON('ghost')] } }, fingers: { smith: NOT_FOUND } });
+    page.store[characterKey(page, 'mapHuntSettings')] = { ...REQUIRED }; // 定時的設定先寫進這個角色，之後就不會再從共用值補巡怪設定
     // 定時開著：停止後佇列裡若多出一個 finger，它會被送出去（沒有任何功能在跑時佇列不會送）
     await page.ask({ type: 'START', settings: { commands: ['ps'], minSeconds: 1, maxSeconds: 1, commandDelayMs: 0 } });
     // 記 NPC 的儲存很慢，停止剛好落在這段時間

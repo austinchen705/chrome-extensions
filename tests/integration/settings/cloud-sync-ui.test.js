@@ -55,7 +55,7 @@ async function boot({ store = {}, tab = GAME_TAB, reply = () => OK_REPLY, confir
         runtime: { getManifest: () => ({ version: '9.9.9' }), getURL: file => file, onMessage: { addListener() {} }, sendMessage: async () => ({}) },
         storage: {
           local: {
-            get: async keys => Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, JSON.parse(JSON.stringify(store[key]))])),
+            get: async keys => Object.fromEntries((keys === null ? Object.keys(store) : [].concat(keys).filter(key => key in store)).map(key => [key, JSON.parse(JSON.stringify(store[key]))])),
             set: async values => {
               if (flags.failSet?.(values)) throw new Error('disk full');
               order.push(...Object.keys(values));
@@ -598,5 +598,32 @@ ui('a failed game write puts the previous macro backup back; a macros-only downl
     assert.equal(only.$('cloudDownload').disabled, false, 'the page is not frozen when only macros were written');
   } finally {
     only.close();
+  }
+});
+
+ui('character keys are uploaded in their original blocks and downloaded as a whole: the ones the cloud lacks are removed', async () => {
+  const store = { ...STORE, 'settings@A': { c: 'a' }, 'settings@B': { c: 'b' }, 'mainWeapon@A': '劍', lastCharacter: 'A' };
+  const page = await ready({ store, reply: () => ({ ...OK_REPLY, claimed: false }) });
+  try {
+    await page.press('cloudUpload');
+    const sent = page.calls[0].body.payload.settings.blocks;
+    assert.deepEqual(sent.timer['settings@A'], { c: 'a' });
+    assert.deepEqual(sent.timer['settings@B'], { c: 'b' });
+    assert.equal(sent.helpers['mainWeapon@A'], '劍');
+    assert.equal(JSON.stringify(sent).includes('lastCharacter'), false);
+  } finally {
+    page.close();
+  }
+  const settings = { ...CLOUD_SETTINGS, blocks: { timer: { 'settings@A': { c: 'cloud-a' }, 'settings@C': { c: 'cloud-c' } } } };
+  const down = await ready({ store: { ...STORE, 'settings@A': { c: 'a' }, 'settings@B': { c: 'b' }, 'mainWeapon@A': '劍' }, reply: cloud(settings) });
+  try {
+    await down.press('cloudDownload');
+    assert.deepEqual(down.store['settings@A'], { c: 'cloud-a' });
+    assert.deepEqual(down.store['settings@C'], { c: 'cloud-c' });
+    assert.equal('settings@B' in down.store, false, 'a character the cloud lacks is removed');
+    assert.equal(down.store['mainWeapon@A'], '劍', 'a ticked block the cloud does not have is left alone');
+    assert.equal(down.store.settingsBackup.values['settings@B'].c, 'b', 'the backup holds the removed character');
+  } finally {
+    down.close();
   }
 });

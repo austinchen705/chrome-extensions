@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..', '..', 'catworld-auto-command');
+require('../../catworld-auto-command/character-store.js');
 require('../../catworld-auto-command/settings-backup.js');
 const B = globalThis.CatworldSettingsBackup;
 
@@ -264,4 +265,74 @@ test('downloaded character images (index and per-image keys) are never exported 
   const imported = check(exported({ blocks: { timer: { settings: { a: 1 }, characterAssets: {}, 'characterAsset:a': 'x' } } }));
   assert.equal(imported.ok, true);
   assert.deepEqual(Object.keys(imported.data.blocks.timer), ['settings']);
+});
+
+// ---- 分角色的鍵：「原鍵@角色名」歸在原鍵所屬的區塊 ----
+const PER = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon'];
+const perStore = () => ({
+  'settings@A': { c: 'a' }, 'settings@穆寇達': { c: 'm' }, 'mainWeapon@A': '劍', 'triggerGroupSettings@A': { g: 1 },
+  'mapHuntSettings@a@b': { e: 1 }, 'mapHuntPicks@A': { z: ['x'] }, 'mapHuntChain@A': { r: 1 }, 'mapHuntProfile@A': { p: 1 },
+  settings: { c: 'old' }, 'zapThresholds@A': { no: 1 }, 'running@A': true, 'settings@': { empty: 1 }, 'settingsBackup@A': { no: 1 }, lastCharacter: 'A',
+});
+
+test('every per-character key in the store is exported in the block of its original key, other lookalikes are not', () => {
+  const data = B.exportData(perStore(), { version: '1', now: FIXED_NOW });
+  assert.deepEqual(Object.keys(data.blocks.timer).sort(), ['settings', 'settings@A', 'settings@穆寇達']);
+  assert.deepEqual(Object.keys(data.blocks.helpers), ['mainWeapon@A']);
+  assert.deepEqual(Object.keys(data.blocks.trigger), ['triggerGroupSettings@A']);
+  assert.deepEqual(Object.keys(data.blocks.hunt).sort(), ['mapHuntChain@A', 'mapHuntPicks@A', 'mapHuntProfile@A', 'mapHuntSettings@a@b']);
+  const all = Object.values(data.blocks).flatMap(block => Object.keys(block));
+  for (const never of ['zapThresholds@A', 'running@A', 'settings@', 'settingsBackup@A', 'lastCharacter']) assert.ok(!all.includes(never), never);
+  assert.equal(B.exportData(perStore(), { blocks: ['hunt'], version: '1', now: FIXED_NOW }).blocks.timer, undefined, 'an unpicked block brings no character keys');
+});
+
+test('checkImport keeps character keys only inside the block that owns the original key', () => {
+  const result = check(exported({ blocks: {
+    timer: { 'settings@A': { a: 1 }, 'mainWeapon@A': '劍', 'zapThresholds@A': 1, 'settings@': 1 },
+    hunt: { 'mapHuntSettings@乙': { b: 1 } },
+  } }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.blocks.timer, { 'settings@A': { a: 1 } });
+  assert.deepEqual(result.data.blocks.hunt, { 'mapHuntSettings@乙': { b: 1 } });
+  assert.equal(check(exported({ blocks: { timer: { 'settings@A': null } } })).ok, false, 'a null character value rejects the file like any key');
+  assert.equal(check(exported({ blocks: { timer: { 'zapThresholds@A': 1 } } })).ok, false, 'nothing importable left');
+  const withSecrets = check(exported({ blocks: { timer: { settings: {} } }, secrets: { 'settings@A': 1, lineNotify: { token: 't' } } }));
+  assert.deepEqual(withSecrets.data.secrets, { lineNotify: { token: 't' } }, 'the secrets section takes no character keys');
+});
+
+test('planImport replaces a picked block as a whole: the file character keys are written, current ones the file lacks are removed', () => {
+  const current = { 'settings@A': { c: 'cur' }, 'settings@B': { c: 'b' }, 'mainWeapon@B': '鞭', 'mapHuntSettings@B': { e: 1 }, zapThresholds: { x: 1 }, 'zapThresholds@B': 1 };
+  const data = check(exported({ blocks: { timer: { 'settings@A': { c: 'new' }, 'settings@C': { c: 'c' } } } })).data;
+  const plan = B.planImport(current, data, { blocks: ['timer'] });
+  assert.deepEqual(plan.set, { 'settings@A': { c: 'new' }, 'settings@C': { c: 'c' } });
+  assert.deepEqual(plan.remove, ['settings@B'], 'only the picked block, only its original keys');
+  const huntPlan = B.planImport(current, check(exported({ blocks: { hunt: { 'mapHuntPicks@A': { z: [] } } } })).data, { blocks: ['hunt'] });
+  assert.deepEqual(huntPlan.set, { 'mapHuntPicks@A': { z: [] } });
+  assert.deepEqual(huntPlan.remove, ['mapHuntSettings@B']);
+});
+
+test('the backup before an import and the restore cover character keys: restore brings back the removed and removes the added', () => {
+  const current = { 'settings@A': { c: 'cur' }, 'settings@B': { c: 'b' } };
+  const data = check(exported({ blocks: { timer: { 'settings@A': { c: 'new' }, 'settings@C': { c: 'c' } } } })).data;
+  const plan = B.planImport(current, data, { blocks: ['timer'] });
+  const backup = B.makeBackup(current, plan, FIXED_NOW);
+  assert.deepEqual(backup.values, { 'settings@A': { c: 'cur' }, 'settings@B': { c: 'b' } });
+  assert.deepEqual(backup.absent, ['settings@C']);
+  const checked = B.checkBackup(JSON.parse(JSON.stringify(backup)));
+  assert.equal(checked.ok, true);
+  assert.deepEqual(B.planRestore(checked.backup), { set: { 'settings@A': { c: 'cur' }, 'settings@B': { c: 'b' } }, remove: ['settings@C'] });
+  assert.equal(B.checkBackup({ values: { 'zapThresholds@A': 1 }, absent: [] }).ok, false, 'a lookalike of an unclassified key is still not known');
+});
+
+test('isBackupKey knows the static keys and the character keys, nothing else', () => {
+  for (const key of ['settings', 'lineNotify', 'settings@A', 'mapHuntSettings@a@b']) assert.equal(B.isBackupKey(key), true, key);
+  for (const key of ['running', 'lastCharacter', 'settings@', 'zapThresholds@A', 'settingsBackup']) assert.equal(B.isBackupKey(key), false, key);
+});
+
+test('the per-character keys of the backup are the ones of the character store, and each original key is a block key', () => {
+  const store = globalThis.CatworldCharacterStore;
+  assert.deepEqual([...store.PER_CHARACTER_KEYS].sort(), [...PER].sort());
+  assert.equal(store.SEP, '@');
+  const owned = B.BLOCKS.flatMap(block => block.keys);
+  for (const key of store.PER_CHARACTER_KEYS) assert.ok(owned.includes(key), `${key} must be a block key`);
 });

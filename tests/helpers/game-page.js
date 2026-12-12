@@ -32,11 +32,12 @@ const waitFor = async (condition, ms = 3000) => {
 // initialStore：腳本啟動前就已經存在 chrome.storage.local 的內容（啟動時讀一次的設定要靠它）
 // preload：在所有腳本之前先在頁面執行的程式（測試自己放假的內建資料，例如 globalThis.CatworldMentorData = […]）
 // respond：假的 background，收到 chrome.runtime.sendMessage 的訊息就回它的回傳值（沒給就一律回 {}）
-async function boot({ scale = 1, builtin = false, preload = '', initialStore = {}, respond = null } = {}) {
+async function boot({ scale = 1, builtin = false, preload = '', initialStore = {}, respond = null, title = '小明 - 貓的世界' } = {}) {
   const dom = new JSDOM('<html><body><div id="main"><div id="content"><span id="message"></span></div></div><div id="buttons"><div id="uptime">00:00</div></div><div class="invisible" id="presence"><div id="presence_header">驗證</div><div id="presence_prompt"></div><img id="presence_image"></div><form id="f"><input id="input"></form></body></html>', { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
-  // 巡怪、觸發、定時、隨機讀不到角色名就不能開始，所以預設是有角色名的分頁；要測讀不到的測試自己清掉 document.title
-  w.document.title = '小明 - 貓的世界';
+  // 巡怪、觸發、定時、隨機讀不到角色名就不能開始，所以預設是有角色名的分頁；要測讀不到的測試自己清掉 document.title。
+  // 要用別的角色名就傳 title：載入後才改標題會被當成換角色，停掉所有功能（含劇本對話）
+  w.document.title = title;
   const sent = [];
   w.document.getElementById('f').addEventListener('submit', event => {
     event.preventDefault();

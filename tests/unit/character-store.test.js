@@ -103,3 +103,16 @@ test('a name with spaces and symbols is stored apart like any other', async () =
   await store.set({ mainWeapon: '刀' });
   assert.equal(data['mainWeapon@A B@c'], '刀');
 });
+
+test('a key removed from a character that still has other keys is not copied back on the next read', async () => {
+  const { store, data } = facade({ lastCharacter: '阿華', 'mapHuntProfile@阿華': 'B', mapHuntProfile: 'LEGACY', 'mapHuntSettings@小明': { a: 1 }, 'mapHuntProfile@小明': 'A' }, '小明');
+  await store.remove('mapHuntProfile');
+  assert.deepEqual(await store.get('mapHuntProfile'), {});
+  assert.equal('mapHuntProfile@小明' in data, false);
+});
+
+test('a new character copies the whole set from the most recently used character; keys that character lacks do not come from the shared keys', async () => {
+  const { store, data } = facade({ lastCharacter: '阿華', 'mapHuntSettings@阿華': { a: 2 }, mapHuntChain: 'LEGACY' }, '小明');
+  assert.deepEqual(await store.get(['mapHuntSettings', 'mapHuntChain']), { mapHuntSettings: { a: 2 } });
+  assert.equal('mapHuntChain@小明' in data, false);
+});

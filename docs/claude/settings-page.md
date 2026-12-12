@@ -9,3 +9,5 @@
 - **設定分頁區塊分欄**（`body.page` 且 900px 起，1400px 起 3 欄）：4 個大組（`details.group`）展開時自己 `display:grid` 2／3 欄（`details` 的內容在 `::details-content`，要設 `display:contents` 組內 `details.alertbox` 才會成為 grid 項目），組標題與 `#sec-hunt` 用 `grid-column:1 / -1` 佔整列（所以巡怪的整頁寬度與群組並排照舊）；大組的摺疊、id、依賴提示都不變。新增區塊放進某一組即可，不用另外寫版面樣式。
 - 「資料與連線」組有「使用伺服器資料（GMCP）」（`sec-gmcp-location`，勾選框 `gmcpLocation`，預設開；功能與規則見 `docs/claude/gmcp-log.md`「目前位置」）。
 - 設定頁沒有儲存鈕，每改一個欄位就存進 storage：觸發分頁是 `root.addEventListener('change', save)`，定時與隨機分頁是 `saveTimerSettings`（兩頁的 `change` 與刪除一列都存同一份 `settings`，不用按開始；按開始時才檢查秒數是否合理，遊戲頁讀到時再由 `timer-settings.js` 整理）；遊戲頁的 `settings` 與 `group.config` 只在載入時讀一次，所以面板的「開始」（定時、各組觸發）按下去要先重新讀 storage 再開始，不然跑的是改之前的舊設定（測試 `tests/integration/game/panel-start-fresh-settings.test.js`）。
+
+- 設定頁最上面是「目前角色」列（下拉選單、從別的角色複製、刪除這個角色的設定）：觸發、定時、隨機、主要武器類型、巡怪相關的欄位都是選中角色的那一份，怎麼選角色、複製與刪除、開始時角色要對上遊戲分頁，見 `docs/claude/per-character-settings.md`。

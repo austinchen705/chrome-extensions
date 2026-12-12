@@ -197,6 +197,7 @@ test('exportText is a catworld-gmcp-log file holding the whole log, and an empty
 });
 
 test('the log is not in any backup block; the tap is a manifest MAIN-world script that document_start loads, and the log helper is in the page list', () => {
+  require(path.join(dir, 'character-store.js'));
   const backup = require(path.join(dir, 'settings-backup.js')) && globalThis.CatworldSettingsBackup;
   assert.ok(!backup.BLOCKS.some(block => block.keys.includes('gmcpLog') || block.keys.includes('gmcpLogEnabled')));
   assert.ok(backup.EXCLUDED_KEYS.includes('gmcpLog') && backup.EXCLUDED_KEYS.includes('gmcpLogEnabled'));

@@ -126,7 +126,7 @@ $('start').addEventListener('click', async () => {
     const badFixed = settings.fixedItems.find(item => item.maxSeconds < item.minSeconds);
     if (badFixed) throw new Error(`固定指令「${badFixed.command}」的最長秒數不能小於最短秒數`);
     await store.set({ settings });
-    const started = await send({ type: 'START', settings });
+    const started = await send({ type: 'START', settings, character: selectedCharacter });
     if (started?.ok === false) throw new Error(started.error);
     setStatus(`執行中：固定：${settings.fixedItems.map(item => item.command).join(' / ')}`);
   } catch (e) { setStatus(e.message, 'error'); }
@@ -144,7 +144,7 @@ $('randomStart').addEventListener('click', async () => {
     const badRandom = settings.randomItems.find(item => item.maxSeconds < item.minSeconds);
     if (badRandom) throw new Error(`隨機指令「${badRandom.command}」的最長秒數不能小於最短秒數`);
     await store.set({ settings });
-    const started = await send({ type: 'START_RANDOM', settings });
+    const started = await send({ type: 'START_RANDOM', settings, character: selectedCharacter });
     if (started?.ok === false) throw new Error(started.error);
     setRandomStatus(`執行中：${settings.randomItems.map(item => item.command).join(' / ')}`);
   } catch (e) { setRandomStatus(e.message, 'error'); }
@@ -1317,7 +1317,7 @@ function createTriggerPane(group) {
       const config = readSettings();
       if (!Engine.hasActiveRules(config)) throw new Error('至少要有一條完整的規則（數值規則要填項目、門檻、指令；關鍵字規則要填關鍵字、指令）');
       await save();
-      const result = await send({ type: 'START_TRIGGER', group: group.id, config });
+      const result = await send({ type: 'START_TRIGGER', group: group.id, config, character: selectedCharacter });
       if (!result?.ok) throw new Error(result?.error || '啟動觸發失敗');
       refreshLive();
     } catch (e) { holdStatus(e.message); }
@@ -1999,7 +1999,11 @@ showGmcpLog().catch(() => {});
 function backupMessage(text, level) { $('backupMsg').textContent = text; markLevel($('backupMsg'), level); }
 $('backupBlocks').append(...CatworldSettingsBackup.BLOCKS.map(block => element('label', { style: 'display:block' },
   element('input', { type: 'checkbox', checked: true, id: `backupBlock-${block.id}` }), ` ${block.label}`)));
-const BACKUP_KEYS = [...CatworldSettingsBackup.BLOCKS.flatMap(block => block.keys), ...CatworldSettingsBackup.SECRET_KEYS];
+// 備份處理的整個儲存：固定的鍵加上所有「原鍵@角色名」（角色名不固定，所以讀整個儲存再挑出備份認得的）；extra 是另外要讀的鍵
+async function readBackupStore(...extra) {
+  const all = await chrome.storage.local.get(null);
+  return Object.fromEntries(Object.entries(all).filter(([name]) => CatworldSettingsBackup.isBackupKey(name) || extra.includes(name)));
+}
 const selectedBlocks = () => CatworldSettingsBackup.BLOCKS.filter(block => $(`backupBlock-${block.id}`).checked);
 $('backupSecrets').addEventListener('change', () => {
   $('backupSecretWarn').hidden = !$('backupSecrets').checked;
@@ -2012,7 +2016,7 @@ async function buildBackup() {
   const secrets = $('backupSecrets').checked;
   if (!blocks.length && !secrets) { backupMessage('請至少勾選一個區塊', 'warn'); return null; }
   try {
-    const store = await chrome.storage.local.get(BACKUP_KEYS);
+    const store = await readBackupStore();
     return CatworldSettingsBackup.exportText(store, { blocks, secrets, version: chrome.runtime.getManifest().version });
   } catch (e) { backupMessage(`讀取設定失敗：${e.message}`, 'error'); return null; }
 }
@@ -2141,7 +2145,7 @@ $('backupImportApply').addEventListener('click', async () => {
   $('backupImportApply').disabled = true;
   $('backupRestore').disabled = true; // 匯入進行中不能同時還原
   try {
-    const current = await chrome.storage.local.get([...BACKUP_KEYS, 'settingsBackup']);
+    const current = await readBackupStore('settingsBackup');
     if (pendingImport !== pending) { importMessage('等待期間文字被改了，請重新檢查再匯入', 'warn'); return; }
     const plan = CatworldSettingsBackup.planImport(current, pending.data, { blocks: ids, secrets });
     if (!await applyImportPlan(current, plan, importMessage, '檔案的內容和現在一樣，沒有任何變動（舊的備份沒有動）')) return;
@@ -2251,7 +2255,7 @@ try {
     const ctx = context();
     if (!ctx) return;
     say('上傳中…');
-    const store = await chrome.storage.local.get(BACKUP_KEYS);
+    const store = await readBackupStore();
     const settings = CatworldSettingsBackup.exportData(store, { blocks: ctx.ids, secrets: false, version: chrome.runtime.getManifest().version });
     const payload = { settings };
     if (ctx.macros) {
@@ -2307,7 +2311,7 @@ try {
     let applied = false;
     let plan;
     if (ids.length) {
-      const current = await chrome.storage.local.get([...BACKUP_KEYS, 'settingsBackup']);
+      const current = await readBackupStore('settingsBackup');
       plan = CatworldSettingsBackup.planImport(current, checked.data, { blocks: ids, secrets: false });
       applied = await applyImportPlan(current, plan, (text, level) => { settingsNote = { text, level }; }, '雲端的內容和現在一樣，沒有任何變動（舊的備份沒有動）');
       if (!applied && settingsNote.level === 'error') { say(settingsNote.text, 'error'); return; }

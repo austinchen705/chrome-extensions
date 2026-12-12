@@ -25,9 +25,9 @@ async function setup({ scripted = false } = {}) {
   const page = await boot({
     scale: SCALE,
     respond: message => (message.type === 'CHAT_SCRIPTS' ? { ok: true, scripts: [SCRIPT] } : {}),
+    title: '阿凱 - CatWorld',
     initialStore: { autoReward: false, settings: { commandDelayMs: 0 }, chatReply: CHAT_ON, chatPairs: PAIRS, ...(scripted ? { chatScript: SCRIPT_ON } : {}) },
   });
-  page.w.document.title = '阿凱 - CatWorld';
   const times = [];
   const watcher = setInterval(() => {
     while (times.length < page.sent.length) {

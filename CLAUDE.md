@@ -55,6 +55,7 @@
 | 置頂浮窗、密語 | `docs/claude/pip-panel.md` | `pip-panel.js`、`whisper-block.js`、面板內容 |
 | 置頂浮窗的技能等級 | `docs/claude/skill-levels.md` | `skill-levels.js` |
 | 設定頁（摺疊、分頁、依賴提示、寬螢幕版面、自動存檔） | `docs/claude/settings-page.md` | `popup.html`、`popup.js` |
+| 設定依角色自動套用（分角色的鍵、第一次的值、讀不到角色名、換角色停止、複製與刪除） | `docs/claude/per-character-settings.md` | `character-store.js`、`content.js` 的 `currentCharacter`／`watchCharacter`／`characterBlock`／`characterMismatch`、設定頁最上面的角色列、新增分角色的鍵 |
 
 ## 開發流程
 

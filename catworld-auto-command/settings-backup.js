@@ -2,7 +2,10 @@
 // 純函式，不碰 DOM 與 chrome.*（設定頁載入，content script 不載入）。
 // 儲存鍵分三份清單：BLOCKS（可匯出、可挑區塊）、SECRET_KEYS（機密，勾選才匯出）、EXCLUDED_KEYS（一律不匯出：執行狀態、快取、
 // 各裝置自己的版面偏好、備份本身）。tests/settings-backup.test.js 會掃原始碼，用到的鍵不在三份清單裡就失敗。
+// 分角色的鍵（character-store.js 的 PER_CHARACTER_KEYS，儲存成「原鍵@角色名」）不逐一列在清單裡：歸在原鍵所屬的區塊，
+// 匯出、匯入、備份都認得。character-store.js 要先於這支載入。
 (() => {
+const { PER_CHARACTER_KEYS, SEP } = globalThis.CatworldCharacterStore;
 const FORMAT = 'catworld-settings';
 const VERSION = 1;
 const MAX_TEXT = 10 * 1024 * 1024; // 匯入文字最多這麼多字元（儲存空間本來就只有 10 MB）
@@ -31,6 +34,16 @@ const EXCLUDED_KEYS = [
 ];
 
 const copy = value => JSON.parse(JSON.stringify(value));
+
+// 「原鍵@角色名」的原鍵（角色名不能是空的；不是分角色的鍵就回 ''）
+const ownerOf = name => PER_CHARACTER_KEYS.find(key => name.startsWith(key + SEP) && name.length > key.length + SEP.length) ?? '';
+// 區塊 block 要處理的鍵：區塊自己的鍵，加上 source 裡原鍵屬於這個區塊的「原鍵@角色名」
+const keysOf = (block, ...sources) => [...new Set([
+  ...block.keys,
+  ...sources.flatMap(source => Object.keys(source ?? {})).filter(name => block.keys.includes(ownerOf(name))),
+])];
+const isBackupKey = name => typeof name === 'string' && (BLOCKS.some(block => block.keys.includes(name)) || SECRET_KEYS.includes(name) || Boolean(ownerOf(name)));
+
 const pick = (store, keys) => Object.fromEntries(keys.filter(key => store[key] !== undefined).map(key => [key, copy(store[key])]));
 
 // blocks：要匯出的區塊 id（沒給＝全部，不認得的忽略）；secrets 為 true 才多帶機密
@@ -43,7 +56,7 @@ function exportData(store, { blocks, secrets = false, version = '', now = Date.n
     exportedAt: new Date(now).toISOString(),
     blocks: {},
   };
-  BLOCKS.filter(block => ids.includes(block.id)).forEach(block => { data.blocks[block.id] = pick(store ?? {}, block.keys); });
+  BLOCKS.filter(block => ids.includes(block.id)).forEach(block => { data.blocks[block.id] = pick(store ?? {}, keysOf(block, store)); });
   if (secrets) data.secrets = pick(store ?? {}, SECRET_KEYS);
   return data;
 }
@@ -77,7 +90,7 @@ function checkImport(text) {
   };
   for (const block of BLOCKS) {
     if (!(block.id in file.blocks)) continue;
-    const kept = section(`區塊「${block.label}」`, file.blocks[block.id], block.keys);
+    const kept = section(`區塊「${block.label}」`, file.blocks[block.id], keysOf(block, file.blocks[block.id]));
     if (typeof kept === 'string') return { ok: false, error: kept };
     if (Object.keys(kept).length) data.blocks[block.id] = kept;
   }
@@ -102,7 +115,7 @@ function planImport(current, data, { blocks = [], secrets = false } = {}) {
   });
   const done = [];
   BLOCKS.filter(block => blocks.includes(block.id) && data.blocks[block.id]).forEach(block => {
-    replace(data.blocks[block.id], block.keys);
+    replace(data.blocks[block.id], keysOf(block, data.blocks[block.id], current));
     done.push(block.id);
   });
   const withSecrets = Boolean(secrets && data.secrets);
@@ -128,8 +141,7 @@ function checkBackup(value) {
   const { values, absent } = value;
   if (!values || typeof values !== 'object' || Array.isArray(values)) return { ok: false, error: '備份缺少 values' };
   if (!Array.isArray(absent) || absent.some(key => typeof key !== 'string')) return { ok: false, error: '備份缺少 absent' };
-  const known = new Set([...BLOCKS.flatMap(block => block.keys), ...SECRET_KEYS]);
-  const stray = [...Object.keys(values), ...absent].find(key => !known.has(key));
+  const stray = [...Object.keys(values), ...absent].find(key => !isBackupKey(key));
   if (stray) return { ok: false, error: `備份裡有不認得的項目：${stray}` };
   if (Object.keys(values).some(key => values[key] === null || absent.includes(key))) return { ok: false, error: '備份內容自相矛盾' };
   return { ok: true, at: String(value.at ?? ''), keys: Object.keys(values).length + absent.length, backup: { values, absent } };
@@ -142,5 +154,5 @@ function planRestore(backup) {
   return { set, remove: [...backup.absent] };
 }
 
-globalThis.CatworldSettingsBackup = { FORMAT, VERSION, MAX_TEXT, BLOCKS, SECRET_KEYS, EXCLUDED_KEYS, exportData, exportText, checkImport, planImport, makeBackup, checkBackup, planRestore };
+globalThis.CatworldSettingsBackup = { FORMAT, VERSION, MAX_TEXT, BLOCKS, SECRET_KEYS, EXCLUDED_KEYS, isBackupKey, exportData, exportText, checkImport, planImport, makeBackup, checkBackup, planRestore };
 })();

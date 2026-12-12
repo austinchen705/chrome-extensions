@@ -5,6 +5,7 @@
 // 需要 jsdom 的部分沒裝就跳過
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { singleCharacterStorage } = require('../../helpers/single-character-storage');
 const path = require('node:path');
 const fs = require('node:fs');
 require('../../../catworld-auto-command/timer-settings.js');
@@ -229,11 +230,7 @@ async function bootPopup(store = {}) {
       window.chrome = {
         runtime: { getManifest: () => ({ version: '0.0.0' }), getURL: file => file, onMessage: { addListener() {} }, sendMessage: async () => ({}) },
         storage: {
-          local: {
-            get: async keys => Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, JSON.parse(JSON.stringify(store[key]))])),
-            set: async values => { Object.assign(store, JSON.parse(JSON.stringify(values))); },
-            remove: async key => { delete store[key]; },
-          },
+          local: singleCharacterStorage(store),
           sync: { get: async () => ({}), set: async () => {} },
           session: { get: async () => ({}), set: async () => {} },
           onChanged: { addListener() {} },

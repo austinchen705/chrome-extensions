@@ -27,8 +27,9 @@ const itemsOf = command => ({ fixedItems: [{ command, minSeconds: 5, maxSeconds:
 const rulesOf = text => ({ combat: { rules: [{ enabled: true, stat: '精', op: 'le', unit: 'abs', value: 50, commands: [text], cooldown: 5, buffer: 0 }] } });
 
 // tabTitle：?tab=7 那個遊戲分頁的標題（沒給就是 tabs.get 失敗）；confirmAnswer：確認對話的答案
-async function boot({ store = {}, tabTitle = null, confirmAnswer = true } = {}) {
+async function boot({ store = {}, tabTitle = null, confirmAnswer = true, game = null } = {}) {
   const confirms = [];
+  const sent = [];
   const listeners = [];
   const dom = await JSDOM.fromFile(path.join(root, 'popup.html'), {
     runScripts: 'dangerously',
@@ -57,7 +58,11 @@ async function boot({ store = {}, tabTitle = null, confirmAnswer = true } = {}) 
             if (tabTitle === null) throw new Error('no tab');
             return { id: 7, url: 'https://catworld.muds.tw/web', title: tabTitle };
           },
-          sendMessage: async () => { throw new Error('no tab'); },
+          sendMessage: async (id, message) => {
+            if (!game) throw new Error('no tab');
+            sent.push(message);
+            return game(message);
+          },
           create: async () => {},
           update: async () => {},
         },
@@ -77,7 +82,7 @@ async function boot({ store = {}, tabTitle = null, confirmAnswer = true } = {}) 
   const options = () => [...$('characterSelect').options].map(option => option.value);
   const fixedCommand = () => $('fixedItems').querySelector('input[title="指令"]').value;
   const click = id => $(id).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-  return { dom, doc, $, store, confirms, fire, pick, edit, options, fixedCommand, click, close: () => dom.window.close() };
+  return { dom, doc, $, store, confirms, sent, fire, pick, edit, options, fixedCommand, click, close: () => dom.window.close() };
 }
 
 // 三個角色：A（最近用過）、B 各有一整套；穆寇達沒有任何分角色的鍵
@@ -152,15 +157,21 @@ ui('the per-character fields show the selected character and follow the select',
   } finally { page.close(); }
 });
 
-ui('a character without its own values starts from the last used character when selected, with no game tab needed', async () => {
+ui('a new character (no settings at all) starts from the last used character; one that already has some settings does not get the missing ones copied', async () => {
+  const page = await boot({ store: STORE(), tabTitle: 'C - CatWorld' });
+  try {
+    assert.equal(page.fixedCommand(), 'aaa', 'C is new, so it copies the last used character A');
+    assert.equal(page.$('mainWeapon').value, '劍');
+  } finally { page.close(); }
   const store = STORE();
   delete store['settings@B'];
-  const page = await boot({ store });
+  const again = await boot({ store });
   try {
-    await page.pick('B');
-    assert.equal(page.fixedCommand(), 'aaa', 'B has no timer settings, so it copies the last used character');
-    assert.equal(page.$('mainWeapon').value, '鞭');
-  } finally { page.close(); }
+    await again.pick('B');
+    assert.notEqual(again.fixedCommand(), 'aaa', 'B already has settings, so its missing timer settings are not copied from A');
+    assert.equal(again.$('mainWeapon').value, '鞭');
+    assert.equal(again.store['settings@B'], undefined);
+  } finally { again.close(); }
 });
 
 ui('an edit is written only to the selected character, never to another character, a shared key or lastCharacter', async () => {
@@ -254,5 +265,28 @@ ui('delete: cancelling the confirm removes nothing', async () => {
     await sleep(50);
     assert.equal(JSON.stringify(page.store), before);
     assert.ok(page.options().includes('B'));
+  } finally { page.close(); }
+});
+
+ui('start sends the selected character along; a refusal from a game tab on another character is shown in red', async () => {
+  const replies = { error: '設定頁選的是 B，這個分頁是 A' };
+  const page = await boot({ store: STORE(), tabTitle: 'A - CatWorld', game: message => (replies.error && message.character !== 'A' ? { ok: false, error: replies.error } : { ok: true }) });
+  try {
+    await page.pick('B');
+    page.click('start');
+    assert.ok(await waitFor(() => /設定頁選的是 B，這個分頁是 A/.test(page.$('status').textContent)));
+    assert.ok(page.$('status').classList.contains('msg-error'));
+    page.click('randomStart');
+    assert.ok(await waitFor(() => /設定頁選的是 B/.test(page.$('randomStatus').textContent)));
+    assert.ok(page.$('randomStatus').classList.contains('msg-error'));
+    page.click('tstart-combat');
+    assert.ok(await waitFor(() => page.sent.some(message => message.type === 'START_TRIGGER')));
+    assert.ok(await waitFor(() => /設定頁選的是 B/.test(page.$('trigStatus-combat').textContent)));
+    assert.ok(page.$('trigStatus-combat').classList.contains('msg-error'));
+    assert.deepEqual(page.sent.filter(message => message.type.startsWith('START')).map(message => [message.type, message.character]), [['START', 'B'], ['START_RANDOM', 'B'], ['START_TRIGGER', 'B']]);
+    await page.pick('A');
+    page.click('start');
+    assert.ok(await waitFor(() => /執行中/.test(page.$('status').textContent)));
+    assert.equal(page.sent.at(-1).character, 'A');
   } finally { page.close(); }
 });

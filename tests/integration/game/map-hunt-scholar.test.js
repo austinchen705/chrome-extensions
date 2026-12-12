@@ -43,10 +43,9 @@ const withoutTime = game => game.log.filter(command => command !== 'time');
 
 // outdoor：{ 房間: true|false }，預設的戶外／室內紀錄（mapOutdoor）；a、c、d 是戶外就在 looks 裡帶天氣句，讓巡的時候讀到的和記的一致
 async function scholarPage({ outdoor, settings = {} }) {
-  const page = await boot({ scale: SCALE });
-  page.w.document.title = '山本由伸 - 小貓的世界';
+  const page = await boot({ scale: SCALE, title: '山本由伸 - 小貓的世界' });
   page.store.mapOutdoor = Object.fromEntries(Object.entries(outdoor).map(([room, flag]) => [`t/${room}`, { outdoor: flag, at: 1 }]));
-  page.store.mapHuntSettings = { ...REQUIRED, standbyCommand: 'home', scholarWindowSec: 90, ...settings };
+  page.store['mapHuntSettings@山本由伸'] = { ...REQUIRED, standbyCommand: 'home', scholarWindowSec: 90, ...settings };
   return page;
 }
 const looksOf = (outdoor, extra = {}) => Object.fromEntries(Object.keys(outdoor).map(room => [room, { ...(outdoor[room] ? { weather: WEATHER } : {}), ...extra[room] }]));

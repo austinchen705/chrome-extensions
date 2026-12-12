@@ -24,10 +24,8 @@ const B = { nick: '緋爾', id: 'fenrir' };
 async function pair({ scripts = [SCRIPT, OTHER], a = {}, b = {}, storeA = {}, storeB = {}, scale = 20 } = {}) {
   const respond = message => (message.type === 'CHAT_SCRIPTS' ? { ok: true, scripts } : {});
   const setting = (role, partner, partnerName, extra) => ({ chatScript: { enabled: true, typoRate: 0, role, partner, partnerName, ...extra } });
-  const pageA = await boot({ scale, respond, initialStore: { ...setting('A', B.id, B.nick, a), ...storeA } });
-  const pageB = await boot({ scale, respond, initialStore: { ...setting('B', A.id, A.nick, b), ...storeB } });
-  pageA.w.document.title = `${A.nick} - CatWorld`;
-  pageB.w.document.title = `${B.nick} - CatWorld`;
+  const pageA = await boot({ scale, respond, title: `${A.nick} - CatWorld`, initialStore: { ...setting('A', B.id, B.nick, a), ...storeA } });
+  const pageB = await boot({ scale, respond, title: `${B.nick} - CatWorld`, initialStore: { ...setting('B', A.id, A.nick, b), ...storeB } });
   const told = [];
   const seen = new Map([[pageA, 0], [pageB, 0]]);
   const relay = (from, me, to, other) => {
@@ -265,8 +263,9 @@ ui('a real message from the partner that matches no script line is handled as us
 
 // ---- 中止條件 ----
 const SPRITE = require('../../helpers/game-page').fixture('sprite-62044.html');
-const soloPage = (role, extra = {}) => boot({
+const soloPage = (role, extra = {}, title) => boot({
   scale: 20,
+  title,
   respond: message => (message.type === 'CHAT_SCRIPTS' ? { ok: true, scripts: [PLAIN] } : {}),
   initialStore: { chatScript: { enabled: true, typoRate: 0, role, partner: role === 'A' ? B.id : A.id, partnerName: role === 'A' ? B.nick : A.nick }, ...extra },
 });
@@ -676,8 +675,7 @@ test('the typo rate is clamped to 0-100, and a blank or non-numeric value falls 
 
 // A 走完整份劇本（最後一輪是 B 的），回傳頁面；此時這一場已經結束
 async function finishedAsA() {
-  const page = await soloPage('A');
-  page.w.document.title = `${A.nick} - CatWorld`;
+  const page = await soloPage('A', {}, `${A.nick} - CatWorld`);
   const hear = text => page.output(`<span>[P]${B.nick}(${B.id})告訴你：${text}\n</span>`);
   assert.equal((await start(page)).ok, true);
   assert.ok(await waitFor(() => tells(page).length === 1, 5000));
