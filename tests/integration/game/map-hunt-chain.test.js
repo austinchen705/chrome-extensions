@@ -324,6 +324,29 @@ ui('chain: sorting in the second area comes back with that area\'s own return co
   }
 });
 
+ui('chain: back in the first area with a ride room recorded there, it walks to the ride room and then waits for the respawn; the panel keeps working on the way', async () => {
+  const page = await chainPage();
+  try {
+    page.store.mapHuntRideRooms = { t: ['t/b'] };
+    // 讀可 ride 格子的清單放慢：回到第一區、讀清單的這段時間面板照樣每秒重畫
+    const get = page.w.chrome.storage.local.get;
+    page.w.chrome.storage.local.get = async keys => {
+      if ([].concat(keys ?? []).includes('mapHuntRideRooms')) await new Promise(resolve => setTimeout(resolve, 1500));
+      return get(keys);
+    };
+    const clock = fakeClock(page, '2026-11-04T10:00:00+08:00');
+    const looks = [];
+    chainWorld(page, { script: timeScript(page, clock, lookTimer(clock, looks)) });
+    const errors = [];
+    page.w.addEventListener('error', event => errors.push(event.message));
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /等下一個重生 10:15/.test(huntText(page)), 8000), huntText(page));
+    assert.deepEqual(errors, []);
+  } finally {
+    page.close();
+  }
+});
+
 ui('chain: sorting in the second area walks to the ride room of that area first', async () => {
   const page = await chainSortPage('back-u');
   try {

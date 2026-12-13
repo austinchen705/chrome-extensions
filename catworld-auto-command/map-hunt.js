@@ -2988,7 +2988,8 @@ function create(deps) {
     const who = (state.prescan ? '打怪前先掃描' : state.scan ? '掃描' : state.scholar ? '找書生' : state.mobs.length === 1 ? state.mobs[0].replace(/\s*\([^()]*\)\s*$/, '') : `${state.mobs.length} 種怪`) + chainAt;
     const room = key => (typeof key === 'string' ? key.split('/').pop() : key);
     if (state.trialRun) return { text: `試跑（第 ${state.chain.index + 1}／${state.chain.areas.length} 段）：走向 ${state.chain.areas[state.chain.to].area}…`, alert: noteAlert };
-    if (state.phase === 'area') return { text: `${who}：換區，走向 ${state.chain.areas[state.chain.to].area}…`, alert: noteAlert };
+    // 到了那一區、讀完地圖（chain.to 已清掉）到下一步（撤退到可 ride 格子、待命）之間 phase 還是 area：寫到了哪一區
+    if (state.phase === 'area') return { text: state.chain.to === null ? `${who}：換區，到了 ${state.area}…` : `${who}：換區，走向 ${state.chain.areas[state.chain.to].area}…`, alert: noteAlert };
     if (state.retreat && !state.resting) return { text: `${who}：為了${RETREAT_TEXT[state.retreat.why]}，走向可 ride 格子${state.goal ? ` ${room(state.goal)}` : ''}…`, alert: noteAlert };
     if (state.rest) {
       if (state.phase === 'return') return { text: `${who}：休息結束，${state.returnStage === 'walk' ? '走回巡怪區…' : `等氣回到 ${returnQiLine()}%（現在 ${Number.isFinite(deps.kee()) ? `${Math.round(deps.kee())}%` : '—'}）`}`, alert: noteAlert };
