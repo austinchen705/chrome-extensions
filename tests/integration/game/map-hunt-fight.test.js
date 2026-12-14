@@ -38,6 +38,7 @@ const {
   huntLog,
   LINE,
   REST,
+  typeIn,
   endsAfterFight,
   dropsAtFirstLook,
   ZOMBIE,
@@ -202,6 +203,47 @@ ui('fight: a refusal marks the monster as no-fight (saved and logged), only once
     assert.deepEqual([...page.store.mapHuntNoFight], [MOB]);
     const { text } = await page.ask({ type: 'HUNT_LOG' });
     assert.equal(text.split('拒戰').length - 1, 1, text);
+  } finally {
+    page.close();
+  }
+});
+
+ui('fight: a refusal to a fight I typed myself switches this fight to kill but does not mark the monster', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    const script = (command, { say: tell }) => {
+      if (command === FIGHT) return true; // 開打了，還沒打完
+      if (command === 'fight 9') { tell('看起來測試怪並不想跟你較量。'); return true; }
+      if (command === 'kill 1') { tell('測試怪死了。'); return true; }
+      return false;
+    };
+    world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => page.sent.includes(FIGHT), 5000), 'the hunt opens the fight');
+    typeIn(page, 'fight 9');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
+    assert.ok(page.sent.includes('kill 1'), 'this fight goes on with kill');
+    assert.ok(!(page.store.mapHuntNoFight ?? []).includes(MOB), 'not marked');
+    const { text } = await page.ask({ type: 'HUNT_LOG' });
+    assert.doesNotMatch(text, /拒戰/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('pick list: an open list shows a no-fight mark saved while it is open', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } } });
+    await openPicker(page, MOB);
+    const button = () => pickBoxes(page).find(box => box.value === MOB).closest('.hunt-pick-row').querySelector('.hnofight');
+    assert.equal(button().textContent, '可 fight');
+    page.store.mapHuntNoFight = [MOB];
+    page.changeListeners.forEach(fn => fn({ mapHuntNoFight: { newValue: [MOB] } }, 'local'));
+    assert.ok(await waitFor(() => button()?.textContent === '直接 kill', 2000), button()?.textContent);
   } finally {
     page.close();
   }

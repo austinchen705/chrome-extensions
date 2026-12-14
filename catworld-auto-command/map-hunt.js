@@ -1226,7 +1226,7 @@ function create(deps) {
     if (!fight.killSent && settings.refuseKeyword && fight.buffer.includes(settings.refuseKeyword)) {
       fight.killSent = true;
       if (!fight.all) fight.endWords = withoutKnockout(fight.endWords, fight.knockout); // 改用 kill 打：昏倒不算結束，等它死（打全體的照舊，昏了就回去看房間）
-      if (fight.mob.full && !deps.noFight?.(fight.mob.full)) {
+      if (lastSentByHunt && fight.mob.full && !deps.noFight?.(fight.mob.full)) {
         deps.markNoFight?.(fight.mob.full);
         record(deps.room() ?? '-', '拒戰', `${fight.name || shortName(fight.mob)} 記成不能 fight，之後直接用 ${killCmd()}`);
       }
@@ -1904,12 +1904,15 @@ function create(deps) {
   // stats 是每輪摘要用的統計（startAt 是這一輪開始的伺服器時間）：sends 的時間是指令真正送出的那一刻（content.js 的送出佇列送完才呼叫 noteSent），
   // 不是引擎決定要送的時間，所以排隊等指令間隔、巨集拆出來的每一步都量得到
   const roundFields = offset => ({ late: new Set(), lateDone: new Set(), slips: { typos: 0, wrongWays: 0 }, detour: null, attacked: null, counterRoom: null, hostile: 0, attackers: new Set(), skips: 0, tries: 0, wrong: 0, blind: 0, handled: 0, visited: [], stats: { startAt: deps.now() + offset, sends: [], path: [], lookedCount: 0, mobRooms: 0 } });
-  const noteSent = command => { state?.stats?.sends.push({ at: deps.now(), command }); };
+  // 最後送出的指令是不是巡怪自己的：拒戰句只在回應巡怪送的開打時才把怪記成不能 fight（玩家手動打的、觸發送的被拒不記）
+  let lastSentByHunt = true;
+  const noteSent = command => { lastSentByHunt = true; state?.stats?.sends.push({ at: deps.now(), command }); };
   // 巡怪紀錄的「送出」行：送出佇列真的送出（或玩家自己送出）的每個指令；只在巡怪進行中、設定開著時記。
   // 聊天回覆、劇本、表情的內容可能含別人的 ID 或對話，只記來源
   const NO_TEXT_SOURCES = ['聊天回覆', '劇本', '表情'];
   // finger、give、tell 只留指令名（後面是玩家 ID 或密語內容，和每輪摘要一樣不記）
   const noteCommand = (command, source) => {
+    if (!source.startsWith('巡怪')) lastSentByHunt = false;
     if (!state || state.baseSettings.logCommands !== 'on') return;
     const where = deps.room() ?? '-';
     if (NO_TEXT_SOURCES.includes(source)) record(where, `送出（${source}）`);

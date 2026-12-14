@@ -2137,9 +2137,14 @@ CatworldMapCollect.setSuspended(() => hunt?.on() ?? false);
 // 不能 fight 的怪：巡怪開打時同步查這份；儲存改了（選怪清單手動標、別的分頁）就換掉
 let huntNoFight = new Set();
 let huntNoFightSaving = Promise.resolve();
+// 選怪清單（CatworldMapHuntUI.attach 的回傳）：標記改了（巡怪自動記、別的分頁）要重畫，不然開著的清單還顯示舊的
+let huntPicker = null;
 chrome.storage.local.get(CatworldMapHuntUI.NO_FIGHT_KEY).then(data => { huntNoFight = new Set(CatworldMapHuntUI.noFightList(data[CatworldMapHuntUI.NO_FIGHT_KEY])); }).catch(() => {});
 chrome.storage.onChanged?.addListener((changes, area) => {
-  if (area === 'local' && changes[CatworldMapHuntUI.NO_FIGHT_KEY]) huntNoFight = new Set(CatworldMapHuntUI.noFightList(changes[CatworldMapHuntUI.NO_FIGHT_KEY].newValue));
+  if (area === 'local' && changes[CatworldMapHuntUI.NO_FIGHT_KEY]) {
+    huntNoFight = new Set(CatworldMapHuntUI.noFightList(changes[CatworldMapHuntUI.NO_FIGHT_KEY].newValue));
+    huntPicker?.refresh().catch(() => {});
+  }
 });
 // 地圖巡怪：目標是面板「選怪」勾選的怪（map-hunt-ui.js，依區域記在 mapHuntPicks）與地圖目前顯示的區域；指令走共用送出佇列（來源 hunt）
 hunt = CatworldMapHunt.create({
@@ -2720,7 +2725,7 @@ function initPanel() {
   panel.mstop.addEventListener('click', () => { cancelMacros(); renderPanel(); });
   // 「選怪」：勾選清單；壞了不能牽連後面按鈕的綁定
   try {
-    CatworldMapHuntUI.attach(root, {
+    huntPicker = CatworldMapHuntUI.attach(root, {
       readStore: mapStore,
       readPicks: async () => (await characterStore.get(CatworldMapHuntUI.PICKS_KEY))[CatworldMapHuntUI.PICKS_KEY],
       writePicks: picks => characterStore.set({ [CatworldMapHuntUI.PICKS_KEY]: picks }),
