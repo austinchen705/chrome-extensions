@@ -121,8 +121,8 @@
   },
   "player-fenrir-combat": {
     "file": "player-fenrir-combat.webp",
-    "sha256": "a261f4fa8cab1a37df83d0154df040c53c34729eb667f608fc5e56a7687e1bc7",
-    "size": 288284
+    "sha256": "5eb48034d3a2889495ff26342e3d17fddf38b90dded293936b1a8a1d9e1bd7a1",
+    "size": 1175836
   },
   "player-fenrir-mount-black": {
     "file": "player-fenrir-mount-black.webp",
@@ -146,8 +146,8 @@
   },
   "player-fenrir-practice": {
     "file": "player-fenrir-practice.webp",
-    "sha256": "bb521c0ab1c984b9c06dde6a136e1a96a3b2eec4ff9b8f118e404b40acf94c8b",
-    "size": 496260
+    "sha256": "bfe4bd6eb80ad0bdd4e56870628a0a582e6d34a67d9b4ae3438c77b97812a27d",
+    "size": 1857744
   },
   "player-horse": {
     "file": "player-horse.webp",
@@ -296,8 +296,8 @@
   },
   "player-mukoda-practice": {
     "file": "player-mukoda-practice.webp",
-    "sha256": "c44bee7fb11bdf17ceb85a5441de50827f6c8ee0cab9f0c159990594b3d5160f",
-    "size": 393410
+    "sha256": "d484ddbcd6d2155a14c0c8766e93c32dab5ed3c06d8a42cf95e8c2d07a51de07",
+    "size": 1608004
   },
   "player-mukoda-qi": {
     "file": "player-mukoda-qi.webp",
