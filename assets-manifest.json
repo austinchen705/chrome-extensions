@@ -338,5 +338,10 @@
     "file": "red-flower-senior.webp",
     "sha256": "16c19d837e519158c0e1a061874ac1c52154e6270244376920b9bc2c342dba53",
     "size": 173960
+  },
+  "battle-inn-spring": {
+    "file": "battle-inn-spring.webp",
+    "sha256": "69def7e4e9335ab43f7e15b2275528c5d78b34b2489613c07e8a6cdd2f9bc0b2",
+    "size": 390066
   }
 }
