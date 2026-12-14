@@ -236,6 +236,7 @@ const STYLE = `
 @keyframes cw-generic-flash { 0%,35% {opacity:0;transform:translate(-12px,8px) scale(.65)} 42% {opacity:1;transform:translate(0) scale(1)} 66% {opacity:.8;transform:translate(15px,-3px) scale(1.08)} 100% {opacity:0;transform:translate(28px,-8px) scale(1.15)} }
 `;
 function sceneForRoom(room) {
+  if (room?.innSpring) return 'inn-spring';
   const name = room?.areaName || '';
   if (/銀杏/.test(name)) return 'ginkgo';
   if (/洞|窟|墓|地牢|地下/.test(name)) return 'cave';
@@ -377,7 +378,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     updateAtlas();
     setWeapon(select.value);
     const scene = sceneForRoom(room);
-    const background = scenes[scene] || (scene === 'ginkgo' ? scenes.forest : '') || sceneUrl;
+    const background = scenes[scene] || (scene === 'inn-spring' && scenes.indoor) || (scene === 'ginkgo' ? scenes.forest : '') || sceneUrl;
     stage.dataset.scene = scene === 'ginkgo' && !scenes.ginkgo ? 'forest' : scene;
     const backgroundImage = background ? `url("${background}")` : '';
     if (stage.style.backgroundImage !== backgroundImage) stage.style.backgroundImage = backgroundImage;
