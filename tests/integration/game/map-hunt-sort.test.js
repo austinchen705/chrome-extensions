@@ -57,6 +57,42 @@ ui('load: after a fight it looks at i, and under the limit nothing else happens'
   }
 });
 
+// 藥量：吃藥模式有填藥的物品 id，看負重的那次 i 順便數藥還剩幾個（中文數量），少於門檻就回家停止
+const medicineScript = (page, line) => command => {
+  if (command === 'i') { say(page, `你身上帶著下列這些東西( 載重 40% ):\n ${line}\n    布條(cloth piece)`); return true; }
+  return false;
+};
+
+ui('medicine count: enough of the medicine item in i keeps hunting and the count goes into the hunt log; with a count the no-medicine words are optional', async () => {
+  const page = await loadPage({ medicineItem: 'treasure ginseng', medicineMinCount: 20, noMedicineKeyword: '' });
+  try {
+    world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: medicineScript(page, '*  八百一十六根珍品．人蔘(treasure ginseng)') });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
+    assert.match(await huntLog(page), /藥量 treasure ginseng 剩 816 個/);
+    assert.equal(alerts(page).length, 0);
+  } finally {
+    page.close();
+  }
+});
+
+ui('medicine count: fewer than the line, or none at all, goes home and stops with an alert', async () => {
+  for (const [line, left] of [['*  十九根珍品．人蔘(treasure ginseng)', 19], ['*  二十四瓶蠻牛(bull energy)', 0]]) {
+    const page = await loadPage({ medicineItem: 'treasure ginseng', medicineMinCount: 20, homeCommand: 'recall' });
+    try {
+      const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: medicineScript(page, line) });
+      await pick(page, MOB);
+      click(page, '.hstart');
+      assert.ok(await waitFor(() => alerts(page).some(message => new RegExp(`treasure ginseng 只剩 ${left} 個`).test(message.reason)), 6000), JSON.stringify(alerts(page)));
+      assert.equal(await hunting(page), false);
+      assert.ok(await waitFor(() => game.log.includes('recall'), 3000), game.log.join('|'));
+    } finally {
+      page.close();
+    }
+  }
+});
+
 ui('load: over the limit with no sort command written stops with an alert that says what to set', async () => {
   const page = await loadPage();
   try {

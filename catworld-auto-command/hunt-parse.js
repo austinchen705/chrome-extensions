@@ -129,22 +129,39 @@ function parseInventory(text) {
   return items;
 }
 
-// 背包物品名稱開頭的中文數量：「二株不知名藥草」＝2、「十二個…」＝12、「兩…」＝2、沒有數詞或看不懂＝1
+// 背包物品名稱開頭的中文數量：「二株不知名藥草」＝2、「十二個…」＝12、「八百一十六根…」＝816、「一千零二十個…」＝1020、「兩…」＝2；
+// 沒有數詞或看不懂（兩個數字連在一起、單位沒有由大到小、單位前面沒有數字）＝1
 const NUMERALS = { 零: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const UNITS = { 十: 10, 百: 100, 千: 1000 };
 function quantityOf(name) {
-  const match = /^([零一二三四五六七八九十兩]+)/.exec(String(name ?? '').normalize('NFKC'));
+  const match = /^([零一二三四五六七八九十百千萬兩]+)/.exec(String(name ?? '').normalize('NFKC'));
   if (!match) return 1;
-  const text = match[1];
-  const ten = text.indexOf('十');
-  let value;
-  if (ten === -1) value = text.length === 1 ? NUMERALS[text] : NaN;
-  else if (text.indexOf('十', ten + 1) !== -1 || text.length > 3) value = NaN;
-  else {
-    const tens = ten === 0 ? 1 : NUMERALS[text.slice(0, ten)];
-    const ones = ten === text.length - 1 ? 0 : NUMERALS[text.slice(ten + 1)];
-    value = tens * 10 + ones;
+  let total = 0;
+  let section = 0;
+  let digit = null;
+  let lastUnit = Infinity;
+  for (const char of match[1]) {
+    if (char in NUMERALS) {
+      if (digit !== null) return 1;
+      digit = char === '零' ? null : NUMERALS[char];
+    } else if (char === '萬') {
+      if (total || (section === 0 && digit === null)) return 1;
+      total = (section + (digit ?? 0)) * 10000;
+      section = 0;
+      digit = null;
+      lastUnit = Infinity;
+    } else {
+      const unit = UNITS[char];
+      if (unit >= lastUnit) return 1;
+      const n = digit ?? (unit === 10 && section === 0 && total === 0 ? 1 : NaN);
+      if (!Number.isInteger(n)) return 1;
+      section += n * unit;
+      digit = null;
+      lastUnit = unit;
+    }
   }
-  return Number.isInteger(value) && value >= 1 ? value : 1;
+  const value = total + section + (digit ?? 0);
+  return value >= 1 ? value : 1;
 }
 
 // alias：遊戲列出的別名，一行一個「名稱   = 展開內容」（$1、$2 是參數位置）。標題（你目前設定的 alias 有：）、

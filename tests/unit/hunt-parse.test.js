@@ -261,3 +261,8 @@ test('quantityOf reads the Chinese numeral in front of an item name, 1 when ther
   Object.entries(expected).forEach(([name, n]) => assert.equal(P.quantityOf(name), n, name));
   assert.equal(P.quantityOf(undefined), 1);
 });
+
+test('quantityOf reads hundreds, thousands and ten-thousands, with 零 for a skipped place', () => {
+  const expected = { '八百一十六根珍品．人蔘': 816, 九百三十九根: 939, 一百根: 100, 一百零五根: 105, 兩百個: 200, 三百二十個: 320, 一千零二十個: 1020, 一萬二千個: 12000, 一萬零三個: 10003, 百個: 1, 八百八百個: 1 };
+  Object.entries(expected).forEach(([name, n]) => assert.equal(P.quantityOf(name), n, name));
+});

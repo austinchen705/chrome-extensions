@@ -133,7 +133,9 @@ const FIELDS = [
   { key: 'poisonCommand', group: 'heal', row: 'poison', label: '中毒時的指令', hint: '空白＝不看；戰鬥中不送。狀態欄出現下一格清單裡的毒就送（至少隔 5 秒），同一種毒送 3 次還在就這一場不再送', type: 'text', default: '' },
   { key: 'poisonNames', group: 'heal', row: 'poison', show: s => !!s.poisonCommand, label: '這個指令解得了的毒', hint: '狀態欄寫的毒名，用、分隔；清單外的毒只記在巡怪紀錄，不送', type: 'text', default: '蛇毒、龍涎毒' },
   { key: 'restCommand', group: 'heal', show: s => !eatMode(s), label: '休息時送的指令', hint: '可空；每次休息只送一次，角色忙碌時等忙碌結束才送', type: 'text', default: '' },
-  { key: 'noMedicineKeyword', group: 'heal', show: s => eatMode(s) || TOP_UPS.some(item => s[`${item.key}Command`]), label: '沒藥時遊戲回的字', hint: '吃藥、精神、內傷的指令送出後看到這個字就回家停止', type: 'text', default: '', required: s => eatMode(s) && full(s) },
+  { key: 'medicineItem', group: 'heal', show: eatMode, row: 'medicineCount', label: '藥的物品 id', hint: 'i 裡括號中的英文，例如 treasure ginseng；空白＝不數藥量。巡怪看負重的那次 i 順便數', type: 'text', default: '' },
+  { key: 'medicineMinCount', group: 'heal', show: s => eatMode(s) && !!s.medicineItem, row: 'medicineCount', label: '藥少於幾個就回家停止', hint: '身上沒有這個物品算 0', type: 'number', default: 20, min: 1, max: 1000000 },
+  { key: 'noMedicineKeyword', group: 'heal', show: s => eatMode(s) || TOP_UPS.some(item => s[`${item.key}Command`]), label: '沒藥時遊戲回的字', hint: '有填「藥的物品 id」時可空。吃藥、精神、內傷的指令送出後看到這個字就回家停止', type: 'text', default: '', required: s => eatMode(s) && full(s) && !s.medicineItem },
   { key: 'dangerBelow', group: 'heal', label: '危險線：氣低於 % 回家停止', hint: '自己回模式的戰鬥中、只下 fight 模式、掃描時都看；要小於「氣低於 % 休息」，否則自動改小', type: 'number', default: 20, min: 1, max: 99 },
   { key: 'homeCommand', group: 'heal', label: '回家指令', hint: '這一區有記可 ride 的格子（面板「可 ride」）時，休息、沒藥、危險線都會先走到最近的一格才送；格子要記在常打的地方附近', type: 'text', default: '', required: () => true },
   { key: 'loadMaxPercent', group: 'sort', label: '負重超過 % 就去整理', hint: 'i 的「載重」；0＝不檢查', type: 'number', default: 90, min: 0, max: 100 },
@@ -1653,6 +1655,19 @@ function create(deps) {
     if (state.load === null || atSafetyLine || state.loadRooms >= state.loadEvery) state.loadDue = true;
   }
   const drawLoadEvery = () => randomInt(state.settings.loadCheckEveryMin, state.settings.loadCheckEveryMax);
+  // 藥量（吃藥模式、有填藥的物品 id）：看負重的那次 i 順便數藥還剩幾個（同一個 id 的每一行加起來，身上沒有算 0），
+  // 少於門檻就和吃藥後看到沒藥關鍵字一樣：先走到可 ride 格子，回家、停止、警報
+  function medicineLow(text, here) {
+    const { healMode, medicineItem, medicineMinCount } = state.settings;
+    const id = String(medicineItem ?? '').trim().toLowerCase();
+    if (healMode !== 'eat' || !id) return false;
+    const count = Parse.parseInventory(text).filter(item => item.id.toLowerCase() === id).reduce((sum, item) => sum + Parse.quantityOf(item.name.replace(/^[*ˇ\s]+/, '')), 0);
+    record(here, '藥量', `${medicineItem} 剩 ${count} 個（少於 ${medicineMinCount} 個就回家停止）`);
+    if (count >= medicineMinCount) return false;
+    state.phase = 'plan';
+    retreatHome('medicine', `${medicineItem} 只剩 ${count} 個（少於 ${medicineMinCount} 個）`);
+    return true;
+  }
   function checkLoad(here) {
     const token = state;
     state.loadRooms = 0;
@@ -1666,6 +1681,7 @@ function create(deps) {
       const percent = Parse.parseLoad(text);
       if (percent === null) { console.warn('[catworld] 巡怪：讀不到負重（i 的輸出沒有「載重 N%」），這次不檢查'); record(here, '負重', '讀不到（i 的輸出沒有「載重 N%」），這次不檢查'); state.phase = 'plan'; deps.notify(); return; }
       state.load = percent;
+      if (medicineLow(text, here)) return;
       const settings = state.settings;
       const loadText = `${percent}%（上限 ${settings.loadMaxPercent}%）`;
       if (percent < settings.loadMaxPercent) {
