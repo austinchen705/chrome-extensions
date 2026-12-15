@@ -14,15 +14,40 @@
     "sha256": "03d7f0f0e5f606edeb3bb4045af20616accbb167547b7e05135d1a6685d5cb14",
     "size": 389728
   },
+  "battle-guest-room": {
+    "file": "battle-guest-room.webp",
+    "sha256": "57a1a544588b60e735d68449f0919282ce52d7eef20300e0383f327882ba1ac5",
+    "size": 250670
+  },
   "battle-indoor": {
     "file": "battle-indoor.webp",
     "sha256": "7c1b4d93f9c123b40f59edfccb7f428c718337a243f9256caa5486876b7db8d2",
     "size": 210750
   },
+  "battle-inn-spring": {
+    "file": "battle-inn-spring.webp",
+    "sha256": "69def7e4e9335ab43f7e15b2275528c5d78b34b2489613c07e8a6cdd2f9bc0b2",
+    "size": 390066
+  },
   "battle-mountain": {
     "file": "battle-mountain.webp",
     "sha256": "db0a29eecd57950b9a2c57b7465dc51bfe74513194c0ce6ad7d731b9f863b133",
     "size": 310470
+  },
+  "battle-roadside-inn": {
+    "file": "battle-roadside-inn.webp",
+    "sha256": "a69922410a07da7452177c2c2ea9c5a9b7376539730fce015ebcb994f87ba906",
+    "size": 333056
+  },
+  "battle-tianfu-hall": {
+    "file": "battle-tianfu-hall.webp",
+    "sha256": "f6e2f463d69b43325fc31e7dde37c5d778dce27b3cf0672a3b77c70cb3ee9169",
+    "size": 233544
+  },
+  "battle-tianfu-upstairs": {
+    "file": "battle-tianfu-upstairs.webp",
+    "sha256": "facadc91bc256c3c42128ba4c7802040cb3ae20a041502d80c7efbd126a40529",
+    "size": 194402
   },
   "battle-town": {
     "file": "battle-town.webp",
@@ -119,6 +144,11 @@
     "sha256": "596f35573a0bab4963fdb5fcbc906577f6836a4f1985500778b0140d9635ee23",
     "size": 342080
   },
+  "player-fenrir-bath": {
+    "file": "player-fenrir-bath.webp",
+    "sha256": "5968737409d8ae36c0c07dec11a5c54e55aa7bc034e67cc27218d1b31d7f08c1",
+    "size": 94278
+  },
   "player-fenrir-combat": {
     "file": "player-fenrir-combat.webp",
     "sha256": "5eb48034d3a2889495ff26342e3d17fddf38b90dded293936b1a8a1d9e1bd7a1",
@@ -136,8 +166,8 @@
   },
   "player-fenrir-mount-redhare": {
     "file": "player-fenrir-mount-redhare.webp",
-    "sha256": "1cb04f016a3e812eb0ab708eed652e5435040fa4dac06830dca5466e44a81f56",
-    "size": 793994
+    "sha256": "ef4d1d1740855d800928f358a90adc81b19161bc01918b5f6f3afb5426c02144",
+    "size": 2817480
   },
   "player-fenrir-mount-white": {
     "file": "player-fenrir-mount-white.webp",
@@ -244,6 +274,11 @@
     "sha256": "c6d0345fc51a110af09ef7e2b2fff80c92627656fd1975961f9b17dfe091552d",
     "size": 716658
   },
+  "player-mukoda-bath": {
+    "file": "player-mukoda-bath.webp",
+    "sha256": "cc4952380ceba4fccb1728587157e279381f3b4525af4c41cd4057b12db2cb2b",
+    "size": 51736
+  },
   "player-mukoda-faint-combat": {
     "file": "player-mukoda-faint-combat.webp",
     "sha256": "2a4cb618cdaaa4825bf68e9f0788c26d9eb7f16714d9a651b7847b213e603f28",
@@ -276,13 +311,13 @@
   },
   "player-mukoda-mount-redhare-combat": {
     "file": "player-mukoda-mount-redhare-combat.webp",
-    "sha256": "a87c4eed3ed66cc15f6e13e77f279076fa8f8c7d1efcf292e354e150598af18d",
-    "size": 646842
+    "sha256": "7206bf1d1c47b306de0a78036732134bedf76b958af2a3cbb8157d892ece113d",
+    "size": 2585528
   },
   "player-mukoda-mount-redhare-practice": {
     "file": "player-mukoda-mount-redhare-practice.webp",
-    "sha256": "8f257bda3666207cff82b0c8f1323525979dc44cd7627d33750bc24ab04e1d38",
-    "size": 648804
+    "sha256": "fc3477f4cce56f151d0bbb0b7f0dbc74f418cc5f3c4710515b92c839dd77d4b9",
+    "size": 2521212
   },
   "player-mukoda-mount-white-combat": {
     "file": "player-mukoda-mount-white-combat.webp",
@@ -319,6 +354,16 @@
     "sha256": "ad634f4dc8d3c966cf00deffd474f0585505e1d94a788ea46686ffb2bfa4defa",
     "size": 396158
   },
+  "player-mukoda-whip-combat": {
+    "file": "player-mukoda-whip-combat.webp",
+    "sha256": "226749c1cae0819f34818c5b6a401ac4a75530c5a7d071f7210d688bcd3f60a7",
+    "size": 186078
+  },
+  "player-mukoda-whip-practice": {
+    "file": "player-mukoda-whip-practice.webp",
+    "sha256": "9796b4cff5d6e5eeed09a0c48c6bb74a4ef568b90c59d2a4d5f6f4acf167925f",
+    "size": 157646
+  },
   "players-special": {
     "file": "players-special.webp",
     "sha256": "d90d09bab0643a1185dce6398e6f1075f23396d1c15657f6bc45ab3712fd80b2",
@@ -338,30 +383,5 @@
     "file": "red-flower-senior.webp",
     "sha256": "16c19d837e519158c0e1a061874ac1c52154e6270244376920b9bc2c342dba53",
     "size": 173960
-  },
-  "battle-inn-spring": {
-    "file": "battle-inn-spring.webp",
-    "sha256": "69def7e4e9335ab43f7e15b2275528c5d78b34b2489613c07e8a6cdd2f9bc0b2",
-    "size": 390066
-  },
-  "battle-roadside-inn": {
-    "file": "battle-roadside-inn.webp",
-    "sha256": "a69922410a07da7452177c2c2ea9c5a9b7376539730fce015ebcb994f87ba906",
-    "size": 333056
-  },
-  "battle-guest-room": {
-    "file": "battle-guest-room.webp",
-    "sha256": "57a1a544588b60e735d68449f0919282ce52d7eef20300e0383f327882ba1ac5",
-    "size": 250670
-  },
-  "battle-tianfu-hall": {
-    "file": "battle-tianfu-hall.webp",
-    "sha256": "f6e2f463d69b43325fc31e7dde37c5d778dce27b3cf0672a3b77c70cb3ee9169",
-    "size": 233544
-  },
-  "battle-tianfu-upstairs": {
-    "file": "battle-tianfu-upstairs.webp",
-    "sha256": "facadc91bc256c3c42128ba4c7802040cb3ae20a041502d80c7efbd126a40529",
-    "size": 194402
   }
 }
