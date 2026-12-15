@@ -277,3 +277,38 @@ ui('a move with a built-in art shows it with no stored arts, and the user\'s own
     second.close();
   }
 });
+
+const SK = `你目前所學過的技能：(3)
+
+　毒龍鞭法 (dragonwhip)              - 出神入化 290/  5884 (  3%)
+ˇ飛燕穿雲鞭 (feiyanwhip)            - 出神入化 290/  1677 (  1%)
+ˇ凌波微步 (ling-po-step)            - 半生不熟  49/     0 (  0%)
+`;
+
+test('skillArtsIn finds the skills with a built-in picture in the sk output only', () => {
+  assert.deepEqual(S.skillArtsIn(SK), ['ling-po-step']);
+  assert.deepEqual(S.skillArtsIn(SK.replace('ˇ凌波微步 (ling-po-step)', '　般若行步 (banro-step)')), []);
+  assert.deepEqual(S.skillArtsIn('凌波微步 (ling-po-step)'), [], 'not without the sk header');
+});
+
+ui('sk output gets a clickable 凌波微步 row that shows the 洛神賦 picture with no strike animation', async () => {
+  const page = await skillsPage();
+  try {
+    page.output(`<span>${SK}</span>`);
+    assert.ok(await waitFor(() => box(page), 3000), 'the list is inserted');
+    const row = box(page).querySelector('[data-catworld-skillart="ling-po-step"]');
+    assert.ok(row, 'the row is there');
+    let gameSaw = 0;
+    page.w.document.body.addEventListener('click', () => { gameSaw += 1; });
+    row.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true }));
+    assert.equal(gameSaw, 0, 'the click does not reach the game');
+    const art = box(page).querySelector('[data-catworld-moveart]');
+    assert.ok(art && row.nextElementSibling.contains(art), 'the picture sits right under the row');
+    assert.match(art.textContent, /洛神賦/);
+    assert.match(art.textContent, /恭喜你領悟了凌波微步的奧義/);
+    assert.doesNotMatch(art.textContent, /穆寇達/);
+    assert.equal(box(page).querySelector('[data-catworld-movefx] canvas'), null, 'no strike animation for a skill picture');
+  } finally {
+    page.close();
+  }
+});

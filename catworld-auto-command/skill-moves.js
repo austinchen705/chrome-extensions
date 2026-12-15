@@ -16,6 +16,35 @@ function parseLearned(text) {
   return [...all.slice(header.index + header[0].length).matchAll(LEARNED)].map(match => ({ name: match[1], count: Number(match[2]) }));
 }
 
+// 技能圖：sk 列出這些技能時，那一行下面多一列可點，點了顯示遊戲學會時印的字元圖（人名已換成「你」）。
+// 鍵＝sk 裡括號中的英文 id；圖的格式同悟招圖（每行是 [文字, 顏色碼] 的陣列）。
+// 凌波微步抄自使用者貼的學會訊息 HTML；第一段「段譽對著」的顏色碼不在貼上的內容裡，先用 H1。
+const SKILL_ARTS = {
+  'ling-po-step': {
+    name: '凌波微步',
+    lines: [
+      [['   段譽對著', 'H1'], ['你', 'N7'], ['高聲吟誦', 'H1'], ['曹植', 'H7'], ['的', 'H1'], ['洛神賦：', 'H3']],
+      [],
+      [],
+      [['      『體迅飛鳧，飄乎若神。凌波微步，羅襪生塵。', 'H7']],
+      [['        動無常則，若危若安。進止難期，若往若還。', 'H3']],
+      [['        轉眄流精，光潤玉顏。含辭未吐，氣若幽蘭。', 'H2']],
+      [['                  華容婀娜，令我忘餐。』', 'H6']],
+      [['        恭喜', 'H5'], ['你', 'H7'], ['領悟了凌波微步的奧義', 'H5']],
+    ],
+  },
+};
+const SK_HEADER = /你目前所學過的技能/;
+
+// sk 輸出文字 → 有技能圖的技能 id（依出現順序）；沒有 sk 的標題就是 []
+function skillArtsIn(text) {
+  const all = String(text ?? '');
+  const header = SK_HEADER.exec(all);
+  if (!header) return [];
+  const ids = [...all.slice(header.index).matchAll(/\(([\w-]+)\)/g)].map(match => match[1]);
+  return [...new Set(ids)].filter(id => SKILL_ARTS[id]);
+}
+
 // background 用：只回被問到的武功（名稱完全相同），免得把整份資料送過去
 function lookup(data, names) {
   const skills = {};
@@ -112,7 +141,7 @@ function moveDetail(move) {
 }
 const moveText = move => `${move.no}. ${move.name}${moveDetail(move)}`;
 
-globalThis.CatworldSkillMoves = { parseLearned, lookup, findMoveIn, describe, moveText, tierOf, cleanType, nameChunks, MOVE_NAME_COLORS, TIERS, FORCE_COLOR, FORCE_SECOND };
+globalThis.CatworldSkillMoves = { SKILL_ARTS, skillArtsIn, parseLearned, lookup, findMoveIn, describe, moveText, tierOf, cleanType, nameChunks, MOVE_NAME_COLORS, TIERS, FORCE_COLOR, FORCE_SECOND };
 
 const content = typeof document === 'undefined' ? null : document.getElementById('content');
 if (!content || !globalThis.chrome?.storage?.local || !globalThis.chrome?.runtime?.sendMessage || !globalThis.CatworldZapMobs) return;
@@ -202,13 +231,40 @@ function render(learned, reply, moveArts) {
   box.scrollIntoView?.({ block: 'nearest' });
 }
 
+// sk 輸出下面：有技能圖的技能各一列，點了在那一列下面掃出圖（不畫出招動畫）
+function renderSkillArts(ids) {
+  const box = document.createElement('div');
+  box.setAttribute(OWN, '');
+  Object.assign(box.style, { padding: '6px 0', margin: '6px 0', whiteSpace: 'pre-wrap' });
+  line(box, '技能圖（點技能名看學會時的圖）', '#9aa5b1');
+  ids.forEach(id => {
+    const art = SKILL_ARTS[id];
+    const row = document.createElement('div');
+    row.setAttribute('data-catworld-skillart', id);
+    Object.assign(row.style, { paddingLeft: '1.5em', cursor: 'pointer', color: '#f3dc96' });
+    row.title = '點一下看學會時的圖';
+    row.textContent = `${art.name} (${id})`;
+    row.addEventListener('mousedown', event => event.stopPropagation());
+    row.addEventListener('click', event => { event.stopPropagation(); showMove(row, { name: art.name, art: art.lines, artOnly: true }); });
+    box.append(row);
+  });
+  if (lastNode?.isConnected) lastNode.after(box);
+  else content.append(box);
+  box.scrollIntoView?.({ block: 'nearest' });
+}
+
 async function flush() {
   const text = buffer;
   buffer = '';
   const learned = parseLearned(text);
-  if (!learned.length) return;
+  const skillArts = skillArtsIn(text);
+  if (!learned.length && !skillArts.length) return;
   try {
     const data = await chrome.storage.local.get(['zapFeatures', 'moveArts']);
+    if (skillArts.length) {
+      if (data.zapFeatures?.skills === true && globalThis.CatworldMoveFx) renderSkillArts(skillArts);
+      if (!learned.length) return;
+    }
     console.log('[catworld] 招式列表：偵測到招式數目的輸出', learned, data.zapFeatures?.skills === true ? '' : '（設定頁「輔助功能」的「招式列表」沒勾，所以不顯示）');
     if (data.zapFeatures?.skills !== true) return;
     let reply;
@@ -228,7 +284,7 @@ const observer = new MutationObserver(records => {
   const text = CatworldZapMobs.textFromAdded(mine.flatMap(record => (record.type === 'characterData'
     ? [record.target.textContent || '']
     : Array.from(record.addedNodes, node => (isOwn(node) ? '' : node.textContent || '')))));
-  if (HEADER.test(text)) armedUntil = Date.now() + ARM_MS;
+  if (HEADER.test(text) || SK_HEADER.test(text)) armedUntil = Date.now() + ARM_MS;
   if (Date.now() > armedUntil) return;
   buffer += `${text}\n`;
   const added = mine.flatMap(record => Array.from(record.addedNodes)).filter(node => !isOwn(node));

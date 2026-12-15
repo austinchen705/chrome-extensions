@@ -474,7 +474,7 @@ const MOVE_ART = {
 };
 const ART_SWEEP = 0.4; // 前 40% 的時間把圖掃完
 
-// 在 container 裡放一個播放器並播一次；回傳 { stop, replay, chosen, node }。move＝{ name, action, damage, type, weapon }
+// 在 container 裡放一個播放器並播一次；回傳 { stop, replay, chosen, node }。move＝{ name, action, damage, type, weapon, art?, artOnly? }
 function mount(container, move) {
   const doc = container.ownerDocument;
   const win = doc.defaultView;
@@ -508,11 +508,13 @@ function mount(container, move) {
       });
     });
   }
-  wrap.append(...(art ? [art] : []), canvas, text, foot);
+  // artOnly（技能圖）：只掃出字元圖，不畫出招、不打原文
+  const artOnly = Boolean(move.artOnly && art);
+  wrap.append(...(art ? [art] : []), ...(artOnly ? [] : [canvas, text, foot]));
   container.append(wrap);
 
   let ctx = null;
-  try { ctx = canvas.getContext('2d'); } catch { ctx = null; }
+  if (!artOnly) try { ctx = canvas.getContext('2d'); } catch { ctx = null; }
   const full = actionText(move.action, move.name);
   const tail = Number.isFinite(move.damage) ? `（${move.type || '傷害'}，傷害 ${move.damage}）` : '';
   const raf = win.requestAnimationFrame?.bind(win) ?? (fn => win.setTimeout(() => fn(win.performance?.now?.() ?? Date.now()), 16));
@@ -569,6 +571,7 @@ function mount(container, move) {
       };
       frame = raf(step);
     }
+    if (artOnly) return;
     let n = 0;
     typeTo(0);
     typer = win.setInterval(() => { n += 1; typeTo(n); if (n >= full.length) win.clearInterval(typer); }, Math.max(duration * 0.85 / Math.max(full.length, 1), 15));
