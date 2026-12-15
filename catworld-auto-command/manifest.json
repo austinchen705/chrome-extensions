@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.202.0",
+  "version": "1.203.0",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
@@ -150,6 +150,10 @@
         "assets/player-fenrir-combat.png",
         "assets/player-mukoda-practice.png",
         "assets/player-mukoda-special-sword.png",
+        "assets/player-fenrir-bath.png",
+        "assets/player-mukoda-bath.png",
+        "assets/player-mukoda-whip-practice.png",
+        "assets/player-mukoda-whip-combat.png",
         "assets/player-mukoda-tired-practice.png",
         "assets/player-mukoda-tired-combat.png",
         "assets/player-mukoda-faint-practice.png",

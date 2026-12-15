@@ -29,6 +29,7 @@ const NAMES = Object.freeze([
   'player-monkey-faint-combat',
   'player-monkey', 'player-horse', 'player-bamboo', 'player-bamboo-tired', 'player-bamboo-faint',
   'player-fenrir-practice', 'player-fenrir-combat', 'player-mukoda-practice', 'player-mukoda-special-sword',
+  'player-fenrir-bath', 'player-mukoda-bath', 'player-mukoda-whip-practice', 'player-mukoda-whip-combat',
   'player-mukoda-mount-white-practice', 'player-mukoda-mount-white-combat',
   'player-mukoda-mount-black-practice', 'player-mukoda-mount-black-combat',
   'player-mukoda-mount-redhare-practice', 'player-mukoda-mount-redhare-combat',

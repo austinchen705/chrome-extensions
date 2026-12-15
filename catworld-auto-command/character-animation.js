@@ -176,6 +176,9 @@ const STYLE = `
 .cw-character-stage { display:flex; justify-content:center; align-items:flex-end; background:#20232b center/cover no-repeat; border-radius:6px; margin-top:6px; padding-top:14px; min-width:0; overflow:hidden; }
 .cw-character-sprite { pointer-events:none; flex:0 0 160px; width:160px; height:160px; background-size:1280px 960px; background-repeat:no-repeat; background-position:0 var(--row); }
 .cw-character-sprite[data-special="true"] { transform:scale(var(--character-scale, 1.4)); transform-origin:center bottom; }
+.cw-character-sprite[data-bath="true"] { position:absolute; left:19%; bottom:0; animation:none !important; background-position:center !important; transform:scale(.85); transform-origin:center bottom; }
+.cw-character-sprite[data-whip-practice="true"] { animation:none !important; background-position:center !important; }
+.cw-character-sprite[data-whip-combat="true"] { animation:none !important; background-position:center !important; }
 /* 高度固定：對手名字換行或出現、消失都不改變面板高度，貼在畫面底部的浮動面板才不會上下跳 */
 .cw-character-stage { position:relative; height:176px; box-sizing:border-box; }
 .cw-character-stage[data-nearby="true"] { justify-content:center; }
@@ -209,6 +212,10 @@ const STYLE = `
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite { animation:cw-combat .72s steps(4) infinite; }
 @keyframes cw-practice { from {background-position-x:0} to {background-position-x:-640px} }
 @keyframes cw-combat { from {background-position-x:-640px} to {background-position-x:-1280px} }
+.cw-character[open][data-animate="true"][data-mode="practice"] .cw-character-sprite[data-whip-practice="true"] { animation:cw-whip-practice 1.2s ease-in-out infinite !important; transform-origin:center 78%; }
+.cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-whip-combat="true"] { animation:cw-whip-combat .72s ease-in-out infinite !important; transform-origin:center 78%; }
+@keyframes cw-whip-practice { 0%,100% {transform:translateY(0) rotate(-2deg)} 50% {transform:translateY(-4px) rotate(3deg)} }
+@keyframes cw-whip-combat { 0%,100% {transform:translate(-3px,2px) rotate(-5deg)} 45% {transform:translate(4px,-4px) rotate(5deg)} }
 .cw-character[open][data-animate="true"][data-mode="practice"] .cw-character-sprite[data-frames="8"] { animation:cw-eight 1.6s steps(8) infinite; }
 .cw-character[open][data-animate="true"][data-mode="combat"] .cw-character-sprite[data-frames="8"] { animation:cw-eight .96s steps(8) infinite; }
 @keyframes cw-eight { from {background-position-x:0} to {background-position-x:-1280px} }
@@ -287,6 +294,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   let currentMode = 'idle';
   let vitalState = 'lively';
   let mountedType = null;
+  let currentInnScene = '';
   let specialAttackTimer = null;
   const mountedSkins = {
     Mukoda: { white:'Mukoda・騎白馬', black:'Mukoda・騎烏黑駒', redhare:'Mukoda・騎赤兔馬', holy:'Mukoda・騎聖獸斯雷普尼爾' },
@@ -298,8 +306,33 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   const skinName = () => mountedSkins[appearanceSelect.value]?.[mountedType] || appearanceSelect.value;
   function updateAtlas() {
     const skin = skins[skinName()];
-    const separate = typeof skin === 'object';
+    const bath = currentInnScene === 'inn-spring' && ['Fenrir', 'Mukoda'].includes(appearanceSelect.value) ? skins[appearanceSelect.value]?.bath : null;
+    sprite.dataset.bath = String(Boolean(bath));
+    sprite.dataset.whipPractice = 'false';
+    sprite.dataset.whipCombat = 'false';
+    if (bath) {
+      sprite.dataset.frames = '1';
+      sprite.dataset.vitalArt = 'true';
+      sprite.style.backgroundSize = '160px 160px';
+      sprite.style.backgroundPosition = 'center';
+      sprite.style.backgroundImage = `url("${bath}")`;
+      return;
+    }
     const mode = currentMode === 'combat' ? 'combat' : 'practice';
+    const whipArt = appearanceSelect.value === 'Mukoda' && select.value === '鞭' ? skins.Mukoda?.[mode === 'combat' ? 'whipCombat' : 'whipPractice'] : null;
+    if (whipArt) {
+      sprite.dataset.whipPractice = String(mode === 'practice');
+      sprite.dataset.whipCombat = String(mode === 'combat');
+      sprite.dataset.frames = '1';
+      sprite.dataset.vitalArt = 'true';
+      sprite.style.backgroundSize = '160px 160px';
+      sprite.style.backgroundPosition = 'center';
+      sprite.style.backgroundImage = `url("${whipArt}")`;
+      return;
+    }
+    sprite.style.backgroundSize = '';
+    sprite.style.backgroundPosition = '';
+    const separate = typeof skin === 'object';
     const variant = separate && skin[vitalState]?.[mode];
     const vitalArt = Boolean(variant);
     sprite.dataset.frames = separate ? String(skin.frames || 8) : '4';
@@ -319,6 +352,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     const hiddenWeaponOffset = index === WEAPONS.length - 1 && appearanceSelect.value !== 'Mukoda' ? 12 : 0;
     sprite.dataset.upright = String(['筍大', 'Fenrir'].includes(appearanceSelect.value) || hiddenWeaponOffset > 0);
     sprite.style.translate = `0 ${baseOffset + hiddenWeaponOffset}px`;
+    updateAtlas();
     sprite.setAttribute('aria-label', `${appearanceSelect.value === '預設' ? '' : appearanceSelect.value}${WEAPONS[index]}系角色`);
   }
   function setAppearance(name) {
@@ -369,6 +403,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     if (event.animationName === 'cw-special-attack') finishSpecialAttack();
   });
   function render({ combat = false, practice = false, paused = false, fainted = false, opponent = null, room = null, qi = null, nearbyPlayers = [] } = {}) {
+    currentInnScene = room?.innScene || '';
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
     if (currentMode !== 'combat' && (sprite.dataset.specialAttack === 'true' || sprite.dataset.genericAttack === 'true')) finishSpecialAttack();
     const percent = Number.isFinite(qi?.value) && Number.isFinite(qi?.max) && qi.max > 0 ? Math.max(0, Math.floor(qi.value * 100 / qi.max)) : null;
