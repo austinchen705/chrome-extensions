@@ -152,3 +152,14 @@ test('helpSteps: no heal command says stand and wait; a heal command is listed w
   const rest = defaultHelp({ healCommand: 'sleep', healMode: 'rest' });
   assert.ok(/休息/.test(rest.find(step => step.command === 'sleep').text));
 });
+
+test('helpSteps: says where each setting lives: routes in 去鑑定, alt ID and always-give in 負重與自動整理, the heal command in 補氣與安全 by heal mode', () => {
+  const text = steps => steps.map(step => step.text).join('\n');
+  const eat = text(defaultHelp({ altId: 'bob' }));
+  assert.match(eat, /設定在哪裡/);
+  assert.match(eat, /「設定」分頁 →「去鑑定」/);
+  assert.match(eat, /小號的英文 ID.*「地圖巡怪」→「負重與自動整理」/);
+  assert.match(eat, /「補氣與安全」的「吃藥指令」/);
+  assert.match(text(defaultHelp({ healMode: 'rest' })), /「補氣與安全」的「休息時送的指令」/);
+  assert.match(text(defaultHelp()), /沒設小號（到「地圖巡怪」→「負重與自動整理」填「小號的英文 ID」）/);
+});

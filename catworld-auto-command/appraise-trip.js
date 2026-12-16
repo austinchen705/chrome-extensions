@@ -66,6 +66,10 @@ function helpSteps(rawSettings, context = {}) {
     const steps = routeSteps(command);
     list.push(steps ? { text, command, steps, qi: steps * QI_PER_STEP } : { text, command });
   };
+  const healField = healMode === 'eat' ? '吃藥指令' : '休息時送的指令';
+  say('設定在哪裡：各段路線在設定頁「設定」分頁 →「去鑑定」（改了就存，下次按「鑑定」生效）');
+  say('小號的英文 ID、整理時一律給小號的物品：「地圖巡怪」→「負重與自動整理」');
+  say(`補氣指令：「地圖巡怪」→「補氣與安全」的「${healField}」（依目前的補氣方式）`);
   say('站在 waiter 按「鑑定」，先送 i 看背包；沒有無名裝備也沒有無名物品就結束，一步都不走', 'i');
   walk('有無名裝備：走到高級鑑定師', settings.identifyTrip);
   say('路線最後鑑定身上全部無名裝備', 'identify all');
@@ -86,7 +90,7 @@ function helpSteps(rawSettings, context = {}) {
     say(`給小號 ${altId}`, `give <ref> to ${altId}`);
     if (settings.altBack) walk('走回 waiter', settings.altBack);
   } else {
-    say('沒設小號，留下的東西用 secure 標記留在身上', 'secure <ref>');
+    say('沒設小號（到「地圖巡怪」→「負重與自動整理」填「小號的英文 ID」），留下的東西用 secure 標記留在身上', 'secure <ref>');
   }
   walk('不留的裝備與販賣品：走到商人', settings.sellTrip);
   say('逐件賣', 'sell <ref>');
