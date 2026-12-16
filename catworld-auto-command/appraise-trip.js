@@ -8,12 +8,20 @@ const SETTINGS_KEY = 'appraiseSettings';
 const DEFAULTS = {
   oldmanTrip: 'run e 5n 2o sw t su 3w t 3n 2w;push 牆壁',
   oldmanBack: 'run o 2e 3s o 3e nd o ne 2t 5s w',
+  barleyTrip: 'run e 5n 2o sw 2w t w 2n nd ne nd e t e s w n',
+  barleyBack: 'run s e n w o w su sw su 2s e o 2e ne 2t 5s w',
+  identifyTrip: 'run e 5n 2o se t 2e nd 3n t 6s e 2n;push 櫃子;identify all',
+  identifyBack: 'run w 5n o 3s su 2w o nw 2t 5s w',
 };
+const BARLEY_ID = 'roasted barley';
+const BARLEY_ROOM = '龍門客棧'; // 去程走到後房名行是「龍門客棧 - 」
 const UNKNOWN_OBJECT = 'unknown object';
 const REPLY_MS = 15000; // 送出鑑定或給糌粑後最久等這麼久的回應
 const STEP_MS = 120000; // 一段路線的巨集最久等這麼久才送完
 const QUIET_MS = 1000; // 路線送完後，再等這麼久沒有新輸出才算走到
+const IDENTIFY_QUIET_MS = 3000; // identify all 送完到鑑定結果印出來可能隔一下，靜止要等久一點才算鑑定完
 const QUIET_MAX_MS = 10000; // 輸出一直不停時最多等這麼久
+const IDENTIFY_MAX_MS = 20000; // identify all 的輸出很長，靜止的上限放寬
 const ARRIVE_POLLS = 15; // 回程後確認回到起點：每 200 毫秒看一次，最多看這麼多次
 const ARRIVE_POLL_MS = 200;
 
@@ -34,16 +42,27 @@ function countUnknownObjects(inventoryText) {
     .reduce((sum, item) => sum + Parse.quantityOf(item.name), 0);
 }
 
-// 衰老頭對 treasure 的回應：「衰老頭給你一隻奶茶兔吊飾。」→ ok（name 是量詞後的名稱）；「衰老頭說道：給我看這個幹嘛…」→ refused；其他 null
-const GIVEN = /衰老頭給你([零一二兩三四五六七八九十百千]*)[個隻件把顆條張支枚塊串根瓶朵套雙對本份粒片枝座]?([^\s。，]+)。/;
+// 背包（i 的輸出）裡沒穿著、名稱（去掉數詞與量詞）開頭是「無名」的裝備，例如「無名手套(unknown hands)」；不知名藥草不算
+function unknownEquipment(inventoryText) {
+  const { stripQuantifier } = globalThis.CatworldZapItems;
+  return globalThis.CatworldHuntParse.parseInventory(inventoryText)
+    .filter(item => !item.worn && stripQuantifier(item.name).startsWith('無名'));
+}
+
+// 背包裡有沒有糌粑（ID roasted barley）
+const hasBarley = inventoryText => globalThis.CatworldHuntParse.parseInventory(inventoryText).some(item => item.id.toLowerCase() === BARLEY_ID);
+
+// 衰老頭對 treasure 的回應：「衰老頭給你一隻奶茶兔吊飾。」→ ok（raw 是「給你」到句號前的原文，name 去掉數詞與量詞）；「衰老頭說道：給我看這個幹嘛…」→ refused；其他 null
+const GIVEN = /衰老頭給你([^。\n]+)。/;
 const REFUSED = /給我看這個幹嘛/;
 function classifyAppraisal(text) {
   const given = GIVEN.exec(String(text ?? ''));
-  if (given) return { kind: 'ok', name: given[2] };
+  if (given) return { kind: 'ok', raw: given[1], name: globalThis.CatworldZapItems.stripQuantifier(given[1]) };
   if (REFUSED.test(text)) return { kind: 'refused' };
   return null;
 }
 const BARLEY_GIVEN = /你拿出糌粑/;
+const BARLEY_BOUGHT = /你買下一份糌粑/;
 
 // Cancelled：被停止；Failure：這一趟失敗（訊息就是警報的內容）
 class Cancelled extends Error {}
@@ -53,6 +72,7 @@ function create(deps) {
   let state = null; // 進行中的那一趟（token）
   let last = { text: '', level: '' };
   let results = [];
+  let identifyText = '';
 
   const say = (text, level = '') => { last = { text, level }; deps.notify(); };
   const alive = token => { if (state !== token) throw new Cancelled(); };
@@ -69,19 +89,25 @@ function create(deps) {
     if (!sent) throw new Failure(`指令「${command}」送不出去`);
   }
 
-  // 走一段路線：送完後等輸出靜止（走到了、push 的回應印完）
-  async function route(command, token) {
-    await run(command, token);
-    await new Promise(resolve => {
-      let timer = null;
-      let cap = null;
-      let off = null;
-      const done = () => { off?.(); clearTimeout(timer); clearTimeout(cap); resolve(); };
-      off = deps.watch(() => { clearTimeout(timer); timer = setTimeout(done, QUIET_MS); });
-      timer = setTimeout(done, QUIET_MS);
-      cap = setTimeout(done, QUIET_MAX_MS);
-    });
-    alive(token);
+  // 走一段路線：送完後等輸出靜止（走到了、push 的回應印完）；回傳從送出起抓到的全部輸出
+  async function route(command, token, maxMs = QUIET_MAX_MS, quietMs = QUIET_MS) {
+    let text = '';
+    let poke = null;
+    const off = deps.watch(added => { text += added; poke?.(); });
+    try {
+      await run(command, token);
+      await new Promise(resolve => {
+        let timer = null;
+        const cap = setTimeout(() => finish(), maxMs);
+        const finish = () => { clearTimeout(timer); clearTimeout(cap); resolve(); };
+        poke = () => { clearTimeout(timer); timer = setTimeout(finish, quietMs); };
+        poke();
+      });
+      alive(token);
+      return text;
+    } finally {
+      off();
+    }
   }
 
   // 送一個指令，等輸出符合 classify；逾時回 { hit: null, text }
@@ -134,7 +160,47 @@ function create(deps) {
     alive(token);
     if (globalThis.CatworldHuntParse.parseLoad(inventory) === null) throw new Failure('讀不到背包：送了 i 但沒有看到載重那一行');
     const count = countUnknownObjects(inventory);
-    if (!count) { state = null; say('沒有要鑑定的'); return; }
+    const equipment = unknownEquipment(inventory).length;
+    if (!count && !equipment) { state = null; say('沒有要鑑定的'); return; }
+    let identified = 0;
+    if (equipment) identified = await identifyEquipment(settings, origin, token);
+    if (count) {
+      if (!hasBarley(inventory)) await buyBarley(settings, origin, token);
+      await appraiseObjects(settings, origin, count, token);
+    }
+    state = null;
+    const parts = [];
+    if (equipment) parts.push(`鑑定出 ${identified} 件裝備`);
+    if (count) parts.push(`鑑定了 ${results.length} 件：${results.map(result => result.name).join('、')}`);
+    say(parts.join('；'));
+  }
+
+  // 高級鑑定師：去程送 identify all，從送出起抓輸出，靜止才算結束；輸出存在 identifyText；回程；回傳鑑定出幾件
+  async function identifyEquipment(settings, origin, token) {
+    say('走到高級鑑定師');
+    identifyText = await route(settings.identifyTrip, token, IDENTIFY_MAX_MS, IDENTIFY_QUIET_MS);
+    const found = globalThis.CatworldZapEquipment.parseEquipmentBlocks(identifyText).length;
+    if (!found) throw new Failure(`高級鑑定師：送了 ${settings.identifyTrip}，沒有看到鑑定結果（「此物名曰」）；最後一段遊戲輸出第一行：${firstLine(identifyText)}`);
+    say('回 waiter');
+    await route(settings.identifyBack, token);
+    await checkOrigin(origin, token);
+    return found;
+  }
+
+  // 龍門客棧：去程後房名要出現「龍門客棧」才送 buy 6，等「你買下一份糌粑」；回程
+  async function buyBarley(settings, origin, token) {
+    say('走到龍門客棧');
+    const seen = await route(settings.barleyTrip, token);
+    if (!seen.includes(BARLEY_ROOM)) throw new Failure(`去程沒有看到「${BARLEY_ROOM}」，不在客棧，沒有送 buy 6；最後一段遊戲輸出第一行：${firstLine(seen)}`);
+    say('買糌粑');
+    const bought = await converse('buy 6', text => (BARLEY_BOUGHT.test(text) ? true : null), token);
+    if (!bought.hit) throw new Failure(`買糌粑：送了 buy 6，${REPLY_MS / 1000} 秒沒有看到「你買下一份糌粑」；最後一段遊戲輸出第一行：${firstLine(bought.text)}`);
+    say('回 waiter');
+    await route(settings.barleyBack, token);
+    await checkOrigin(origin, token);
+  }
+
+  async function appraiseObjects(settings, origin, count, token) {
     say('走到衰老頭');
     await route(settings.oldmanTrip, token);
     let gaveBarley = false;
@@ -150,13 +216,11 @@ function create(deps) {
         answer = await appraiseOne(index, count, token);
         if (answer.kind !== 'ok') throw new Failure(`鑑定第 ${index}／${count} 件：給過糌粑，衰老頭仍然不肯鑑定`);
       }
-      results.push({ name: answer.name });
+      results.push({ raw: answer.raw, name: answer.name });
     }
     say('回 waiter');
     await route(settings.oldmanBack, token);
     await checkOrigin(origin, token);
-    state = null;
-    say(`鑑定了 ${results.length} 件：${results.map(result => result.name).join('、')}`);
   }
 
   function fail(reason) {
@@ -171,6 +235,7 @@ function create(deps) {
     const token = {};
     state = token;
     results = [];
+    identifyText = '';
     say('開始');
     try {
       await trip(token);
@@ -194,8 +259,8 @@ function create(deps) {
 
   const on = () => state !== null;
   const status = () => ({ on: on(), ...last });
-  return { start, stop, on, status, results: () => results.slice() };
+  return { start, stop, on, status, results: () => results.slice(), identifyText: () => identifyText };
 }
 
-globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, classifyAppraisal, create };
+globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, unknownEquipment, hasBarley, classifyAppraisal, create };
 })();

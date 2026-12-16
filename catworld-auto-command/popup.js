@@ -896,7 +896,11 @@ showShopCollect();
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes[SHOP_KEY]) showShopCollect(); });
 
 // 去鑑定的路線欄位（分角色）：每改一個欄位就存整份，留白或不合法的退回預設並顯示回去；引擎開始時再讀一次
-const APPRAISE_FIELDS = { oldmanTrip: 'appraiseOldmanTrip', oldmanBack: 'appraiseOldmanBack' };
+const APPRAISE_FIELDS = {
+  oldmanTrip: 'appraiseOldmanTrip', oldmanBack: 'appraiseOldmanBack',
+  barleyTrip: 'appraiseBarleyTrip', barleyBack: 'appraiseBarleyBack',
+  identifyTrip: 'appraiseIdentifyTrip', identifyBack: 'appraiseIdentifyBack',
+};
 let appraiseSettings = CatworldAppraise.normalizeSettings(null);
 const showAppraiseSettings = () => Object.entries(APPRAISE_FIELDS).forEach(([key, id]) => { $(id).value = appraiseSettings[key]; });
 Object.entries(APPRAISE_FIELDS).forEach(([key, id]) => $(id).addEventListener('change', () => {

@@ -21,7 +21,12 @@ function findIdentified(text, now, state) {
 
 // 名稱要出現在句子結尾，前面只能是「數詞加至多一個量詞字」（一隻、二十個、一尊…）：
 // 單純包含會讓「一個銅鑼」配到「鑼」、「一顆貓眼石」配到「貓眼」，給表上沒有的物品亂下建議
-const QUANTIFIER = /^[零一二三四五六七八九十百千萬兩]*.?$/;
+const NUMERALS = '[零一二三四五六七八九十百千萬兩]';
+const QUANTIFIER = new RegExp(`^${NUMERALS}*.?$`);
+const LEADING_QUANTITY = new RegExp(`^${NUMERALS}+.`);
+
+// 去掉名稱開頭的「數詞加一個量詞字」：「一尊明朝古董木雕」→「明朝古董木雕」；開頭沒有數詞就原樣回傳
+const stripQuantifier = text => String(text ?? '').replace(LEADING_QUANTITY, '');
 const fullKey = text => String(text ?? '').normalize('NFKC').toLowerCase().replace(/\s/g, '');
 
 function longestEnding(items, keyOf, key) {
@@ -61,6 +66,6 @@ function handleMessage(items, message) {
 }
 
 globalThis.CatworldZapItems = {
-  WEAPON_TYPES, HAND_WINDOW_MS, itemKey, findIdentified, matchItems, advise, describeIdentified, inlayNames, handleMessage,
+  WEAPON_TYPES, HAND_WINDOW_MS, itemKey, stripQuantifier, findIdentified, matchItems, advise, describeIdentified, inlayNames, handleMessage,
 };
 })();

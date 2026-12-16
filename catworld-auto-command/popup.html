@@ -471,12 +471,20 @@
       </details>
       <details class="alertbox fold" id="sec-appraise">
         <summary>去鑑定</summary>
-        <p class="hint tight">面板「巡怪」列的「鑑定」：站在 waiter 按，讀背包數出無名物品（ID 是 <code>unknown object</code>）有幾件，走到衰老頭，一件一件送 <code>treasure unknown object</code>，每件等衰老頭回應；被拒絕就先給一次糌粑（<code>give oldman barley</code>）再重鑑，最後走回 waiter。路線用 <code>;</code> 分段；欄位改了就存，下次按「鑑定」生效；留白用預設路線。</p>
+        <p class="hint tight">面板「巡怪」列的「鑑定」：站在 waiter 按，讀背包：有無名裝備（名稱開頭是「無名」、沒穿著）先走高級鑑定師送 <code>identify all</code>；有無名物品（ID 是 <code>unknown object</code>）而背包沒有糌粑就先去龍門客棧買（<code>buy 6</code>），再走到衰老頭，一件一件送 <code>treasure unknown object</code>，每件等衰老頭回應；被拒絕就先給一次糌粑（<code>give oldman barley</code>）再重鑑；每一段都走回 waiter。路線用 <code>;</code> 分段；欄位改了就存，下次按「鑑定」生效；留白用預設路線。</p>
         <div id="appraiseFields">
           <label for="appraiseOldmanTrip">衰老頭：去程（waiter 走到衰老頭，含 <code>push 牆壁</code>）</label>
           <input id="appraiseOldmanTrip" type="text" autocomplete="off">
           <label for="appraiseOldmanBack">衰老頭：回程（走回 waiter）</label>
           <input id="appraiseOldmanBack" type="text" autocomplete="off">
+          <label for="appraiseBarleyTrip">龍門客棧：去程（waiter 走到客棧，到了房名要出現「龍門客棧」）</label>
+          <input id="appraiseBarleyTrip" type="text" autocomplete="off">
+          <label for="appraiseBarleyBack">龍門客棧：回程（走回 waiter）</label>
+          <input id="appraiseBarleyBack" type="text" autocomplete="off">
+          <label for="appraiseIdentifyTrip">高級鑑定師：去程（waiter 走到鑑定師，含 <code>push 櫃子;identify all</code>）</label>
+          <input id="appraiseIdentifyTrip" type="text" autocomplete="off">
+          <label for="appraiseIdentifyBack">高級鑑定師：回程（走回 waiter）</label>
+          <input id="appraiseIdentifyBack" type="text" autocomplete="off">
         </div>
       </details>
     </details>
