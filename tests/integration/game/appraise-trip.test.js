@@ -684,3 +684,58 @@ ui('qi: stop while waiting for qi sends nothing more', async () => {
     assert.equal(alerts(page).length, 0);
   } finally { page.close(); }
 });
+
+// 說明頁「?」：點開面板內的說明視窗，內容依開啟當下的設定組出
+const helpBtn = page => panelRoot(page).querySelector('.happhelp');
+const helpBox = page => panelRoot(page).querySelector('.app-help');
+const helpOpen = page => helpBox(page) && !helpBox(page).hidden;
+const helpText = page => helpBox(page).textContent;
+
+ui('help: the ? button opens a dialog with the oldman route and the alt at the waiter, and closing hides it', async () => {
+  const { page, game } = await appraisePage({ count: 1 });
+  try {
+    assert.equal(helpOpen(page), false, 'closed at first');
+    assert.match(helpBtn(page).title, /去鑑定會做什麼/);
+    click(page, '.happhelp');
+    assert.ok(await waitFor(() => helpOpen(page)), 'opened');
+    assert.ok(helpText(page).includes('run e 5n 2o sw t su 3w t 3n 2w'), helpText(page));
+    assert.match(helpText(page), /20 步/);
+    assert.match(helpText(page), /60 氣/);
+    assert.match(helpText(page), /站著等氣回來/);
+    assert.ok(panelRoot(page).querySelector('.app-help code'), 'commands in monospace');
+    click(page, '.app-help-close');
+    assert.equal(helpOpen(page), false, 'closed by the x');
+    click(page, '.happhelp');
+    assert.ok(await waitFor(() => helpOpen(page)));
+    page.w.document.dispatchEvent(new page.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(helpOpen(page), false, 'closed by Esc');
+    assert.deepEqual(game.log, [], 'opening help sends nothing to the game');
+  } finally { page.close(); }
+});
+
+ui('help: it reads the settings when it opens, so changed settings show up the next time', async () => {
+  const { page } = await appraisePage({ count: 1 }, { 'mapHuntSettings@小明': { altId: 'xiao' } });
+  try {
+    click(page, '.happhelp');
+    assert.ok(await waitFor(() => helpOpen(page)));
+    assert.match(helpText(page), /小號在 waiter/);
+    click(page, '.app-help-close');
+    page.store['appraiseSettings@小明'] = { altTrip: 'run 3n', altBack: 'run 3s' };
+    click(page, '.happhelp');
+    assert.ok(await waitFor(() => helpOpen(page) && /run 3n/.test(helpText(page))), helpText(page));
+    assert.ok(!/小號在 waiter/.test(helpText(page)));
+    assert.match(helpText(page), /give <ref> to xiao/);
+  } finally { page.close(); }
+});
+
+ui('help: it can be opened while the trip is running', async () => {
+  const { page } = await appraisePage({ count: 2, silentTreasure: true });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /去鑑定：鑑定第 1／2 件/.test(text(page)), 3000), text(page));
+    assert.equal(happ(page).disabled, true);
+    assert.equal(helpBtn(page).disabled, false);
+    click(page, '.happhelp');
+    assert.ok(await waitFor(() => helpOpen(page)));
+  } finally { page.close(); }
+});

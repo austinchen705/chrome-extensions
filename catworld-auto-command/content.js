@@ -2500,6 +2500,7 @@ function initPanel() {
       .hunt-line .mini button { padding: 3px 0; white-space: nowrap; }
       .hunt-line .mini button.hmanual, .hunt-line .mini button.happ { padding: 3px 6px; }
       .hunt-line .mini button.hscanclear, .hunt-line .mini button.hscholar, .hunt-line .mini button.hride { padding: 3px 0; font-size: 15px; line-height: 20px; }
+      .hunt-line .mini button.happhelp { padding: 3px 0; }
       .hunt-line .mini button.hride.on { background: #2f7d4a; }
       .hunt-line .mini button.hscanclear.armed { background: #8a5a00; font-size: 12px; }
       .hunt-line .mini button.hscanclear { margin-left: -2px; }
@@ -2520,6 +2521,17 @@ function initPanel() {
       .hunt-pick-row { display: flex; align-items: center; gap: 6px; }
       .hunt-pick-row .hnofight { flex: none; font-size: 12px; padding: 0 4px; }
       .hunt-pick-row .hnofight.on { color: #ffb347; }
+      /* 去鑑定說明視窗：蓋在面板旁邊，內容太長就捲動；指令用等寬字 */
+      .app-help { position: fixed; top: 60px; right: 340px; width: 420px; max-width: calc(100vw - 24px); max-height: calc(100vh - 80px); overflow-y: auto;
+        background: rgba(28,28,30,.97); color: #eee; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.5); padding: 10px 14px 14px; font: 14px/1.5 system-ui, -apple-system, "Microsoft JhengHei", sans-serif; user-select: text; }
+      .app-help[hidden] { display: none; }
+      .app-help-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 16px; }
+      .app-help-close { all: unset; cursor: pointer; padding: 0 6px; color: #aaa; font-size: 18px; }
+      .app-help-close:hover { color: #fff; }
+      .app-help ol { margin: 6px 0 0; padding-left: 22px; }
+      .app-help li { margin: 4px 0; }
+      .app-help code { display: block; font: 12px/1.4 ui-monospace, Consolas, monospace; color: #9fd7ff; overflow-wrap: anywhere; }
+      .app-help .meta { color: #bbb; font-size: 12px; }
       .collapsed .body { display: none; }
       .controls-collapsed .controls { display: none; }
       .sum-line .ctl-toggle { all: unset; cursor: pointer; width: 18px; text-align: center; padding-top: 3px; }
@@ -2546,13 +2558,14 @@ function initPanel() {
         <div class="line macro-line"><span class="t">巨集</span><span class="s macro-text"></span>
           <span class="mini"><button class="mstop">停止</button></span></div>
         <div class="line hunt-line"><span class="t">巡怪</span><span class="s hunt-text"></span>
-          <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscanclear" title="清掉這一區「已走過／走不到」的掃描紀錄，下次按「掃描」會重新走這一區（怪物紀錄不受影響）（按兩次）">↺</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">📖</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消；綠底＝這一格已記過）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">🐴</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button><button class="happ" title="去鑑定：站在 waiter 按，走到衰老頭逐件鑑定身上的無名物品（unknown object），再走回 waiter；路線在設定頁「去鑑定」。巡怪進行中不能按，進行中按「停止」中斷">鑑定</button></span></div>
+          <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscanclear" title="清掉這一區「已走過／走不到」的掃描紀錄，下次按「掃描」會重新走這一區（怪物紀錄不受影響）（按兩次）">↺</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">📖</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消；綠底＝這一格已記過）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">🐴</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button><button class="happ" title="去鑑定：站在 waiter 按，走到衰老頭逐件鑑定身上的無名物品（unknown object），再走回 waiter；路線在設定頁「去鑑定」。巡怪進行中不能按，進行中按「停止」中斷">鑑定</button><button class="happhelp" title="去鑑定會做什麼">?</button></span></div>
         <div class="line hunt-char-line"><span class="s hunt-char"></span></div>
         <div class="line scholar-line"><span class="t">書生</span><span class="mini"><button class="sbtn" title="書生助手：打開時先檢查技能數有沒有超過靈性上限（只檢查這一次，不會自動 abandon）">書生助手</button></span><span class="s scholar-text"></span></div>
         <div class="line reward-line" hidden><span class="t">獎勵</span><span class="s reward-text"></span></div>
         <div class="line script-line" hidden><span class="t">劇本</span><span class="s script-text"></span></div>
       </div>
-    </div>`;
+    </div>
+    <div class="app-help" hidden><div class="app-help-head"><span>去鑑定會做什麼</span><button class="app-help-close" title="關閉（Esc）">✕</button></div><ol></ol></div>`;
   const $ = selector => root.querySelector(selector);
   panel = {
     box: $('.panel'), dot: $('.dot'), label: $('.label'),
@@ -2565,7 +2578,7 @@ function initPanel() {
     randomText: $('.random-text'), rstart: $('.rstart'), rstop: $('.rstop'),
     idleText: $('.idle-text'), istart: $('.istart'), istop: $('.istop'),
     macroText: $('.macro-text'), mstop: $('.mstop'),
-    huntText: $('.hunt-text'), huntChar: $('.hunt-char'), hstart: $('.hstart'), hscan: $('.hscan'), hscanclear: $('.hscanclear'), hscholar: $('.hscholar'), hstop: $('.hstop'), hride: $('.hride'), hmanual: $('.hmanual'), happ: $('.happ'),
+    huntText: $('.hunt-text'), huntChar: $('.hunt-char'), hstart: $('.hstart'), hscan: $('.hscan'), hscanclear: $('.hscanclear'), hscholar: $('.hscholar'), hstop: $('.hstop'), hride: $('.hride'), hmanual: $('.hmanual'), happ: $('.happ'), happhelp: $('.happhelp'), appHelp: $('.app-help'), appHelpList: $('.app-help ol'), appHelpClose: $('.app-help-close'),
     sbtn: $('.sbtn'), scholarText: $('.scholar-text'),
     rewardLine: $('.reward-line'), rewardText: $('.reward-text'),
     scriptLine: $('.script-line'), scriptText: $('.script-text'),
@@ -2820,6 +2833,36 @@ function initPanel() {
     armDetection();
     await appraise.start();
   });
+  // 說明視窗：開啟時才讀設定（去鑑定設定與巡怪設定），內容由 CatworldAppraise.helpSteps 組出；去鑑定進行中也能開
+  const closeAppraiseHelp = () => { panel.appHelp.hidden = true; document.removeEventListener('keydown', onHelpKey, true); };
+  const onHelpKey = event => { if (event.key === 'Escape') { event.stopPropagation(); closeAppraiseHelp(); } };
+  panel.happhelp.addEventListener('click', async () => {
+    const key = CatworldAppraise.SETTINGS_KEY;
+    const hunting = CatworldMapHunt.normalizeSettings((await characterStore.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY]);
+    const steps = CatworldAppraise.helpSteps((await characterStore.get(key))[key], {
+      altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting), healMode: hunting.healMode,
+      healCommand: hunting.healMode === 'eat' ? hunting.eatCommand : hunting.restCommand,
+    });
+    panel.appHelpList.replaceChildren(...steps.map(step => {
+      const item = document.createElement('li');
+      item.append(step.text);
+      if (step.steps) {
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `${step.steps} 步，出發前要 ${step.qi} 氣`;
+        item.append(meta);
+      }
+      if (step.command) {
+        const code = document.createElement('code');
+        code.textContent = step.command;
+        item.append(code);
+      }
+      return item;
+    }));
+    panel.appHelp.hidden = false;
+    document.addEventListener('keydown', onHelpKey, true);
+  });
+  panel.appHelpClose.addEventListener('click', closeAppraiseHelp);
   panel.hride.addEventListener('click', toggleRideHere);
   chrome.storage.local.get(CatworldMapCollect.RIDE_KEY).then(data => { rideStore = CatworldMapCollect.normalizeRideRooms(data[CatworldMapCollect.RIDE_KEY]); }).catch(() => {});
   chrome.storage.onChanged.addListener((changes, area) => {

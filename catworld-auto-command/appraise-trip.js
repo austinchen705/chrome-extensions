@@ -54,6 +54,50 @@ function routeSteps(command) {
     .reduce((sum, segment) => sum + segment.split(/\s+/).slice(1).filter(Boolean).reduce((steps, token) => steps + (/^\d+/.test(token) ? parseInt(token, 10) : 1), 0), 0);
 }
 
+// 說明頁：依設定一步一步列出這趟會做什麼（純函式，不碰 DOM，設定頁也能用）。
+// settings 是去鑑定設定，context 是巡怪設定帶來的 { altId, giveIds, healMode, healCommand }；
+// 每步 { text, command?, steps?, qi? }：steps、qi 是路線的步數與出發前要的氣，用 routeSteps 算，和實際檢查一致
+function helpSteps(rawSettings, context = {}) {
+  const settings = normalizeSettings(rawSettings);
+  const { altId = '', giveIds = [], healMode = 'eat', healCommand = '' } = context;
+  const list = [];
+  const say = (text, command) => list.push(command === undefined ? { text } : { text, command });
+  const walk = (text, command) => {
+    const steps = routeSteps(command);
+    list.push(steps ? { text, command, steps, qi: steps * QI_PER_STEP } : { text, command });
+  };
+  say('站在 waiter 按「鑑定」，先送 i 看背包；沒有無名裝備也沒有無名物品就結束，一步都不走', 'i');
+  walk('有無名裝備：走到高級鑑定師', settings.identifyTrip);
+  say('路線最後鑑定身上全部無名裝備', 'identify all');
+  walk('走回 waiter', settings.identifyBack);
+  walk('有無名物品、身上沒有糌粑：走到龍門客棧', settings.barleyTrip);
+  say('買糌粑', 'buy 6');
+  walk('走回 waiter', settings.barleyBack);
+  walk('有無名物品：走到衰老頭', settings.oldmanTrip);
+  say('逐件鑑定，每件等衰老頭回應', 'treasure unknown object');
+  say('衰老頭不肯鑑定就給糌粑（一趟一次），再鑑同一件', 'give oldman barley');
+  walk('走回 waiter', settings.oldmanBack);
+  say('再看一次 i，只處理這一趟新出現的東西：好裝備（照裝備比較）、有功能的物品與鑲嵌物留下，其餘裝備與雜物賣掉；查不到去留的雜物留在身上並提醒', 'i');
+  const always = [...new Map([HERB_ID, ...giveIds].map(id => [id.toLowerCase(), id])).values()];
+  say(`一律給小號：${always.join('、')}`);
+  if (altId) {
+    if (settings.altTrip) walk('要留的東西給小號：走到小號', settings.altTrip);
+    else say(`要留的東西給小號 ${altId}：小號在 waiter，不用走`);
+    say(`給小號 ${altId}`, `give <ref> to ${altId}`);
+    if (settings.altBack) walk('走回 waiter', settings.altBack);
+  } else {
+    say('沒設小號，留下的東西用 secure 標記留在身上', 'secure <ref>');
+  }
+  walk('不留的裝備與販賣品：走到商人', settings.sellTrip);
+  say('逐件賣', 'sell <ref>');
+  walk('走回 waiter', settings.sellBack);
+  say(`氣：每段路出發前要 步數 × ${QI_PER_STEP} 的氣，氣的上限不夠就停止`);
+  const heal = String(healCommand ?? '').trim();
+  if (heal) say(`氣不夠時送${healMode === 'eat' ? '吃藥' : '休息'}指令（巡怪設定），再等氣回到夠`, heal);
+  else say('氣不夠時沒填補氣指令，站著等氣回來');
+  return list;
+}
+
 // 背包（i 的輸出）裡 ID 是 unknown object 的總件數：每一行名稱開頭的中文數詞（「二件奇形怪狀的物品」＝2），穿著中的不算
 function countUnknownObjects(inventoryText) {
   const Parse = globalThis.CatworldHuntParse;
@@ -427,5 +471,5 @@ function create(deps) {
   return { start, stop, on, status, results: () => results.slice(), identifyText: () => identifyText };
 }
 
-globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, unknownEquipment, hasBarley, classifyAppraisal, newItems, routeSteps, create };
+globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, unknownEquipment, hasBarley, classifyAppraisal, newItems, routeSteps, helpSteps, create };
 })();

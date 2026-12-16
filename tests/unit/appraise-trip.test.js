@@ -101,3 +101,54 @@ test('routeSteps: counts the steps of the run segments only (a leading number is
   assert.equal(A.routeSteps('  run  e   2n  '), 3, 'extra spaces');
   assert.equal(A.routeSteps(';;run e;'), 1, 'empty segments');
 });
+
+// helpSteps：說明頁的步驟清單（純函式，設定頁之後也用）
+const defaultHelp = (context = {}) => A.helpSteps(A.normalizeSettings({}), { altId: '', giveIds: [], healMode: 'eat', healCommand: '', ...context });
+const stepOf = (steps, command) => steps.find(step => step.command === command);
+
+test('helpSteps: with the default settings every route shows its steps and the qi it needs (steps x 3), same as routeSteps', () => {
+  const steps = defaultHelp();
+  const D = A.DEFAULTS;
+  const expected = [[D.identifyTrip, 26, 78], [D.identifyBack, 23, 69], [D.barleyTrip, 24, 72], [D.barleyBack, 24, 72], [D.oldmanTrip, 20, 60], [D.oldmanBack, 21, 63], [D.sellTrip, 2, 6], [D.sellBack, 2, 6]];
+  expected.forEach(([command, count, qi]) => {
+    const step = stepOf(steps, command);
+    assert.ok(step, `a step for ${command}`);
+    assert.equal(step.steps, count, command);
+    assert.equal(step.qi, count * 3, command);
+    assert.equal(step.steps, A.routeSteps(command), 'same count as the real check');
+    assert.equal(step.qi, qi);
+  });
+});
+
+test('helpSteps: lists the commands the trip sends', () => {
+  const commands = defaultHelp().map(step => step.command);
+  ['i', 'identify all', 'buy 6', 'treasure unknown object', 'give oldman barley'].forEach(command => assert.ok(commands.includes(command), command));
+  assert.ok(defaultHelp().some(step => /sell/.test(step.command ?? '')), 'sell');
+});
+
+test('helpSteps: an empty altTrip says the alt stands at the waiter; a filled one lists the way there and back with steps and qi', () => {
+  const blank = defaultHelp({ altId: 'bob' });
+  assert.ok(blank.some(step => /小號在 waiter/.test(step.text)), blank.map(step => step.text).join('\n'));
+  assert.ok(blank.some(step => /give <ref> to bob/.test(step.command ?? '')), 'the give command with the alt ID');
+  const walk = A.helpSteps(A.normalizeSettings({ altTrip: 'run 3n', altBack: 'run 3s' }), { altId: 'bob', giveIds: [], healMode: 'eat', healCommand: '' });
+  assert.equal(stepOf(walk, 'run 3n').qi, 9);
+  assert.equal(stepOf(walk, 'run 3s').steps, 3);
+  assert.ok(!walk.some(step => /小號在 waiter/.test(step.text)));
+});
+
+test('helpSteps: no alt ID says what is kept goes secure on the body; always-give IDs are listed', () => {
+  const none = defaultHelp({ giveIds: ['stone'] });
+  assert.ok(none.some(step => /secure/.test(step.text) && /沒設小號/.test(step.text)), none.map(step => step.text).join('\n'));
+  assert.ok(none.some(step => /unknown herb/.test(step.text) && /stone/.test(step.text)), 'herb and giveIds');
+});
+
+test('helpSteps: no heal command says stand and wait; a heal command is listed with where it comes from', () => {
+  const none = defaultHelp();
+  assert.ok(none.some(step => /站著等氣回來/.test(step.text)), none.map(step => step.text).join('\n'));
+  const eat = defaultHelp({ healCommand: 'eat pill', healMode: 'eat' });
+  const eatStep = eat.find(step => step.command === 'eat pill');
+  assert.ok(eatStep && /吃藥/.test(eatStep.text));
+  assert.ok(!eat.some(step => /站著等氣回來/.test(step.text)));
+  const rest = defaultHelp({ healCommand: 'sleep', healMode: 'rest' });
+  assert.ok(/休息/.test(rest.find(step => step.command === 'sleep').text));
+});
