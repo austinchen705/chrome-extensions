@@ -30,6 +30,7 @@ const macroRuns = new Set();
 let macroNote = null;
 // 地圖巡怪（map-hunt.js）：在 startMacro 之後建立；執行中算 active()
 let hunt = null;
+let appraise = null; // 去鑑定引擎（appraise-trip.js）：從 waiter 走到衰老頭鑑定無名物品再走回來
 let equipmentUI = null; // 「裝備」列：送出的指令要通知它（登入或換裝後自動讀取穿著）
 // 設定頁開在背景分頁時自己的每秒更新會被 Chrome 降頻，所以任何功能開始或停止（面板、置頂面板裡按的也算）就主動通知它
 let panelHost = null;
@@ -45,6 +46,7 @@ function retire() {
   clearTimers();
   groupList.forEach(group => stopTriggers(group, ''));
   hunt?.stop('');
+  appraise?.stop('');
   if (manualRecord) clearInterval(manualRecord.timer);
   manualRecord = null;
   cancelMacros();
@@ -96,7 +98,8 @@ const REWARD_TRIES = 3;
 const REWARD_AFTER_SC_MS = [5000, 10000]; // 時間到先下 sc，隔這個範圍的隨機時間才下 reward
 // 巡怪在跑時自動領獎（sc、reward）暫停：到點發現巡怪還開著，每 REWARD_HUNT_RECHECK_MS 再看一次（不算重試次數），巡怪停了才送
 const REWARD_HUNT_RECHECK_MS = 5000;
-const huntRunning = () => hunt?.on() ?? false;
+// 巡怪或去鑑定在跑：自動領獎、面板忙碌判斷都要讓路
+const huntRunning = () => (hunt?.on() ?? false) || (appraise?.on() ?? false);
 let autoReward = true;
 let rewardTimer = null;
 // 面板「獎勵」那一行的資料：at＝預定送出的時間，retry＝正在第幾次重試（兩者都沒有就不顯示）
@@ -1236,7 +1239,7 @@ const switchGapMs = () => Math.round(SWITCH_GAP_MS[0] + (SWITCH_GAP_MS[1] - SWIT
 // 巡怪的指令（單一指令或巡怪巨集拆出來的）另外再隔巡怪自己設的隨機間隔，和共用的 commandDelayMs 取較大的
 let huntSettings = CatworldMapHunt.normalizeSettings(undefined);
 // 巡怪紀錄「送出」行的來源；對不到的照原字串
-const SOURCE_LABELS = { hunt: '巡怪', 'hunt-home': '巡怪回家', timer: '定時', random: '隨機', macro: '巨集', user: '巨集', manual: '手動', chat: '聊天回覆', script: '劇本', emote: '表情', alias: '別名', shop: '商人', scholar: '書生' };
+const SOURCE_LABELS = { hunt: '巡怪', 'hunt-home': '巡怪回家', timer: '定時', random: '隨機', macro: '巨集', user: '巨集', manual: '手動', chat: '聊天回覆', script: '劇本', emote: '表情', alias: '別名', shop: '商人', scholar: '書生', appraise: '去鑑定' };
 const sourceLabel = source => (String(source).startsWith('trigger:') ? '觸發' : SOURCE_LABELS[source] ?? source);
 const isHuntEntry = entry => entry.source === 'hunt' || entry.run?.owner === 'hunt';
 function pumpQueue() {
@@ -1602,6 +1605,7 @@ function stopEverything(reason) {
   cancelIdle({ resume: false });
   groupList.forEach(group => stopTriggers(group));
   hunt?.stop(reason);
+  appraise?.stop(reason);
   cancelMacros();
   cancelChatReplies();
   cancelScript();
@@ -2248,6 +2252,23 @@ hunt = CatworldMapHunt.create({
   notify: () => renderPanel(),
 });
 
+// 去鑑定：指令用巨集（owner appraise）送，執行中算 active()，佇列才送得出去；巡怪沒開也能用。停止一切、驗證碼、換角色、孤兒實例都走 stopEverything／retire 停它
+appraise = CatworldAppraise.create({
+  settings: async () => (await characterStore.get(CatworldAppraise.SETTINGS_KEY))[CatworldAppraise.SETTINGS_KEY],
+  ask: command => askGame(command, 'inventory', onSent => { if (startMacro(command, 'appraise')) onSent(); }),
+  // 送一段指令或路線，整段送完（或被取消、送不出去）才回；回 true 才是送完
+  send: command => new Promise(resolve => { if (!startMacro(command, 'appraise', { onEnd: resolve })) resolve(false); }),
+  watch: handler => {
+    const observer = new MutationObserver(records => handler(addedText(records)));
+    observer.observe(document.getElementById('content'), { subtree: true, childList: true, characterData: true });
+    return () => observer.disconnect();
+  },
+  location: () => CatworldMapCollect.currentRoom(document)?.key ?? null,
+  cancel: () => cancelMacros('appraise'),
+  alert: reason => alertOnly(reason, '⚠ 去鑑定已停止'),
+  notify: () => renderPanel(),
+});
+
 // 捕獲階段（比遊戲掛在 body 上的處理早）：條件和遊戲一樣，只在焦點在指令輸入框或 body 時處理；
 // 沒有等待的巨集、不是巨集的按鍵一律不碰，交給遊戲（手動紀錄開著時只把那一格的指令記下來）。
 // 有等待的巨集自己跑，owner 是 PRESSED_MACRO_OWNER：手動紀錄在它的每一步真正送出時記（pumpQueue）
@@ -2460,7 +2481,7 @@ function initPanel() {
       .line.hunt-line { row-gap: 6px; }
       .hunt-line .mini { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr 30px 30px 1fr 30px auto; gap: 6px; }
       .hunt-line .mini button { padding: 3px 0; white-space: nowrap; }
-      .hunt-line .mini button.hmanual { padding: 3px 6px; }
+      .hunt-line .mini button.hmanual, .hunt-line .mini button.happ { padding: 3px 6px; }
       .hunt-line .mini button.hscanclear, .hunt-line .mini button.hscholar, .hunt-line .mini button.hride { padding: 3px 0; font-size: 15px; line-height: 20px; }
       .hunt-line .mini button.hride.on { background: #2f7d4a; }
       .hunt-line .mini button.hscanclear.armed { background: #8a5a00; font-size: 12px; }
@@ -2508,7 +2529,7 @@ function initPanel() {
         <div class="line macro-line"><span class="t">巨集</span><span class="s macro-text"></span>
           <span class="mini"><button class="mstop">停止</button></span></div>
         <div class="line hunt-line"><span class="t">巡怪</span><span class="s hunt-text"></span>
-          <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscanclear" title="清掉這一區「已走過／走不到」的掃描紀錄，下次按「掃描」會重新走這一區（怪物紀錄不受影響）（按兩次）">↺</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">📖</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消；綠底＝這一格已記過）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">🐴</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button></span></div>
+          <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscanclear" title="清掉這一區「已走過／走不到」的掃描紀錄，下次按「掃描」會重新走這一區（怪物紀錄不受影響）（按兩次）">↺</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">📖</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消；綠底＝這一格已記過）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">🐴</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button><button class="happ" title="去鑑定：站在 waiter 按，走到衰老頭逐件鑑定身上的無名物品（unknown object），再走回 waiter；路線在設定頁「去鑑定」。巡怪進行中不能按，進行中按「停止」中斷">鑑定</button></span></div>
         <div class="line hunt-char-line"><span class="s hunt-char"></span></div>
         <div class="line scholar-line"><span class="t">書生</span><span class="mini"><button class="sbtn" title="書生助手：打開時先檢查技能數有沒有超過靈性上限（只檢查這一次，不會自動 abandon）">書生助手</button></span><span class="s scholar-text"></span></div>
         <div class="line reward-line" hidden><span class="t">獎勵</span><span class="s reward-text"></span></div>
@@ -2527,7 +2548,7 @@ function initPanel() {
     randomText: $('.random-text'), rstart: $('.rstart'), rstop: $('.rstop'),
     idleText: $('.idle-text'), istart: $('.istart'), istop: $('.istop'),
     macroText: $('.macro-text'), mstop: $('.mstop'),
-    huntText: $('.hunt-text'), huntChar: $('.hunt-char'), hstart: $('.hstart'), hscan: $('.hscan'), hscanclear: $('.hscanclear'), hscholar: $('.hscholar'), hstop: $('.hstop'), hride: $('.hride'), hmanual: $('.hmanual'),
+    huntText: $('.hunt-text'), huntChar: $('.hunt-char'), hstart: $('.hstart'), hscan: $('.hscan'), hscanclear: $('.hscanclear'), hscholar: $('.hscholar'), hstop: $('.hstop'), hride: $('.hride'), hmanual: $('.hmanual'), happ: $('.happ'),
     sbtn: $('.sbtn'), scholarText: $('.scholar-text'),
     rewardLine: $('.reward-line'), rewardText: $('.reward-text'),
     scriptLine: $('.script-line'), scriptText: $('.script-text'),
@@ -2668,6 +2689,7 @@ function initPanel() {
       const pickBox = root.querySelector('.hunt-pick');
       if (pickBox) pickBox.hidden = true;
       if (hunt.on()) hunt.stop('巡怪功能已在設定頁關閉，已停止');
+      if (appraise.on()) appraise.stop('巡怪功能已在設定頁關閉，已停止');
       if (stopManual()) renderPanel();
     }
   };
@@ -2742,21 +2764,28 @@ function initPanel() {
   } catch (error) {
     console.error('[catworld] 選怪清單初始化失敗', error);
   }
+  // 去鑑定進行中不能開始巡怪或掃描（兩邊會同時送指令）
+  const appraiseBusy = () => {
+    if (!appraise.on()) return false;
+    rideNote = { text: '去鑑定進行中，先按「停止」', until: Date.now() + RIDE_NOTE_MS };
+    renderPanel();
+    return true;
+  };
   panel.hstart.addEventListener('click', async () => {
-    if (hunt.on()) return;
+    if (hunt.on() || appraiseBusy()) return;
     watchCharacter();
     armDetection();
     await hunt.start();
   });
   panel.hscan.addEventListener('click', async () => {
-    if (hunt.on()) return;
+    if (hunt.on() || appraiseBusy()) return;
     watchCharacter();
     armDetection();
     await hunt.start({ scan: true });
   });
   // 找書生：書生助手沒開就先走開啟流程（檢查不過就不開始）
   panel.hscholar.addEventListener('click', async () => {
-    if (hunt.on() || scholarHelper.checking) return;
+    if (hunt.on() || appraiseBusy() || scholarHelper.checking) return;
     if (!scholarHelper.on) await toggleScholarHelper();
     if (!scholarHelper.on || hunt.on()) return;
     watchCharacter();
@@ -2764,7 +2793,16 @@ function initPanel() {
     await hunt.start({ scholar: true });
   });
   panel.hscanclear.addEventListener('click', clearVisitedHere);
-  panel.hstop.addEventListener('click', () => hunt.stop());
+  panel.hstop.addEventListener('click', () => {
+    if (hunt.on()) hunt.stop();
+    if (appraise.on()) appraise.stop();
+  });
+  panel.happ.addEventListener('click', async () => {
+    if (hunt.on() || appraise.on() || captcha || presenceOpen()) return;
+    watchCharacter();
+    armDetection();
+    await appraise.start();
+  });
   panel.hride.addEventListener('click', toggleRideHere);
   chrome.storage.local.get(CatworldMapCollect.RIDE_KEY).then(data => { rideStore = CatworldMapCollect.normalizeRideRooms(data[CatworldMapCollect.RIDE_KEY]); }).catch(() => {});
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -3045,23 +3083,28 @@ function renderPanel() {
   if (!hunt.on()) refreshHuntChainNote();
   const baseHuntText = !hunt.on() && huntChainNote ? `${huntInfo.text}｜${huntChainNote}` : huntInfo.text;
   if (rideNote && Date.now() > rideNote.until) rideNote = null;
-  const huntLineText = rideNote ? `${rideNote.text}｜${baseHuntText}` : baseHuntText;
+  // 去鑑定的步驟、結果（失敗是 error 色、提醒是 warn 色）；巡怪開始後換回巡怪自己的文字
+  const appraiseInfo = appraise.status();
+  const appraiseShown = Boolean(appraiseInfo.text) && !hunt.on();
+  const huntLineText = appraiseShown ? `去鑑定：${appraiseInfo.text}` : rideNote ? `${rideNote.text}｜${baseHuntText}` : baseHuntText;
   if (panel.huntText.textContent !== huntLineText) {
     panel.huntText.textContent = huntLineText;
     panel.replace();
   }
   const charText = `目前角色：${currentCharacter() || '讀不到'}`;
   if (panel.huntChar.textContent !== charText) panel.huntChar.textContent = charText;
-  panel.huntText.classList.toggle('alert', huntInfo.alert);
+  panel.huntText.classList.toggle('alert', appraiseShown ? appraiseInfo.level === 'error' : huntInfo.alert);
+  panel.huntText.classList.toggle('warn', appraiseShown && appraiseInfo.level === 'warn');
   panel.huntText.title = huntInfo.detail || '';
-  panel.hstart.disabled = hunt.on();
-  panel.hscan.disabled = hunt.on();
+  panel.hstart.disabled = hunt.on() || appraise.on();
+  panel.hscan.disabled = hunt.on() || appraise.on();
   panel.hscanclear.disabled = hunt.on();
+  panel.happ.disabled = hunt.on() || appraise.on();
   const clearArmed = !!visitedClearArmed && Date.now() <= visitedClearArmed.until;
   panel.hscanclear.textContent = clearArmed ? '確定' : '↺';
   panel.hscanclear.classList.toggle('armed', clearArmed);
-  panel.hscholar.disabled = hunt.on() || scholarHelper.checking;
-  panel.hstop.disabled = !hunt.on();
+  panel.hscholar.disabled = hunt.on() || appraise.on() || scholarHelper.checking;
+  panel.hstop.disabled = !hunt.on() && !appraise.on();
   panel.hride.textContent = '🐴';
   panel.hride.classList.toggle('on', rideHere());
   panel.hmanual.textContent = manualRecord ? '● 記錄中' : '● 記錄';
@@ -3083,7 +3126,7 @@ function renderPanel() {
   panel.rstop.disabled = !randomRunning;
   panel.istart.disabled = Boolean(idleState);
   panel.istop.disabled = !idleState;
-  const stateKey = [running, randomRunning, idleState?.phase, ...groupList.map(group => group.on), macroRuns.size > 0, hunt.on()].join();
+  const stateKey = [running, randomRunning, idleState?.phase, ...groupList.map(group => group.on), macroRuns.size > 0, hunt.on(), appraise.on()].join();
   if (lastStateKey !== null && stateKey !== lastStateKey) notifyStateChanged();
   lastStateKey = stateKey;
 }
@@ -3100,7 +3143,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // 開始了就回（不等走完），設定頁從儲存讀逐段結果
   if (message.type === 'HUNT_CHAIN_TRIAL') {
     if (!hunt) { sendResponse({ ok: false, error: '巡怪還沒準備好，請重新整理遊戲頁' }); return; }
-    if (hunt.on()) { sendResponse({ ok: false, error: '巡怪或試跑進行中，停下來才能試跑' }); return; }
+    if (hunt.on() || appraise.on()) { sendResponse({ ok: false, error: '巡怪、試跑或去鑑定進行中，停下來才能試跑' }); return; }
     if (captcha || presenceOpen()) { sendResponse({ ok: false, error: '驗證碼或真人驗證還開著，處理完才能試跑' }); return; }
     hunt.trialRun().then(sendResponse);
     return true;
@@ -3108,7 +3151,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // 設定頁「開打／打死用的指令」旁的驗證：送 alias 讀別名列表，回這個指令展開後是什麼與判斷（CatworldHuntParse.judgeAlias）。
   // 巡怪或掃描在跑時不送（別名列表會分頁，卡在分頁時巡怪的指令會被遊戲當成翻頁吃掉）；用巨集送，閒置時也送得出去，停止一切與驗證碼會取消它
   if (message.type === 'HUNT_VERIFY_ALIAS') {
-    if (hunt?.on()) { sendResponse({ ok: false, error: '巡怪或掃描進行中，停下來才能驗證（別名列表會分頁，會吃掉巡怪的指令）' }); return; }
+    if (hunt?.on() || appraise?.on()) { sendResponse({ ok: false, error: '巡怪、掃描或去鑑定進行中，停下來才能驗證（別名列表會分頁，會吃掉巡怪的指令）' }); return; }
     readAliasList().then(({ text, tooLong }) => {
       const verdict = CatworldHuntParse.judgeAlias(CatworldHuntParse.parseAliases(text), message.command, { verb: message.verb });
       sendResponse({ ok: true, ...verdict, text: `${tooLong ? `別名列表超過 ${ALIAS_MAX_PAGES} 頁，只讀了前 ${ALIAS_MAX_PAGES} 頁：` : ''}${verdict.text}` });

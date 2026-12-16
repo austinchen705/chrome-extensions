@@ -61,6 +61,7 @@
         "hunt-profile.js",
         "map-hunt-ui.js",
         "zap-items.js",
+        "appraise-trip.js",
         "zap-riddles.js",
         "zap-equipment.js",
         "zap-equip-data.js",

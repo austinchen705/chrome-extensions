@@ -110,7 +110,7 @@ async function send(message) {
     if (String(e?.message || e).includes('Receiving end does not exist')) {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'character-store.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'skill-levels.js', 'character-assets.js', 'character-animation.js', 'move-arts.js', 'move-arts-data.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'content.js']
+        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'character-store.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'appraise-trip.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'skill-levels.js', 'character-assets.js', 'character-animation.js', 'move-arts.js', 'move-arts-data.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'content.js']
       });
       await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['macro-notes.css'] });
       return await chrome.tabs.sendMessage(tab.id, message);
@@ -894,6 +894,16 @@ async function showInlays() {
 }
 showShopCollect();
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes[SHOP_KEY]) showShopCollect(); });
+
+// 去鑑定的路線欄位（分角色）：每改一個欄位就存整份，留白或不合法的退回預設並顯示回去；引擎開始時再讀一次
+const APPRAISE_FIELDS = { oldmanTrip: 'appraiseOldmanTrip', oldmanBack: 'appraiseOldmanBack' };
+let appraiseSettings = CatworldAppraise.normalizeSettings(null);
+const showAppraiseSettings = () => Object.entries(APPRAISE_FIELDS).forEach(([key, id]) => { $(id).value = appraiseSettings[key]; });
+Object.entries(APPRAISE_FIELDS).forEach(([key, id]) => $(id).addEventListener('change', () => {
+  appraiseSettings = CatworldAppraise.normalizeSettings({ ...appraiseSettings, [key]: $(id).value });
+  showAppraiseSettings();
+  store.set({ [CatworldAppraise.SETTINGS_KEY]: appraiseSettings });
+}));
 
 const weaponValue = value => (CatworldZapItems.WEAPON_TYPES.includes(value) ? value : '');
 $('mainWeapon').replaceChildren(...['', ...CatworldZapItems.WEAPON_TYPES].map(type => element('option', { value: type, textContent: type || '未設定' })));
@@ -1710,8 +1720,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 const { PER_CHARACTER_KEYS, LAST_KEY, SEP, keyFor } = CatworldCharacterStore;
 const characterSelect = $('characterSelect');
 const characterSource = $('characterSource');
-const characterLocks = () => [document.querySelector('[data-pane="timer"]'), document.querySelector('[data-pane="random"]'), ...Object.values(panes).map(pane => pane.root), $('mainWeapon'), $('huntFields'), $('fold-hunt-profile'), $('fold-hunt-chain')];
-const CHARACTER_KEY_LABELS = '巡怪設定、巡怪勾選的怪、跨區路線、手動紀錄累積的資料、觸發（戰鬥與練功）、定時與隨機、主要武器類型';
+const characterLocks = () => [document.querySelector('[data-pane="timer"]'), document.querySelector('[data-pane="random"]'), ...Object.values(panes).map(pane => pane.root), $('mainWeapon'), $('huntFields'), $('fold-hunt-profile'), $('fold-hunt-chain'), $('appraiseFields')];
+const CHARACTER_KEY_LABELS = '巡怪設定、巡怪勾選的怪、跨區路線、去鑑定路線、手動紀錄累積的資料、觸發（戰鬥與練功）、定時與隨機、主要武器類型';
 let tabCharacter = '';
 function characterMessage(text, level) {
   $('characterMsg').textContent = text;
@@ -1748,9 +1758,11 @@ function lockCharacterFields() {
 }
 // 頁上分角色的欄位全部換成選中角色的值
 async function loadCharacterFields() {
-  const data = await store.get(['settings', 'triggerGroupSettings', 'triggerSettings', 'mainWeapon', CatworldMapHunt.SETTINGS_KEY]);
+  const data = await store.get(['settings', 'triggerGroupSettings', 'triggerSettings', 'mainWeapon', CatworldMapHunt.SETTINGS_KEY, CatworldAppraise.SETTINGS_KEY]);
   huntSettings = CatworldMapHunt.normalizeSettings(data[CatworldMapHunt.SETTINGS_KEY]);
   showHuntSettings();
+  appraiseSettings = CatworldAppraise.normalizeSettings(data[CatworldAppraise.SETTINGS_KEY]);
+  showAppraiseSettings();
   $('mainWeapon').value = weaponValue(data.mainWeapon);
   $('commandDelayMs').value = data.settings?.commandDelayMs ?? 500;
   // 舊格式（固定：一行一個 + 共用秒數；隨機：randomCommands + 共用秒數）由 normalizeFixedItems／normalizeRandomItems 轉成每個指令一列；

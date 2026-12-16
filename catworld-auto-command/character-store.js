@@ -2,12 +2,12 @@
 // 不碰 DOM、不改 chrome.storage 本身：create 收一個和 chrome.storage.local 同形的 storage（get／set／remove）、
 // chrome.storage.onChanged、取得「目前角色」的函式，回傳同形的 facade。content script 與設定頁共用，角色的來源各自給：
 // 遊戲頁讀自己的分頁標題，設定頁用下拉選單選中的角色。
-// 新角色（7 個分角色的鍵一個「原鍵@角色名」都沒有）第一次讀到時，整組複製「最近用過的角色」（lastCharacter）的那一份；
+// 新角色（8 個分角色的鍵一個「原鍵@角色名」都沒有）第一次讀到時，整組複製「最近用過的角色」（lastCharacter）的那一份；
 // 沒有最近用過的角色（或他一個鍵都沒有）才整組複製舊的共用鍵（升級前的值，保留不刪）。複製時寫入儲存。
 // 只看「整個角色是不是新的」：已經有任何一個鍵的角色缺某個鍵就是沒有（清掉的手動紀錄、複製時來源沒有的鍵不能被補回來）。
 // 讀不到角色名（character() 回空字串）：讀取給「最近用過的角色」的值（只供顯示），寫入與移除分角色的鍵直接丟錯。
 (() => {
-const PER_CHARACTER_KEYS = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon'];
+const PER_CHARACTER_KEYS = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon', 'appraiseSettings'];
 const LAST_KEY = 'lastCharacter';
 const SEP = '@';
 

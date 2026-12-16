@@ -469,6 +469,16 @@
         <p class="hint tight">巡怪漏打時，開始巡怪後按這顆複製，貼給幫你查的人：每間房看到什麼怪、做了什麼、為什麼略過；最多保留最近 2000 行（巡怪進行中送出的每個指令也記一行，進階裡可以關掉），只存在遊戲頁的記憶體，重新整理就沒了。別的玩家的 ID 不會記（只記人數）。</p>
         <p class="hint tight">到目標房間會先送 <code>l</code>，房間裡有別人就略過那間。沒見過的英文 ID 會送 <code>finger</code> 分辨：玩家就略過，找不到就當 NPC 記下來（上面清單），之後不再問；沒回應或讀不懂一律當玩家。固定的 NPC 也可以手動填在上面的「NPC 白名單」。</p>
       </details>
+      <details class="alertbox fold" id="sec-appraise">
+        <summary>去鑑定</summary>
+        <p class="hint tight">面板「巡怪」列的「鑑定」：站在 waiter 按，讀背包數出無名物品（ID 是 <code>unknown object</code>）有幾件，走到衰老頭，一件一件送 <code>treasure unknown object</code>，每件等衰老頭回應；被拒絕就先給一次糌粑（<code>give oldman barley</code>）再重鑑，最後走回 waiter。路線用 <code>;</code> 分段；欄位改了就存，下次按「鑑定」生效；留白用預設路線。</p>
+        <div id="appraiseFields">
+          <label for="appraiseOldmanTrip">衰老頭：去程（waiter 走到衰老頭，含 <code>push 牆壁</code>）</label>
+          <input id="appraiseOldmanTrip" type="text" autocomplete="off">
+          <label for="appraiseOldmanBack">衰老頭：回程（走回 waiter）</label>
+          <input id="appraiseOldmanBack" type="text" autocomplete="off">
+        </div>
+      </details>
     </details>
     <details class="group fold" id="grp-auto">
       <summary>自動回覆與獎勵（聊天回覆、劇本、在線獎勵）</summary>
@@ -685,6 +695,7 @@
   <script src="map-data.js"></script>
   <script src="map-collect.js"></script>
   <script src="map-hunt.js"></script>
+  <script src="appraise-trip.js"></script>
   <script src="hunt-profile.js"></script>
   <script src="map-hunt-ui.js"></script>
   <script src="map-hunt-chain-ui.js"></script>
