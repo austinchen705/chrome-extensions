@@ -214,12 +214,13 @@ ui('appraise: still refused after the barley, so it stops with an error alert an
   } finally { page.close(); }
 });
 
+// 遊戲完全沒回應時，送出佇列的看門狗（去鑑定執行中算 active()）可能比去鑑定自己的逾時先停下來，兩種說明都算
 ui('appraise: no barley reply stops it and says which step', async () => {
   const { page, game } = await appraisePage({ count: 1, needBarley: true, silentBarley: true });
   try {
     press(page);
     assert.ok(await waitFor(() => alerts(page).length === 1, 4000), text(page));
-    assert.match(text(page), /給糌粑.*你拿出糌粑/);
+    assert.match(text(page), /給糌粑.*你拿出糌粑|沒有收到遊戲回應/);
     assert.equal(sentCount(game, BACK), 0);
   } finally { page.close(); }
 });
@@ -359,7 +360,7 @@ ui('appraise: buy 6 gets no 你買下一份糌粑, so it stops with an alert and
   try {
     press(page);
     assert.ok(await waitFor(() => alerts(page).length === 1, 5000), text(page));
-    assert.match(text(page), /買糌粑.*你買下一份糌粑/);
+    assert.match(text(page), /買糌粑.*你買下一份糌粑|沒有收到遊戲回應/);
     assert.equal(sentCount(game, TRIP), 0);
     assert.equal(sentCount(game, BARLEY_BACK), 0);
   } finally { page.close(); }

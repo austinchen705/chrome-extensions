@@ -87,7 +87,7 @@ function readUptimePhase() {
   const seconds = Number(match[1]) * 60 + Number(match[2]);
   return ((countdown ? 900 - seconds : seconds) % 900 + 900) % 900 * 1000;
 }
-function active() { return running || randomRunning || anyTriggerOn() || macroRuns.size > 0 || (hunt?.on() ?? false); }
+function active() { return running || randomRunning || anyTriggerOn() || macroRuns.size > 0 || (hunt?.on() ?? false) || (appraise?.on() ?? false); }
 
 // 在線獎勵：看到「在線獎勵： N分鐘後可領取」（自己打 sc 的輸出）就排一個 N+1 分鐘後的計時，已經排著的就不再排；時間到先下 sc，隔 REWARD_AFTER_SC_MS 的隨機時間才下 reward。
 // 閒置時也作用（不走送出佇列，佇列只在 active() 時送）；開關是設定頁的 autoReward（缺值＝開）。
