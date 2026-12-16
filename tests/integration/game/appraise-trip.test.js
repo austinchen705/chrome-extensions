@@ -590,3 +590,97 @@ ui('sell: nothing to sell, so the merchant is not visited and the summary has no
     assert.doesNotMatch(text(page), /賣/);
   } finally { page.close(); }
 });
+// ---- 氣的檢查與補氣（票 06）：每段路線出發前，氣要 ≥ 步數 × 3（TRIP 20 步＝60、BACK 21 步＝63）----
+const { setKee } = require('../../helpers/map-hunt-world');
+const EAT = 'eat pill';
+const REST = 'rest';
+const EAT_SETTINGS = { 'mapHuntSettings@小明': { healMode: 'eat', eatCommand: EAT } };
+const REST_SETTINGS = { 'mapHuntSettings@小明': { healMode: 'rest', restCommand: REST } };
+// 假遊戲：收到 command 就把氣補到 100
+const refillOn = (page, command) => page.w.document.getElementById('f').addEventListener('submit', () => {
+  if (page.w.document.getElementById('input').value === command) setTimeout(() => setKee(page, 100), 50);
+});
+
+ui('qi: enough qi goes straight, no heal command is sent', async () => {
+  const { page, game } = await appraisePage({ count: 1 }, EAT_SETTINGS);
+  try {
+    setKee(page, 100);
+    press(page);
+    assert.ok(await waitFor(() => /鑑定了 1 件/.test(text(page)), 4000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, BACK, 'i']);
+  } finally { page.close(); }
+});
+
+ui('qi: not enough qi in eat mode sends the eat command first and leaves only once the qi is back', async () => {
+  const { page, game } = await appraisePage({ count: 1 }, EAT_SETTINGS);
+  try {
+    setKee(page, 30);
+    refillOn(page, EAT);
+    press(page);
+    assert.ok(await waitFor(() => sentCount(game, EAT) === 1, 3000), 'eat sent');
+    assert.ok(await waitFor(() => /鑑定了 1 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(game.log, ['i', EAT, TRIP, PUSH, TREASURE, BACK, 'i']);
+    assert.equal(alerts(page).length, 0);
+  } finally { page.close(); }
+});
+
+ui('qi: rest mode sends the rest command', async () => {
+  const { page, game } = await appraisePage({ count: 1 }, REST_SETTINGS);
+  try {
+    setKee(page, 30);
+    refillOn(page, REST);
+    press(page);
+    assert.ok(await waitFor(() => /鑑定了 1 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(game.log, ['i', REST, TRIP, PUSH, TREASURE, BACK, 'i']);
+  } finally { page.close(); }
+});
+
+ui('qi: the panel says how much it waits for and what the qi is now', async () => {
+  const { page } = await appraisePage({ count: 1 });
+  try {
+    setKee(page, 30);
+    press(page);
+    assert.ok(await waitFor(() => /氣不夠，等到 60（現在 30）/.test(text(page)), 3000), text(page));
+  } finally { page.close(); }
+});
+
+ui('qi: with no heal command it sends nothing and waits in place until the qi is enough', async () => {
+  const { page, game } = await appraisePage({ count: 1 });
+  try {
+    setKee(page, 30);
+    press(page);
+    assert.ok(await waitFor(() => /氣不夠/.test(text(page)), 3000), text(page));
+    await sleep(1500);
+    assert.deepEqual(game.log, ['i']);
+    setKee(page, 100);
+    assert.ok(await waitFor(() => /鑑定了 1 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, BACK, 'i']);
+  } finally { page.close(); }
+});
+
+ui('qi: the max qi below what the route needs stops with an alert and sends no route', async () => {
+  const { page, game } = await appraisePage({ count: 1 }, EAT_SETTINGS);
+  try {
+    setKee(page, 10, 50);
+    press(page);
+    assert.ok(await waitFor(() => /氣的上限 50 不夠走這段（要 60）/.test(text(page)), 3000), text(page));
+    assert.equal(alerts(page).length, 1);
+    await sleep(300);
+    assert.deepEqual(game.log, ['i']);
+  } finally { page.close(); }
+});
+
+ui('qi: stop while waiting for qi sends nothing more', async () => {
+  const { page, game } = await appraisePage({ count: 1 });
+  try {
+    setKee(page, 30);
+    press(page);
+    assert.ok(await waitFor(() => /氣不夠/.test(text(page)), 3000), text(page));
+    click(page, '.hstop');
+    setKee(page, 100);
+    await sleep(1600);
+    assert.deepEqual(game.log, ['i']);
+    assert.match(text(page), /已停止/);
+    assert.equal(alerts(page).length, 0);
+  } finally { page.close(); }
+});

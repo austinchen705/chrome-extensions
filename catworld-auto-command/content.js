@@ -2272,6 +2272,12 @@ appraise = CatworldAppraise.create({
     return { altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting) };
   },
   safeId: id => CatworldMapHunt.SAFE_ID.test(id),
+  // 走路線前檢查氣；補氣指令讀巡怪設定：吃藥模式用吃藥指令、自己回模式用休息時送的指令
+  qi: () => readStat('氣'),
+  healCommand: async () => {
+    const hunting = CatworldMapHunt.normalizeSettings((await characterStore.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY]);
+    return hunting.healMode === 'eat' ? hunting.eatCommand : hunting.restCommand;
+  },
   keepers: keepEquipment,
   // 衰老頭鑑定出的雜物去無名物品表查（和浮層同一個 ZAP_ITEM）
   lookupItems: async sentences => chrome.runtime.sendMessage({ type: 'ZAP_ITEM', sentences, mainWeapon: (await characterStore.get('mainWeapon')).mainWeapon }),

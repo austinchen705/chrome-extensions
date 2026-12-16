@@ -33,6 +33,11 @@ const QUIET_MAX_MS = 10000; // 輸出一直不停時最多等這麼久
 const IDENTIFY_MAX_MS = 20000; // identify all 的輸出很長，靜止的上限放寬
 const ARRIVE_POLLS = 15; // 回程後確認回到起點：每 200 毫秒看一次，最多看這麼多次
 const ARRIVE_POLL_MS = 200;
+const QI_PER_STEP = 3; // 每走一步耗的氣
+const QI_POLL_MS = 1000; // 氣不夠時每隔這麼久看一次
+const QI_STALL_MS = 60000; // 氣沒有上升這麼久，有補氣指令就再送一次
+const QI_HEAL_MAX = 3; // 補氣指令最多送這麼多次（含第一次）
+const QI_GIVE_UP_MS = 180000; // 氣連續沒有上升這麼久就停止
 
 // 設定：缺值、不是文字、空白都用預設（小號的去回程預設就是空白）
 function normalizeSettings(raw) {
@@ -41,6 +46,12 @@ function normalizeSettings(raw) {
     const value = typeof source[key] === 'string' ? source[key].trim() : '';
     return [key, value || fallback];
   }));
+}
+
+// 一段路線（用 ; 分段）要走幾步：只算以 run 開頭的段落，後面每個空白分開的 token 是一步，開頭的數字是步數（5n＝5，沒數字＝1）；push、identify 等不算
+function routeSteps(command) {
+  return String(command ?? '').split(';').map(segment => segment.trim()).filter(segment => /^run\s/.test(segment))
+    .reduce((sum, segment) => sum + segment.split(/\s+/).slice(1).filter(Boolean).reduce((steps, token) => steps + (/^\d+/.test(token) ? parseInt(token, 10) : 1), 0), 0);
 }
 
 // 背包（i 的輸出）裡 ID 是 unknown object 的總件數：每一行名稱開頭的中文數詞（「二件奇形怪狀的物品」＝2），穿著中的不算
@@ -123,8 +134,37 @@ function create(deps) {
     if (!sent) throw new Failure(`指令「${command}」送不出去`);
   }
 
+  // 出發前確認氣夠走這段（步數 × QI_PER_STEP）：讀不到氣就不檢查；上限不夠失敗；不夠就送補氣指令（沒填就不送）、每秒看一次等到夠；
+  // 氣 QI_STALL_MS 沒上升再送一次補氣指令（最多 QI_HEAL_MAX 次），QI_GIVE_UP_MS 都沒上升就失敗
+  async function ensureQi(command, token) {
+    const need = routeSteps(command) * QI_PER_STEP;
+    let qi = need ? deps.qi() : null;
+    if (!qi || qi.value >= need) return;
+    if (qi.max < need) throw new Failure(`氣的上限 ${qi.max} 不夠走這段（要 ${need}）`);
+    const heal = String((await deps.healCommand()) ?? '').trim();
+    alive(token);
+    let sends = 0;
+    const heals = async () => { if (heal && sends < QI_HEAL_MAX) { sends += 1; await run(heal, token); } };
+    let best = qi.value;
+    let risen = Date.now();
+    let sentAt = risen;
+    say(`氣不夠，等到 ${need}（現在 ${qi.value}）`);
+    await heals();
+    while (true) {
+      await sleep(QI_POLL_MS);
+      alive(token);
+      qi = deps.qi();
+      if (!qi || qi.value >= need) return;
+      const now = Date.now();
+      if (qi.value > best) { best = qi.value; risen = now; sentAt = now; say(`氣不夠，等到 ${need}（現在 ${qi.value}）`); }
+      if (now - risen >= QI_GIVE_UP_MS) throw new Failure(`氣一直沒有回來：要 ${need}，現在 ${qi.value}`);
+      if (now - sentAt >= QI_STALL_MS) { sentAt = now; await heals(); }
+    }
+  }
+
   // 走一段路線：送完後等輸出靜止（走到了、push 的回應印完）；回傳從送出起抓到的全部輸出
   async function route(command, token, maxMs = QUIET_MAX_MS, quietMs = QUIET_MS) {
+    await ensureQi(command, token);
     let text = '';
     let poke = null;
     const off = deps.watch(added => { text += added; poke?.(); });
@@ -387,5 +427,5 @@ function create(deps) {
   return { start, stop, on, status, results: () => results.slice(), identifyText: () => identifyText };
 }
 
-globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, unknownEquipment, hasBarley, classifyAppraisal, newItems, create };
+globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, unknownEquipment, hasBarley, classifyAppraisal, newItems, routeSteps, create };
 })();

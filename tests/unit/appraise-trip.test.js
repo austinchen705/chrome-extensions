@@ -88,3 +88,16 @@ test('newItems: take is capped by what is new, the rest of a stack was there bef
   assert.deepEqual(summary(A.newItems(bag('一顆彈珠(marble)'), bag('四顆彈珠(marble)'))), [['marble', 3]]);
   assert.deepEqual(summary(A.newItems(bag('五顆彈珠(marble)'), bag('六顆彈珠(marble)'))), [['marble', 1]]);
 });
+
+test('routeSteps: counts the steps of the run segments only (a leading number is the count, none is one)', () => {
+  assert.equal(A.routeSteps('run e n s'), 3);
+  assert.equal(A.routeSteps('run 5n 2o sw'), 8);
+  assert.equal(A.routeSteps('run 2e'), 2);
+  assert.equal(A.routeSteps('run e 5n;push 牆壁;identify all'), 6, 'push and identify are not steps');
+  assert.equal(A.routeSteps('run e 2n;push 櫃子;run 3s w'), 7, 'every run segment counts');
+  assert.equal(A.routeSteps('run 10n'), 10);
+  assert.equal(A.routeSteps(''), 0);
+  assert.equal(A.routeSteps('push 牆壁;identify all'), 0);
+  assert.equal(A.routeSteps('  run  e   2n  '), 3, 'extra spaces');
+  assert.equal(A.routeSteps(';;run e;'), 1, 'empty segments');
+});
