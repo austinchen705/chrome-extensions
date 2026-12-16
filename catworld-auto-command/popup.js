@@ -900,6 +900,8 @@ const APPRAISE_FIELDS = {
   oldmanTrip: 'appraiseOldmanTrip', oldmanBack: 'appraiseOldmanBack',
   barleyTrip: 'appraiseBarleyTrip', barleyBack: 'appraiseBarleyBack',
   identifyTrip: 'appraiseIdentifyTrip', identifyBack: 'appraiseIdentifyBack',
+  altTrip: 'appraiseAltTrip', altBack: 'appraiseAltBack',
+  sellTrip: 'appraiseSellTrip', sellBack: 'appraiseSellBack',
 };
 let appraiseSettings = CatworldAppraise.normalizeSettings(null);
 const showAppraiseSettings = () => Object.entries(APPRAISE_FIELDS).forEach(([key, id]) => { $(id).value = appraiseSettings[key]; });

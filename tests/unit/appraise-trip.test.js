@@ -55,3 +55,36 @@ test('normalizeSettings: missing, blank or non-text routes fall back to the defa
   assert.equal(A.DEFAULTS.oldmanTrip, 'run e 5n 2o sw t su 3w t 3n 2w;push 牆壁');
   assert.equal(A.DEFAULTS.oldmanBack, 'run o 2e 3s o 3e nd o ne 2t 5s w');
 });
+
+test('normalizeSettings: the alt and merchant routes; the alt routes are blank by default and stay blank', () => {
+  assert.equal(A.DEFAULTS.altTrip, '');
+  assert.equal(A.DEFAULTS.altBack, '');
+  assert.equal(A.DEFAULTS.sellTrip, 'run 2e');
+  assert.equal(A.DEFAULTS.sellBack, 'run 2w');
+  assert.deepEqual(A.normalizeSettings({ altTrip: '  ', altBack: undefined, sellTrip: '', sellBack: ' ' }), A.DEFAULTS);
+  assert.deepEqual(A.normalizeSettings({ altTrip: ' run 3n ', altBack: 'run 3s', sellTrip: 'run 4e' }), { ...A.DEFAULTS, altTrip: 'run 3n', altBack: 'run 3s', sellTrip: 'run 4e' });
+});
+
+const bag = (...lines) => `${HEAD}\n${lines.map(line => `  ${line}`).join('\n')}`;
+const summary = items => items.map(item => [item.ref, item.take]);
+
+test('newItems: only what is more after than before, by (ID, name without numeral and measure word), counted by quantity', () => {
+  const before = bag('一顆錮元石(inlay stone)', '一顆彈珠(marble)');
+  assert.deepEqual(summary(A.newItems(before, bag('二顆錮元石(inlay stone)', '一顆彈珠(marble)'))), [['inlay stone', 1]], 'one more of the same line');
+  assert.deepEqual(A.newItems(before, before), [], 'nothing new');
+  assert.deepEqual(A.newItems(before, bag('一顆彈珠(marble)')), [], 'fewer is not new');
+  assert.deepEqual(summary(A.newItems(before, bag('一顆錮元石(inlay stone)', '三顆彈珠(marble)'))), [['marble', 2]]);
+  assert.deepEqual(summary(A.newItems(before, bag('一顆錮元石(inlay stone)', '一顆彈珠(other id)'))), [['other id', 1]], 'the ID is part of the key');
+});
+
+test('newItems: marked and worn lines are never picked; the order is from the back of the bag; ref counts every line of the ID', () => {
+  const lines = newItems => newItems.map(item => [item.ref, item.take]);
+  assert.deepEqual(lines(A.newItems(bag('錮元石(stone)', '* 照妖鏡(stone)'), bag('錮元石(stone)', '* 照妖鏡(stone)', '二面照妖鏡(stone)'))), [['stone 3', 2]], 'the marked one is skipped but still counts for the ref');
+  assert.deepEqual(lines(A.newItems(bag(), bag('錮元石(stone)', '照妖鏡(stone)'))), [['stone 2', 1], ['stone', 1]], 'back to front');
+  assert.deepEqual(lines(A.newItems(bag(), bag('ˇ無名手套(unknown hands) [view][remove]'))), [], 'worn');
+});
+
+test('newItems: take is capped by what is new, the rest of a stack was there before', () => {
+  assert.deepEqual(summary(A.newItems(bag('一顆彈珠(marble)'), bag('四顆彈珠(marble)'))), [['marble', 3]]);
+  assert.deepEqual(summary(A.newItems(bag('五顆彈珠(marble)'), bag('六顆彈珠(marble)'))), [['marble', 1]]);
+});

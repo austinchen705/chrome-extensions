@@ -2194,18 +2194,7 @@ hunt = CatworldMapHunt.create({
   scholarOn: () => scholarHelper.on,
   scholarBusy: () => scholarFlow.state !== 'idle',
   ask: askGame,
-  // 整理用：從鑑定輸出裡挑出要留的裝備（比現在穿的好或屬性達門檻的；沒基準可比的不留，武器只留主要武器職業的）。
-  // 回 { total: 鑑定出幾件, mainWeapon, kept: [{ name, category, why }] }，巡怪紀錄寫留了什麼、為什麼
-  keepers: async text => {
-    const E = CatworldZapEquipment;
-    const data = await characterStore.get(['wornEquipment', 'mainWeapon', 'equipmentKeep', 'equipmentScore']);
-    const worn = data.wornEquipment?.[characterName()];
-    const options = { mainWeapon: data.mainWeapon, exp: readGameNumber('exp'), keep: E.normalizeKeepRule(data.equipmentKeep), score: E.normalizeScoreRule(data.equipmentScore) };
-    const blocks = E.parseEquipmentBlocks(text);
-    const kept = E.pickKeepers(blocks, { ...options, baselineOf: category => worn?.[category] })
-      .map(block => ({ name: block.name, category: block.category, why: E.compareEquipment(block, worn?.[block.category], options).text }));
-    return { total: blocks.length, mainWeapon: data.mainWeapon || '', kept };
-  },
+  keepers: keepEquipment,
   npcs: huntNpcs,
   learnNpc: learnHuntNpc,
   // 遊戲的冷卻條（#perform 特攻、#busy 忙碌）：伺服器送 GMCP cooldown 時，遊戲 web.js 的 cooldown() 把元素的 innerHTML 換成一個新的子 div，
@@ -2252,6 +2241,19 @@ hunt = CatworldMapHunt.create({
   notify: () => renderPanel(),
 });
 
+// 整理用（巡怪的整理與去鑑定共用）：從鑑定輸出裡挑出要留的裝備（比現在穿的好或屬性達門檻的；沒基準可比的不留，武器只留主要武器職業的）。
+// 回 { total: 鑑定出幾件, mainWeapon, kept: [{ name, category, why }] }，巡怪紀錄寫留了什麼、為什麼
+async function keepEquipment(text) {
+  const E = CatworldZapEquipment;
+  const data = await characterStore.get(['wornEquipment', 'mainWeapon', 'equipmentKeep', 'equipmentScore']);
+  const worn = data.wornEquipment?.[characterName()];
+  const options = { mainWeapon: data.mainWeapon, exp: readGameNumber('exp'), keep: E.normalizeKeepRule(data.equipmentKeep), score: E.normalizeScoreRule(data.equipmentScore) };
+  const blocks = E.parseEquipmentBlocks(text);
+  const kept = E.pickKeepers(blocks, { ...options, baselineOf: category => worn?.[category] })
+    .map(block => ({ name: block.name, category: block.category, why: E.compareEquipment(block, worn?.[block.category], options).text }));
+  return { total: blocks.length, mainWeapon: data.mainWeapon || '', kept };
+}
+
 // 去鑑定：指令用巨集（owner appraise）送，執行中算 active()，佇列才送得出去；巡怪沒開也能用。停止一切、驗證碼、換角色、孤兒實例都走 stopEverything／retire 停它
 appraise = CatworldAppraise.create({
   settings: async () => (await characterStore.get(CatworldAppraise.SETTINGS_KEY))[CatworldAppraise.SETTINGS_KEY],
@@ -2264,6 +2266,15 @@ appraise = CatworldAppraise.create({
     return () => observer.disconnect();
   },
   location: () => CatworldMapCollect.currentRoom(document)?.key ?? null,
+  // 小號 ID 與「整理時一律給小號的物品」讀巡怪設定；物品 ID 能不能放進指令的規則也和巡怪整理同一個
+  giveSettings: async () => {
+    const hunting = CatworldMapHunt.normalizeSettings((await characterStore.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY]);
+    return { altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting) };
+  },
+  safeId: id => CatworldMapHunt.SAFE_ID.test(id),
+  keepers: keepEquipment,
+  // 衰老頭鑑定出的雜物去無名物品表查（和浮層同一個 ZAP_ITEM）
+  lookupItems: async sentences => chrome.runtime.sendMessage({ type: 'ZAP_ITEM', sentences, mainWeapon: (await characterStore.get('mainWeapon')).mainWeapon }),
   cancel: () => cancelMacros('appraise'),
   alert: reason => alertOnly(reason, '⚠ 去鑑定已停止'),
   notify: () => renderPanel(),

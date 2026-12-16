@@ -471,7 +471,7 @@
       </details>
       <details class="alertbox fold" id="sec-appraise">
         <summary>去鑑定</summary>
-        <p class="hint tight">面板「巡怪」列的「鑑定」：站在 waiter 按，讀背包：有無名裝備（名稱開頭是「無名」、沒穿著）先走高級鑑定師送 <code>identify all</code>；有無名物品（ID 是 <code>unknown object</code>）而背包沒有糌粑就先去龍門客棧買（<code>buy 6</code>），再走到衰老頭，一件一件送 <code>treasure unknown object</code>，每件等衰老頭回應；被拒絕就先給一次糌粑（<code>give oldman barley</code>）再重鑑；每一段都走回 waiter。路線用 <code>;</code> 分段；欄位改了就存，下次按「鑑定」生效；留白用預設路線。</p>
+        <p class="hint tight">面板「巡怪」列的「鑑定」：站在 waiter 按，讀背包：有無名裝備（名稱開頭是「無名」、沒穿著）先走高級鑑定師送 <code>identify all</code>；有無名物品（ID 是 <code>unknown object</code>）而背包沒有糌粑就先去龍門客棧買（<code>buy 6</code>），再走到衰老頭，一件一件送 <code>treasure unknown object</code>，每件等衰老頭回應；被拒絕就先給一次糌粑（<code>give oldman barley</code>）再重鑑；每一段都走回 waiter。鑑定完會再看一次背包，只處理這一趟新出現的東西：好裝備（和巡怪整理同一套判斷）與無名物品表裡有功能或鑲嵌效果的雜物，加上 <code>unknown herb</code> 與巡怪設定「整理時一律給小號的物品」，都 <code>give</code> 給巡怪設定的「小號的英文 ID」（沒填就 <code>secure</code> 標記留在身上）；不要的裝備與沒有效果的販賣品走到商人 <code>sell</code>（不會用 <code>sell all</code>）；表上查不到的雜物留在身上並在面板提醒。路線用 <code>;</code> 分段；欄位改了就存，下次按「鑑定」生效；除了小號的去程與回程（留白＝小號就在 waiter，不移動），其他留白用預設路線。</p>
         <div id="appraiseFields">
           <label for="appraiseOldmanTrip">衰老頭：去程（waiter 走到衰老頭，含 <code>push 牆壁</code>）</label>
           <input id="appraiseOldmanTrip" type="text" autocomplete="off">
@@ -485,6 +485,14 @@
           <input id="appraiseIdentifyTrip" type="text" autocomplete="off">
           <label for="appraiseIdentifyBack">高級鑑定師：回程（走回 waiter）</label>
           <input id="appraiseIdentifyBack" type="text" autocomplete="off">
+          <label for="appraiseAltTrip">小號：去程（waiter 走到小號；留白＝小號就在 waiter，不移動）</label>
+          <input id="appraiseAltTrip" type="text" autocomplete="off">
+          <label for="appraiseAltBack">小號：回程（走回 waiter；留白＝不移動）</label>
+          <input id="appraiseAltBack" type="text" autocomplete="off">
+          <label for="appraiseSellTrip">商人：去程（waiter 走到商人，預設 <code>run 2e</code>；有東西要賣才走）</label>
+          <input id="appraiseSellTrip" type="text" autocomplete="off">
+          <label for="appraiseSellBack">商人：回程（走回 waiter，預設 <code>run 2w</code>）</label>
+          <input id="appraiseSellBack" type="text" autocomplete="off">
         </div>
       </details>
     </details>

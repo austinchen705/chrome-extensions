@@ -7,6 +7,12 @@ const path = require('node:path');
 const { ui, boot, sleep, waitFor } = require('../../helpers/game-page');
 const { roundPage, world, pick, MOB, mobsAt, panelRoot, huntText, click, alerts, hunting } = require('../../helpers/map-hunt-world');
 
+const root = path.join(__dirname, '..', '..', '..', 'catworld-auto-command');
+require(path.join(root, 'zap-items.js'));
+const ZAP_ITEMS = JSON.parse(fs.readFileSync(path.join(root, 'zap-data.json'), 'utf8')).items;
+// 假的 background：ZAP_ITEM 用真正的無名物品資料回
+const respond = message => (message.type === 'ZAP_ITEM' ? globalThis.CatworldZapItems.handleMessage(ZAP_ITEMS, message) : {});
+
 const SCALE = 20;
 const TRIP = 'run e 5n 2o sw t su 3w t 3n 2w';
 const PUSH = 'push 牆壁';
@@ -22,6 +28,11 @@ const IDENTIFY_ALL = 'identify all';
 const IDENTIFY_BACK = 'run w 5n o 3s su 2w o nw 2t 5s w';
 const IDENTIFY_SAMPLE = fs.readFileSync(path.join(__dirname, '..', '..', 'fixtures', 'equipment', 'identify-sample.txt'), 'utf8');
 const escapeHtml = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const ALT_TRIP = 'run 3n';
+const ALT_BACK = 'run 3s';
+const SELL_TRIP = 'run 2e';
+const SELL_BACK = 'run 2w';
+const NUM = ['', '一', '二', '三', '四', '五'];
 const PRIZES = ['奶茶兔吊飾', '黃銅鑄模', '惡龍筋', '照妖鏡', '海龍皮'];
 
 // 假的小地圖：#map_anchor 蓋住的那一格就是目前的房間（和巡怪測試的 world 同一套寫法）
@@ -38,8 +49,19 @@ const mapDom = (page, game) => {
 // equip＝背包裡幾件無名裝備；barley＝背包有沒有糌粑（預設有）；wrongInn＝去客棧的路上沒印房名；noBuy＝buy 6 沒回應；noIdentify＝identify all 沒印鑑定結果
 // 假遊戲：count 件無名物品；needBarley＝第一次要先給糌粑；alwaysRefuse＝給了糌粑還是拒絕；silentTreasure／silentBarley＝不回應（silentTreasure 給文字就回那一行，但不是鑑定結果）；
 // returnTo＝回程之後人在哪；replyMs＝回應延遲（用來確認不會在回應之前就送下一件）
-function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, silentTreasure = false, silentBarley = false, returnTo = 'a', replyMs = 0, map = false, equip = 0, barley = true, wrongInn = false, noBuy = false, noIdentify = false } = {}) {
-  const game = { at: 'a', log: [], left: count, given: 0, gave: false, waiting: false, overlap: false, bought: false, identifyReturn: returnTo };
+// items＝{ before, after }：背包的行 { name, id, q（量詞，裝備不帶）, n（件數）, mark, worn }；第一次 i 回 before，之後回 after（give／secure／sell 會改它）；沒給就用固定的舊背包
+// prizeRaw＝衰老頭依序給的物品原文；giveFail／sellFail＝give／sell 不成功；altReturn＝小號回程（run 3s）之後人在哪
+const lineText = item => `    ${item.worn ? 'ˇ' : item.mark ? '* ' : ''}${item.q !== undefined ? `${NUM[item.n]}${item.q}${item.name}` : item.n > 1 ? `${NUM[item.n]}件${item.name}` : item.name}(${item.id})`;
+const bagLine = (bag, arg) => {
+  const seen = {};
+  return bag.find(item => {
+    const key = item.id.toLowerCase();
+    seen[key] = (seen[key] || 0) + 1;
+    return (seen[key] === 1 ? item.id : `${item.id} ${seen[key]}`).toLowerCase() === arg.toLowerCase();
+  });
+};
+function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, silentTreasure = false, silentBarley = false, returnTo = 'a', replyMs = 0, map = false, equip = 0, barley = true, wrongInn = false, noBuy = false, noIdentify = false, items = null, prizeRaw = null, giveFail = false, sellFail = false, altReturn = 'a' } = {}) {
+  const game = { at: 'a', log: [], left: count, given: 0, gave: false, waiting: false, overlap: false, bought: false, identifyReturn: returnTo, asked: 0, bag: items ? items.after.map(item => ({ ...item })) : null, gaveItems: [], soldItems: [], secured: [] };
   if (map) mapDom(page, game);
   const say = text => page.output(`<span>${text}\n</span>`);
   const later = fn => (replyMs ? setTimeout(fn, replyMs) : fn());
@@ -47,7 +69,9 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
     const command = page.w.document.getElementById('input').value;
     game.log.push(command);
     if (command === 'i') {
-      say(`你身上帶著下列這些東西( 載重 23% ):\n    普洱茶(puer tea)${equip ? `\n    ${equip === 1 ? '' : '二件'}無名手套(unknown hands)\n    ˇ無名項鍊(unknown neck) [view][remove]\n    二株不知名藥草(unknown herb)` : ''}${barley ? '\n    六份糌粑(roasted barley)' : ''}${game.left ? `\n    ${game.left}件奇形怪狀的物品(unknown object)`.replace(/^(\n    )(\d+)/, (_, head, n) => `${head}${['', '一', '二', '三', '四', '五'][n]}`) : ''}`);
+      game.asked += 1;
+      if (items) { say(`你身上帶著下列這些東西( 載重 23% ):\n${(game.asked === 1 ? items.before : game.bag).map(lineText).join('\n')}`); return; }
+      say(`你身上帶著下列這些東西( 載重 23% ):\n    普洱茶(puer tea)${equip ? `\n    ${equip === 1 ? '' : '二件'}無名手套(unknown hands)\n    ˇ無名項鍊(unknown neck) [view][remove]\n    ` : ''}${barley ? '\n    六份糌粑(roasted barley)' : ''}${game.left ? `\n    ${game.left}件奇形怪狀的物品(unknown object)`.replace(/^(\n    )(\d+)/, (_, head, n) => `${head}${['', '一', '二', '三', '四', '五'][n]}`) : ''}`);
     } else if (command === TRIP) {
       game.at = 'oldman';
       say('你走到衰老頭旁邊。');
@@ -67,6 +91,27 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
       say('你推了推櫃子。');
     } else if (command === IDENTIFY_ALL) {
       say(escapeHtml(noIdentify ? '馬鑑定師說道：您身上沒有無名物。' : IDENTIFY_SAMPLE));
+    } else if (command === ALT_TRIP) {
+      game.at = 'alt';
+      say('你走到小號旁邊。');
+    } else if (command === ALT_BACK) {
+      game.at = altReturn;
+      say('你回到了 waiter。');
+    } else if (command === SELL_TRIP) {
+      game.at = 'shop';
+      say('你走到商人旁邊。');
+    } else if (command === SELL_BACK) {
+      game.at = returnTo;
+      say('你回到了 waiter。');
+    } else if (command !== BARLEY && /^(give|secure|sell) /.test(command)) {
+      const [, verb, arg] = /^(give|secure|sell) (.+?)(?: to \S+)?$/.exec(command);
+      const hit = bagLine(game.bag, arg);
+      if (!hit || (verb === 'give' && giveFail) || (verb === 'sell' && sellFail)) { say('你身上沒有這樣東西。'); return; }
+      if (verb === 'secure') { hit.mark = true; game.secured.push(arg); say('標記完成。'); return; }
+      (verb === 'give' ? game.gaveItems : game.soldItems).push({ command, name: hit.name });
+      hit.n -= 1;
+      if (!hit.n) game.bag.splice(game.bag.indexOf(hit), 1);
+      say(verb === 'give' ? `你給小號一件${hit.name}。` : `你把${hit.name}賣掉，獲得了三十五兩銀子。`);
     } else if (command === PUSH) {
       say('你推了推牆壁。');
     } else if (command === BACK) {
@@ -81,7 +126,7 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
         say('你拿著特殊物品給衰老頭看了一下...');
         if (alwaysRefuse || (needBarley && !game.gave)) { say('衰老頭說道：給我看這個幹嘛...'); return; }
         game.left -= 1;
-        say(`衰老頭給你一${['隻', '個', '條', '面', '張'][game.given % 5]}${PRIZES[game.given % PRIZES.length]}。`);
+        say(`衰老頭給你${prizeRaw ? prizeRaw[game.given % prizeRaw.length] : `一${['隻', '個', '條', '面', '張'][game.given % 5]}${PRIZES[game.given % PRIZES.length]}`}。`);
         game.given += 1;
       });
     } else if (command === BARLEY) {
@@ -94,7 +139,7 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
 }
 
 const appraisePage = async (options, initialStore = {}) => {
-  const page = await boot({ scale: SCALE, initialStore: { zapFeatures: { hunt: true }, ...initialStore } });
+  const page = await boot({ scale: SCALE, initialStore: { zapFeatures: { hunt: true }, ...initialStore }, respond });
   return { page, game: fakeGame(page, options) };
 };
 const press = page => click(page, '.happ');
@@ -118,7 +163,7 @@ ui('appraise: one treasure per item, each after the reply to the previous one, t
   try {
     press(page);
     assert.ok(await waitFor(() => /鑑定了 2 件/.test(text(page)), 4000), text(page));
-    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK]);
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i']);
     assert.equal(game.overlap, false, 'the second treasure waited for the first reply');
     assert.match(text(page), /奶茶兔吊飾、黃銅鑄模/);
     assert.equal(game.at, 'a');
@@ -141,7 +186,7 @@ ui('appraise: refused once, so it gives the barley (waits for the reply to it) a
   try {
     press(page);
     assert.ok(await waitFor(() => /鑑定了 1 件/.test(text(page)), 4000), text(page));
-    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, BARLEY, TREASURE, BACK]);
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, BARLEY, TREASURE, BACK, 'i']);
   } finally { page.close(); }
 });
 
@@ -272,7 +317,7 @@ ui('appraise: no barley in the bag, so it buys at the inn first (checks the room
   try {
     press(page);
     assert.ok(await waitFor(() => /鑑定了 1 件/.test(text(page)), 6000), text(page));
-    assert.deepEqual(game.log, ['i', BARLEY_TRIP, BUY, BARLEY_BACK, TRIP, PUSH, TREASURE, BACK]);
+    assert.deepEqual(game.log, ['i', BARLEY_TRIP, BUY, BARLEY_BACK, TRIP, PUSH, TREASURE, BACK, 'i']);
     assert.equal(game.at, 'a');
     assert.equal(alerts(page).length, 0);
   } finally { page.close(); }
@@ -325,7 +370,7 @@ ui('appraise: only unknown equipment goes only to the identifier, keeps the outp
   try {
     press(page);
     assert.ok(await waitFor(() => /鑑定出 10 件裝備/.test(text(page)), 6000), text(page));
-    assert.deepEqual(game.log, ['i', IDENTIFY_TRIP, IDENTIFY_PUSH, IDENTIFY_ALL, IDENTIFY_BACK]);
+    assert.deepEqual(game.log, ['i', IDENTIFY_TRIP, IDENTIFY_PUSH, IDENTIFY_ALL, IDENTIFY_BACK, 'i']);
     assert.equal(game.at, 'a');
     assert.equal(alerts(page).length, 0);
   } finally { page.close(); }
@@ -336,7 +381,7 @@ ui('appraise: unknown equipment and unknown objects, so the identifier first, th
   try {
     press(page);
     assert.ok(await waitFor(() => /鑑定了 1 件/.test(text(page)), 8000), text(page));
-    assert.deepEqual(game.log, ['i', IDENTIFY_TRIP, IDENTIFY_PUSH, IDENTIFY_ALL, IDENTIFY_BACK, TRIP, PUSH, TREASURE, BACK]);
+    assert.deepEqual(game.log, ['i', IDENTIFY_TRIP, IDENTIFY_PUSH, IDENTIFY_ALL, IDENTIFY_BACK, TRIP, PUSH, TREASURE, BACK, 'i']);
     assert.match(text(page), /鑑定出 10 件裝備；鑑定了 1 件/);
   } finally { page.close(); }
 });
@@ -346,7 +391,7 @@ ui('appraise: unknown equipment, unknown objects and no barley goes identifier, 
   try {
     press(page);
     assert.ok(await waitFor(() => /鑑定了 1 件/.test(text(page)), 10000), text(page));
-    assert.deepEqual(game.log, ['i', IDENTIFY_TRIP, IDENTIFY_PUSH, IDENTIFY_ALL, IDENTIFY_BACK, BARLEY_TRIP, BUY, BARLEY_BACK, TRIP, PUSH, TREASURE, BACK]);
+    assert.deepEqual(game.log, ['i', IDENTIFY_TRIP, IDENTIFY_PUSH, IDENTIFY_ALL, IDENTIFY_BACK, BARLEY_TRIP, BUY, BARLEY_BACK, TRIP, PUSH, TREASURE, BACK, 'i']);
   } finally { page.close(); }
 });
 
@@ -359,5 +404,189 @@ ui('appraise: identify all prints no 此物名曰, so it stops with an alert and
     await sleep(200);
     assert.equal(sentCount(game, IDENTIFY_BACK), 0);
     assert.equal(sentCount(game, TRIP), 0);
+  } finally { page.close(); }
+});
+
+// ---- 判斷去留、給小號、賣（票 04、05）----
+const BARLEY_ITEM = { name: '糌粑', id: 'roasted barley', q: '份', n: 6 };
+const objects = n => ({ name: '奇形怪狀的物品', id: 'unknown object', q: '件', n });
+const stone = n => ({ name: '錮元石', id: 'inlay stone', q: '顆', n });
+const marble = n => ({ name: '彈珠', id: 'marble', q: '顆', n });
+const ALT = { 'mapHuntSettings@小明': { altId: 'xiao' } };
+const WORN_ARMOR = { wornEquipment: { 小明: { 盔甲類防具: [{ name: '舊甲', primary: 1, attrs: [], needExp: null, readAt: 1 }] } } };
+const noSellAll = game => assert.equal(game.log.includes('sell all'), false, 'never sell all');
+const warnColour = page => panelRoot(page).querySelector('.hunt-text').classList.contains('warn');
+const gaveCommands = game => game.gaveItems.map(item => item.command);
+const soldCommands = game => game.soldItems.map(item => item.command);
+// 一錮元石（有鑲嵌效果）、一顆彈珠（販賣品）各一件的一趟
+const JUNK = { items: { before: [BARLEY_ITEM, objects(2)], after: [BARLEY_ITEM, stone(1), marble(1)] }, prizeRaw: ['一顆錮元石', '一顆彈珠'], count: 2 };
+
+ui('classify: what was already in the bag with the same name is neither given nor sold, only the new piece is given', async () => {
+  const { page, game } = await appraisePage({ count: 1, prizeRaw: ['一顆錮元石'], items: { before: [BARLEY_ITEM, stone(1), marble(1), objects(1)], after: [BARLEY_ITEM, stone(2), marble(1)] } }, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /給小號 1 件/.test(text(page)), 4000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, BACK, 'i', 'give inlay stone to xiao', 'i']);
+    assert.deepEqual(game.bag.map(item => [item.id, item.n]), [['roasted barley', 6], ['inlay stone', 1], ['marble', 1]], 'the old ones are still there');
+    assert.equal(alerts(page).length, 0);
+    noSellAll(game);
+  } finally { page.close(); }
+});
+
+ui('classify: junk with an effect (錮元石) goes to the alt, a seller-only item (彈珠) is sold; the summary counts both; sell all is never sent', async () => {
+  const { page, game } = await appraisePage(JUNK, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i', 'give inlay stone to xiao', 'i', SELL_TRIP, 'sell marble', SELL_BACK]);
+    assert.match(text(page), /給小號 1 件/);
+    assert.equal(game.at, 'a');
+    assert.equal(warnColour(page), false);
+    noSellAll(game);
+  } finally { page.close(); }
+});
+
+ui('classify: equipment that the keeper rule keeps goes to the alt, the rest of the identified equipment is sold', async () => {
+  const { page, game } = await appraisePage({
+    count: 0,
+    items: { before: [BARLEY_ITEM, { name: '無名盔甲', id: 'unknown body', n: 1 }, { name: '無名杖', id: 'unknown staff', n: 1 }], after: [BARLEY_ITEM, { name: '鋼盔甲', id: 'steel armor', n: 1 }, { name: '銅棒', id: 'copper staff', n: 1 }] },
+  }, { ...ALT, ...WORN_ARMOR });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.log, ['i', IDENTIFY_TRIP, IDENTIFY_PUSH, IDENTIFY_ALL, IDENTIFY_BACK, 'i', 'give steel armor to xiao', 'i', SELL_TRIP, 'sell copper staff', SELL_BACK]);
+    assert.match(text(page), /給小號 1 件/);
+    noSellAll(game);
+  } finally { page.close(); }
+});
+
+ui('classify: junk the table does not know and a thing nothing explains stay in the bag, with a warn that names them', async () => {
+  const { page, game } = await appraisePage({
+    count: 1, prizeRaw: ['一個不明的玩意'],
+    items: { before: [BARLEY_ITEM, objects(1)], after: [BARLEY_ITEM, { name: '不明的玩意', id: 'weird', q: '個', n: 1 }, { name: '神秘包裹', id: 'parcel', n: 1 }] },
+  }, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /不明的玩意/.test(text(page)) && warnColour(page), 4000), text(page));
+    assert.match(text(page), /神秘包裹/);
+    assert.equal(alerts(page).length, 0, 'a warn, not an alert');
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, BACK, 'i']);
+    assert.equal(game.bag.length, 3);
+  } finally { page.close(); }
+});
+
+ui('classify: unknown herb is always given, every piece of it, even what was already in the bag', async () => {
+  const { page, game } = await appraisePage({
+    count: 1, prizeRaw: ['一顆彈珠'],
+    items: { before: [BARLEY_ITEM, { name: '不知名藥草', id: 'unknown herb', q: '株', n: 2 }, objects(1)], after: [BARLEY_ITEM, { name: '不知名藥草', id: 'unknown herb', q: '株', n: 2 }, marble(1)] },
+  }, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(gaveCommands(game), ['give unknown herb to xiao', 'give unknown herb to xiao']);
+    assert.deepEqual(soldCommands(game), ['sell marble']);
+  } finally { page.close(); }
+});
+
+ui('classify: the hunt setting "always give" IDs are given too, one give per piece', async () => {
+  const { page, game } = await appraisePage({
+    count: 1, prizeRaw: ['一顆彈珠'],
+    items: { before: [BARLEY_ITEM, { name: '玉戒指', id: 'jade ring', q: '枚', n: 2 }, { name: '舊銅錢', id: 'old coin', q: '枚', n: 1 }, objects(1)], after: [BARLEY_ITEM, { name: '玉戒指', id: 'jade ring', q: '枚', n: 2 }, { name: '舊銅錢', id: 'old coin', q: '枚', n: 1 }, marble(1)] },
+  }, { 'mapHuntSettings@小明': { altId: 'xiao', giveItems: 'jade ring、old coin' } });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(gaveCommands(game), ['give jade ring to xiao', 'give jade ring to xiao', 'give old coin to xiao']);
+    assert.match(text(page), /給小號 3 件/);
+  } finally { page.close(); }
+});
+
+ui('classify: two lines of one ID are given from the back, so the ref of the earlier line does not shift; a stack is given one by one', async () => {
+  const { page, game } = await appraisePage({
+    count: 3, prizeRaw: ['一顆錮元石', '一顆錮元石', '一面照妖鏡'],
+    items: { before: [BARLEY_ITEM, objects(3)], after: [BARLEY_ITEM, { name: '錮元石', id: 'stone', q: '顆', n: 2 }, { name: '照妖鏡', id: 'stone', q: '面', n: 1 }] },
+  }, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /給小號 3 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(gaveCommands(game), ['give stone 2 to xiao', 'give stone to xiao', 'give stone to xiao']);
+    assert.deepEqual(game.gaveItems.map(item => item.name), ['照妖鏡', '錮元石', '錮元石']);
+    assert.equal(game.bag.length, 1, 'only the barley is left');
+  } finally { page.close(); }
+});
+
+ui('classify: the alt is on another square, so it walks there, gives, walks back and checks the start; selling comes after', async () => {
+  const { page, game } = await appraisePage({ ...JUNK, map: true }, { ...ALT, 'appraiseSettings@小明': { altTrip: ALT_TRIP, altBack: ALT_BACK } });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i', ALT_TRIP, 'give inlay stone to xiao', ALT_BACK, 'i', SELL_TRIP, 'sell marble', SELL_BACK]);
+    assert.equal(game.at, 'a');
+    assert.equal(alerts(page).length, 0);
+  } finally { page.close(); }
+});
+
+ui('classify: back from the alt in another room than the start stops with an error and sells nothing', async () => {
+  const { page, game } = await appraisePage({ ...JUNK, map: true, altReturn: 'b' }, { ...ALT, 'appraiseSettings@小明': { altTrip: ALT_TRIP, altBack: ALT_BACK } });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => alerts(page).length === 1, 8000), text(page));
+    assert.match(text(page), /沒有回到起點/);
+    await sleep(200);
+    assert.equal(sentCount(game, SELL_TRIP), 0);
+  } finally { page.close(); }
+});
+
+ui('classify: no alt ID in the hunt settings, so it marks with secure on the spot and does not walk to an alt; the merchant part still runs', async () => {
+  const { page, game } = await appraisePage(JUNK);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i', 'secure inlay stone', SELL_TRIP, 'sell marble', SELL_BACK]);
+    assert.match(text(page), /標記 1 件/);
+    assert.deepEqual(game.secured, ['inlay stone']);
+  } finally { page.close(); }
+});
+
+ui('classify: give gets no 你給, so it stops with an alert and never goes to sell', async () => {
+  const { page, game } = await appraisePage({ ...JUNK, giveFail: true }, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => alerts(page).length === 1, 6000), text(page));
+    assert.match(text(page), /給小號.*錮元石/);
+    await sleep(200);
+    assert.equal(sentCount(game, SELL_TRIP), 0);
+    assert.equal(soldCommands(game).length, 0);
+  } finally { page.close(); }
+});
+
+ui('sell: sell gets no 賣掉, so it stops with an alert and does not walk back', async () => {
+  const { page, game } = await appraisePage({ ...JUNK, sellFail: true }, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => alerts(page).length === 1, 6000), text(page));
+    assert.match(text(page), /賣.*彈珠/);
+    await sleep(200);
+    assert.equal(sentCount(game, SELL_BACK), 0);
+    noSellAll(game);
+  } finally { page.close(); }
+});
+
+ui('sell: the merchant route comes from the settings', async () => {
+  const { page, game } = await appraisePage({ ...JUNK, map: true }, { ...ALT, 'appraiseSettings@小明': { sellTrip: 'run 4e', sellBack: 'run 4w' } });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.log.slice(-3), ['run 4e', 'sell marble', 'run 4w']);
+  } finally { page.close(); }
+});
+
+ui('sell: nothing to sell, so the merchant is not visited and the summary has no sold part', async () => {
+  const { page, game } = await appraisePage({ count: 1, prizeRaw: ['一顆錮元石'], items: { before: [BARLEY_ITEM, objects(1)], after: [BARLEY_ITEM, stone(1)] } }, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /給小號 1 件/.test(text(page)), 4000), text(page));
+    assert.equal(sentCount(game, SELL_TRIP), 0);
+    assert.doesNotMatch(text(page), /賣/);
   } finally { page.close(); }
 });
