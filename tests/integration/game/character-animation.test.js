@@ -499,7 +499,7 @@ test('補畫的怪物與具名對手使用第二張圖集，具名角色優先�
   dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
   const player = dom.window.CatworldCharacterAnimation.attach(dom.window.document.body, 'hero.png', 'monsters.png', 'monsters-extra.png');
   const enemy = dom.window.document.querySelector('.cw-enemy');
-  for (const [name, kind] of [['野狗','dog'],['巨蝙蝠','bat'],['bat','bat'],['腐屍','zombie'],['沼澤腐屍','zombie'],['藍蜘','spider'],['夜梟','owl'],['狂巨鼠','rat'],
+  for (const [name, kind] of [['野狗','dog'],['巨蝙蝠','bat'],['bat','bat'],['腐屍','zombie'],['沼澤腐屍','zombie'],['藍蜘','spider'],['炎蛛','spider'],['夜梟','owl'],['狂巨鼠','rat'],
     ['第四代全真弟子','junior-disciple'],['第三代全真弟子','senior-disciple'],['回族戰士','warrior'],['蒙古兵','mongol'],['蒙古王子 霍都','huodu'],['襄陽守軍 大隊長','captain']]) {
     player.render({combat:true,opponent:{name}});
     assert.equal(enemy.dataset.kind, kind, name);

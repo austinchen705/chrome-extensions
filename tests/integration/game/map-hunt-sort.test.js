@@ -668,7 +668,8 @@ const viaPage = settings => sortPage({ tripCommand: 'go', sortViaAppraise: 'on',
 // 背包：鑑定前有一件無名手套，identify all 之後換成鑑定出的黑羽長風鎧；noBlock＝identify all 沒有印鑑定結果
 const viaScript = (page, state) => command => {
   if (command === 'i') {
-    const bag = state.identified ? [`    ${ARMOR}(black armor) [view][wear]`, '    普洱茶(puer tea)'] : ['    普洱茶(puer tea)', '    無名手套(unknown hands)'];
+    // 普洱茶一直是標記過的，鑑定出的鎧 secure 之後也標記，所以沒有東西要 sell all
+    const bag = state.identified ? [`    ${state.secured.length ? '* ' : ''}${ARMOR}(black armor) [view][wear]`, '    * 普洱茶(puer tea)'] : ['    * 普洱茶(puer tea)', '    無名手套(unknown hands)'];
     say(page, `你身上帶著下列這些東西( 載重 ${state.load}% ):\n${bag.join('\n')}`);
     return true;
   }
@@ -690,7 +691,7 @@ ui('sort via appraise: over the limit it goes, runs the appraise flow, marks the
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 15000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'gc', 'i', 'go', 'i', IDENTIFY_TRIP, 'push 櫃子', 'identify all', IDENTIFY_BACK, 'i', 'secure black armor', 'back', 'i']);
+    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'gc', 'i', 'go', 'i', IDENTIFY_TRIP, 'push 櫃子', 'identify all', IDENTIFY_BACK, 'i', 'secure black armor', 'i', 'back', 'i']);
     assert.deepEqual(state.secured, ['black armor']);
     assert.equal(alerts(page).length, 0);
     assert.match(await huntLog(page), /整理 用 waiter 鑑定流程：鑑定出 1 件裝備；沒設小號，標記 1 件留在身上/);
@@ -707,7 +708,7 @@ ui('sort via appraise: sorting after every round goes, appraises, then stops wit
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完、整理完，已停止/.test(huntText(page)), 15000), huntText(page));
-    assert.deepEqual(game.log.slice(game.log.indexOf('go')), ['go', 'i', IDENTIFY_TRIP, 'push 櫃子', 'identify all', IDENTIFY_BACK, 'i', 'secure black armor']);
+    assert.deepEqual(game.log.slice(game.log.indexOf('go')), ['go', 'i', IDENTIFY_TRIP, 'push 櫃子', 'identify all', IDENTIFY_BACK, 'i', 'secure black armor', 'i']);
     assert.equal(alerts(page).length, 0, 'a normal end, no alert');
     assert.equal(await hunting(page), false);
   } finally {

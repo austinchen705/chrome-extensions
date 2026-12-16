@@ -70,7 +70,7 @@ const ENEMIES = [
   ['dog', /野狗|\bdog\b/i, 0, 1],
   ['bat', /蝙蝠|\bbat\b/i, 1, 1],
   ['zombie', /腐屍|\bzombie\b|\bmarsh body\b/i, 2, 1],
-  ['spider', /藍蜘|蜘蛛|\bspider\b/i, 3, 1],
+  ['spider', /藍蜘|蜘蛛|炎蛛|\bspider\b/i, 3, 1],
   ['owl', /夜梟|貓頭鷹|\bowl\b/i, 4, 1],
   ['rat', /巨鼠|老鼠|\brat\b/i, 5, 1],
   ['wolf', /野狼|灰狼|白狼|黑狼|\bwolf\b/i, 0],

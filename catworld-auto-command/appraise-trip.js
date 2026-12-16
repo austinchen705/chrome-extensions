@@ -24,7 +24,7 @@ const UNKNOWN_OBJECT = 'unknown object';
 const HERB_ID = 'unknown herb'; // 一律給小號
 const GIVE_REPLY = /你給/;
 const SECURE_REPLY = /標記完成/;
-const SELL_REPLY = /你把.+賣掉/;
+const SELL_REPLY_ALL = /你把.+?賣掉/g;
 const REPLY_MS = 15000; // 送出鑑定或給糌粑後最久等這麼久的回應
 const STEP_MS = 120000; // 一段路線的巨集最久等這麼久才送完
 const QUIET_MS = 1000; // 路線送完後，再等這麼久沒有新輸出才算走到
@@ -70,7 +70,7 @@ function helpSteps(rawSettings, context = {}) {
   say('設定在哪裡：各段路線在設定頁「設定」分頁 →「去鑑定」（改了就存，下次按「鑑定」生效）');
   say('小號的英文 ID、整理時一律給小號的物品：「地圖巡怪」→「負重與自動整理」');
   say(`補氣指令：「地圖巡怪」→「補氣與安全」的「${healField}」（依目前的補氣方式）`);
-  say('站在 waiter 按「鑑定」，先送 i 看背包；沒有無名裝備也沒有無名物品就結束，一步都不走', 'i');
+  say('站在 waiter 按「鑑定」，先送 i 看背包；沒有無名裝備也沒有無名物品就跳過鑑定，直接給小號、賣', 'i');
   walk('有無名裝備：走到高級鑑定師', settings.identifyTrip);
   say('路線最後鑑定身上全部無名裝備', 'identify all');
   walk('走回 waiter', settings.identifyBack);
@@ -81,7 +81,7 @@ function helpSteps(rawSettings, context = {}) {
   say('逐件鑑定，每件等衰老頭回應', 'treasure unknown object');
   say('衰老頭不肯鑑定就給糌粑（一趟一次），再鑑同一件', 'give oldman barley');
   walk('走回 waiter', settings.oldmanBack);
-  say('再看一次 i，只處理這一趟新出現的東西：好裝備（照裝備比較）、有功能的物品與鑲嵌物留下，其餘裝備與雜物賣掉；查不到去留的雜物留在身上並提醒', 'i');
+  say('再看一次 i，只處理這一趟新出現的東西：好裝備（照裝備比較）、有功能的物品與鑲嵌物留下，其餘裝備與雜物（含查不到去留的）賣掉', 'i');
   const always = [...new Map([HERB_ID, ...giveIds].map(id => [id.toLowerCase(), id])).values()];
   say(`一律給小號：${always.join('、')}`);
   if (altId) {
@@ -92,8 +92,8 @@ function helpSteps(rawSettings, context = {}) {
   } else {
     say('沒設小號（到「地圖巡怪」→「負重與自動整理」填「小號的英文 ID」），留下的東西用 secure 標記留在身上', 'secure <ref>');
   }
-  walk('不留的裝備與販賣品：走到商人', settings.sellTrip);
-  say('逐件賣', 'sell <ref>');
+  walk('身上還有沒 secure 的東西：走到商人', settings.sellTrip);
+  say('全部賣掉（只有 secure 過的、穿著的不會賣；原本就帶著沒 secure 的也會賣）', 'sell all');
   walk('走回 waiter', settings.sellBack);
   say(`氣：每段路出發前要 步數 × ${QI_PER_STEP} 的氣，氣的上限不夠就停止`);
   const heal = String(healCommand ?? '').trim();
@@ -282,7 +282,7 @@ function create(deps) {
   }
 
   // 新出現的東西各自去留：裝備（identify all 的「此物名曰」區塊）看巡怪整理的 keepers，雜物（衰老頭鑑定的結果）看無名物品表有沒有功能或鑲嵌效果；
-  // 回 Map(key → 'keep' | 'sell' | 'unknown')，兩邊都對不到或表上查不到的是 unknown
+  // 回 Map(key → 'keep' | 'sell' | 'unknown')，兩邊都對不到或表上查不到的是 unknown；只有 keep 會給小號，其餘留給 sell all
   async function judge(lines) {
     const verdicts = new Map();
     const blocks = globalThis.CatworldZapEquipment.parseEquipmentBlocks(identifyText);
@@ -308,7 +308,7 @@ function create(deps) {
     return verdicts;
   }
 
-  // 鑑定完回到 waiter 後：再看一次背包找出這一趟新出現的東西，要留的給小號（沒小號 secure），要賣的賣給商人；回傳 { moved, warned }
+  // 鑑定完回到 waiter 後：再看一次背包找出這一趟新出現的東西，要留的給小號（沒小號 secure），身上還有沒標記的就到商人 sell all；回傳 { given, marked, sold }
   async function dispose(settings, origin, before, token) {
     const { altId, giveIds } = await deps.giveSettings();
     alive(token);
@@ -322,8 +322,6 @@ function create(deps) {
     const verdicts = await judge(fresh);
     alive(token);
     const safe = id => { if (!deps.safeId(id)) throw new Failure(`物品 ID「${id}」不能放進指令`); return id; };
-    const sells = text => newItems(before, text).filter(line => !isAlways(line) && verdicts.get(line.key) === 'sell')
-      .flatMap(line => Array.from({ length: line.take }, () => ({ command: `sell ${safe(line.ref)}`, name: nameKey(line.name) })));
 
     // 給小號：有 ref 的（要留的新東西）從背包後面往前送，同一行多件送該件數次；一律給的 ID 每件給一次、都用單純的 ID；沒小號就逐行 secure
     const Parse = globalThis.CatworldHuntParse;
@@ -343,20 +341,21 @@ function create(deps) {
       await perform(gives, altId ? GIVE_REPLY : SECURE_REPLY, altId ? '給小號' : '標記', token);
       if (altId && settings.altBack) { say('回 waiter'); await route(settings.altBack, token); }
       if (moved) await checkOrigin(origin, token);
-      if (altId) { after = await deps.ask('i'); alive(token); }
+      after = await deps.ask('i');
+      alive(token);
     }
-    const selling = sells(after);
-    if (selling.length) {
+    // 賣：身上還有沒標記、沒穿著的東西就走到商人送一次 sell all（只有 secure 過的不會賣，表上查不到的雜物與原本就帶著的也一起賣）
+    let sold = 0;
+    if (Parse.parseInventory(after).some(item => !item.marked && !item.worn)) {
       say('走到商人');
       await route(settings.sellTrip, token);
-      say(`賣（${selling.length} 件）`);
-      await perform(selling, SELL_REPLY, '賣', token);
+      say('賣（sell all）');
+      sold = (await route('sell all', token)).match(SELL_REPLY_ALL)?.length ?? 0;
       say('回 waiter');
       await route(settings.sellBack, token);
       await checkOrigin(origin, token);
     }
-    const warned = [...new Set(fresh.filter(line => verdicts.get(line.key) === 'unknown').map(line => nameKey(line.name)))];
-    return { given: altId ? gives.length : 0, marked: altId ? 0 : gives.length, sold: selling.length, warned };
+    return { given: altId ? gives.length : 0, marked: altId ? 0 : gives.length, sold };
   }
 
   async function trip(token) {
@@ -369,7 +368,6 @@ function create(deps) {
     if (globalThis.CatworldHuntParse.parseLoad(inventory) === null) throw new Failure('讀不到背包：送了 i 但沒有看到載重那一行');
     const count = countUnknownObjects(inventory);
     const equipment = unknownEquipment(inventory).length;
-    if (!count && !equipment) { state = null; say('沒有要鑑定的'); return; }
     let identified = 0;
     if (equipment) identified = await identifyEquipment(settings, origin, token);
     if (count) {
@@ -384,8 +382,8 @@ function create(deps) {
     if (done.given) parts.push(`給小號 ${done.given} 件`);
     if (done.marked) parts.push(`沒設小號，標記 ${done.marked} 件留在身上`);
     if (done.sold) parts.push(`賣 ${done.sold} 件`);
-    if (done.warned.length) parts.push(`查不到去留的留在身上（沒給也沒賣）：${done.warned.join('、')}`);
-    say(parts.join('；'), done.warned.length || done.marked ? 'warn' : '');
+    if (!parts.length) parts.push('沒有要鑑定的，也沒有要給或要賣的');
+    say(parts.join('；'), done.marked ? 'warn' : '');
   }
 
   // 高級鑑定師：去程送 identify all，從送出起抓輸出，靜止才算結束；輸出存在 identifyText；回程；回傳鑑定出幾件

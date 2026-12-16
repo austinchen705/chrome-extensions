@@ -123,7 +123,7 @@ test('helpSteps: with the default settings every route shows its steps and the q
 test('helpSteps: lists the commands the trip sends', () => {
   const commands = defaultHelp().map(step => step.command);
   ['i', 'identify all', 'buy 6', 'treasure unknown object', 'give oldman barley'].forEach(command => assert.ok(commands.includes(command), command));
-  assert.ok(defaultHelp().some(step => /sell/.test(step.command ?? '')), 'sell');
+  assert.ok(defaultHelp().some(step => /sell all/.test(step.command ?? '')), 'sell all');
 });
 
 test('helpSteps: an empty altTrip says the alt stands at the waiter; a filled one lists the way there and back with steps and qi', () => {
