@@ -432,30 +432,47 @@ function create(deps) {
     await checkOrigin(origin, token);
   }
 
-  function fail(reason) {
+  // alerting＝false：失敗只寫面板、取消巨集，不響去鑑定自己的警報（巡怪整理用，由巡怪的警報負責）
+  function fail(reason, alerting = true) {
     state = null;
     say(reason, 'error');
     deps.cancel();
-    deps.alert(reason);
+    if (alerting) deps.alert(reason);
   }
 
-  async function start() {
-    if (state) return false;
+  // 跑一趟；回 null＝已經在跑；否則 { ok, reason }（成功的 reason 是結束摘要，失敗與停止的 reason 是原因）
+  async function execute(alerting) {
+    if (state) return null;
     const token = {};
     state = token;
     results = [];
     identifyText = '';
     say('開始');
+    let outcome = { ok: false, reason: '已停止' };
     try {
       await trip(token);
+      outcome = { ok: true, reason: last.text };
     } catch (error) {
-      if (error instanceof Failure) { if (state === token) fail(error.message); }
-      else if (!(error instanceof Cancelled)) { if (state === token) fail(`去鑑定出錯：${error.message}`); }
+      if (error instanceof Failure) { if (state === token) fail(error.message, alerting); outcome = { ok: false, reason: error.message }; }
+      else if (!(error instanceof Cancelled)) { const reason = `去鑑定出錯：${error.message}`; if (state === token) fail(reason, alerting); outcome = { ok: false, reason }; }
     } finally {
       if (state === token) state = null;
       deps.notify();
     }
-    return true;
+    return outcome;
+  }
+
+  async function start() {
+    return (await execute(true)) !== null;
+  }
+
+  // 巡怪整理用：不響去鑑定自己的警報，結果交給呼叫端；面板的狀態文字清掉（結束後面板顯示巡怪自己的文字，不留舊的去鑑定結果）
+  async function runFor() {
+    const outcome = await execute(false);
+    if (!outcome) return { ok: false, reason: '去鑑定正在進行中' };
+    last = { text: '', level: '' };
+    deps.notify();
+    return outcome;
   }
 
   // 停止：之後不再送任何指令（進行中的巨集一併取消）
@@ -468,7 +485,7 @@ function create(deps) {
 
   const on = () => state !== null;
   const status = () => ({ on: on(), ...last });
-  return { start, stop, on, status, results: () => results.slice(), identifyText: () => identifyText };
+  return { start, stop, runFor, on, status, results: () => results.slice(), identifyText: () => identifyText };
 }
 
 globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, unknownEquipment, hasBarley, classifyAppraisal, newItems, routeSteps, helpSteps, create };

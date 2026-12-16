@@ -2195,6 +2195,9 @@ hunt = CatworldMapHunt.create({
   scholarBusy: () => scholarFlow.state !== 'idle',
   ask: askGame,
   keepers: keepEquipment,
+  // 整理選「用 waiter 鑑定流程」：同一個去鑑定引擎跑一趟（不響它自己的警報，失敗由巡怪警報）；巡怪停止時一起停它
+  appraise: () => appraise.runFor(),
+  appraiseStop: () => appraise.stop(),
   npcs: huntNpcs,
   learnNpc: learnHuntNpc,
   // 遊戲的冷卻條（#perform 特攻、#busy 忙碌）：伺服器送 GMCP cooldown 時，遊戲 web.js 的 cooldown() 把元素的 innerHTML 換成一個新的子 div，

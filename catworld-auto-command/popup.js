@@ -1593,6 +1593,37 @@ CatworldMapHunt.FIELDS.forEach(item => {
   }
   if (verifyMessage) cell.append(verifyMessage);
   if (suggestList) cell.append(suggestList);
+  // 「用 waiter 鑑定流程」旁的「?」：展開去鑑定每一步會做什麼，和面板「鑑定」旁的說明同一份（CatworldAppraise.helpSteps），讀目前的去鑑定設定與巡怪設定
+  if (item.key === 'sortViaAppraise') {
+    const help = document.createElement('button');
+    help.type = 'button';
+    help.className = 'hhelp';
+    help.textContent = '?';
+    help.title = '去鑑定會做什麼';
+    const steps = document.createElement('ol');
+    steps.className = 'hint tight hhelp-list';
+    steps.hidden = true;
+    help.addEventListener('click', () => {
+      if (!steps.hidden) { steps.hidden = true; return; }
+      const list = CatworldAppraise.helpSteps(appraiseSettings, {
+        altId: huntSettings.altId, giveIds: CatworldMapHunt.giveList(huntSettings), healMode: huntSettings.healMode,
+        healCommand: huntSettings.healMode === 'eat' ? huntSettings.eatCommand : huntSettings.restCommand,
+      });
+      steps.replaceChildren(...list.map(step => {
+        const line = document.createElement('li');
+        line.append(step.text);
+        if (step.steps) line.append(`（${step.steps} 步，出發前要 ${step.qi} 氣）`);
+        if (step.command) {
+          const code = document.createElement('code');
+          code.textContent = step.command;
+          line.append('：', code);
+        }
+        return line;
+      }));
+      steps.hidden = false;
+    });
+    cell.append(help, steps);
+  }
   const box = huntGroups[item.group].fields;
   if (!item.row) { box.append(cell); return; }
   // 同一個 row 的欄位排同一列（例如門檻與指令）

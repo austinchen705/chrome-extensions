@@ -144,13 +144,14 @@ const FIELDS = [
   { key: 'loadAlwaysPercent', group: 'sort', show: s => s.loadMaxPercent > 0, label: '負重到 % 以上就每間都看', hint: '上一次看到的負重到這條線就改回每間都看，免得超重撿不了屍體；0＝不用', type: 'number', default: 80, min: 0, max: 100 },
   { key: 'sortAfterRound', group: 'sort', label: '巡完一輪就整理', hint: '開＝每巡完一輪（跨區是整條路線）都去整理，不管負重多少：先走到可 ride 的格子，送前往整理處的指令、鑑定、標記、賣完，不送回程指令，直接送待命指令等重生。沒開「巡完一輪後等下一個重生」時，整理完就停止（這一輪什麼都沒處理就不整理）', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'overloadAction', group: 'sort', show: s => s.loadMaxPercent > 0, label: '負重超標時', hint: '整理＝照下面的設定去整理再回來；停止巡怪＝直接停止並警報，不整理（例如在謎宮裡走不了固定路線，停下來自己騎車去整理）', type: 'select', options: [['sort', '整理'], ['stop', '停止巡怪']], default: 'sort' },
-  { key: 'tripCommand', group: 'sort', show: sorting, label: '前往整理處的指令／巨集', hint: '路線、鑑定全寫在這裡，最後停在能 sell all 的地方；不要自己寫 sell all。前往與回程至少填一個才走自動整理；可用 ; 與 @等待。這一區有記可 ride 的格子時，會先走到最近的一格才送', type: 'text', default: '', required: s => roundSorting(s) && !s.tripCommand },
-  { key: 'sortKeep', group: 'sort', show: sorting, label: '鑑定完留不留好裝備', hint: '留＝好的 secure 或 give 給小號再賣其餘；全賣＝不看背包直接 sell all，只有你自己 secure 過的不會賣', type: 'select', options: [['keep', '留好裝備'], ['none', '全賣，不留']], default: 'keep' },
+  { key: 'sortViaAppraise', group: 'sort', show: sorting, label: '用 waiter 鑑定流程', hint: '開＝整理改成「前往指令（從巡怪區走到 waiter）→ 去鑑定流程（鑑定無名裝備、無名物品，好的給小號、其餘逐件賣，最後回 waiter）→ 回程指令（從 waiter 回巡怪區）」，不送 sell all、不看「鑑定完留不留好裝備」；路線在上方「去鑑定」區塊設定，小號 ID、一律給小號的物品與補氣指令讀這裡的設定。巡完一輪的整理也一樣，整理完不送回程', type: 'select', options: ON_OFF, default: 'off' },
+  { key: 'tripCommand', group: 'sort', show: sorting, label: '前往整理處的指令／巨集', hint: '路線、鑑定全寫在這裡，最後停在能 sell all 的地方；不要自己寫 sell all。前往與回程至少填一個才走自動整理；可用 ; 與 @等待。這一區有記可 ride 的格子時，會先走到最近的一格才送。開了「用 waiter 鑑定流程」時只寫從巡怪區走到 waiter 的路線（不寫鑑定、不寫 sell all）', type: 'text', default: '', required: s => roundSorting(s) && !s.tripCommand },
+  { key: 'sortKeep', group: 'sort', show: s => sorting(s) && s.sortViaAppraise !== 'on', label: '鑑定完留不留好裝備', hint: '留＝好的 secure 或 give 給小號再賣其餘；全賣＝不看背包直接 sell all，只有你自己 secure 過的不會賣', type: 'select', options: [['keep', '留好裝備'], ['none', '全賣，不留']], default: 'keep' },
   { key: 'giveItems', group: 'sort', show: sorting, label: '整理時一律給小號的物品', hint: '填物品英文 ID，例如 unknown herb、unknown object（用、或逗號分開）；每件給一次，背包寫幾株／幾個就給幾次；沒填小號 ID 就 secure 留在身上；全賣模式也會先給', type: 'text', default: '' },
-  { key: 'altId', group: 'sort', show: s => sorting(s) && (s.sortKeep !== 'none' || giveList(s).length > 0), label: '小號的英文 ID', hint: '好東西 give 給它；不填就只用 secure 標記留在身上', type: 'text', default: '' },
+  { key: 'altId', group: 'sort', show: s => sorting(s) && (s.sortViaAppraise === 'on' || s.sortKeep !== 'none' || giveList(s).length > 0), label: '小號的英文 ID', hint: '好東西 give 給它；不填就只用 secure 標記留在身上', type: 'text', default: '' },
   { key: 'sortLookMinSec', group: 'sort', show: sorting, row: 'sortLook', label: '賣完後停留（秒）最短', hint: 'sell all 之後不馬上回去，先停一會、中間送一次 i 看看身上的裝備，像人在整理；0～0＝賣完馬上回去', type: 'number', default: 20, min: 0, max: 300 },
   { key: 'sortLookMaxSec', group: 'sort', show: sorting, row: 'sortLook', label: '最長（秒）', hint: '每次在最短與最長之間隨機', type: 'number', default: 60, min: 0, max: 300 },
-  { key: 'returnCommand', group: 'sort', show: sorting, label: '回到巡怪地圖的指令／巨集', hint: '回來後要在原本這一區才會繼續', type: 'text', default: '' },
+  { key: 'returnCommand', group: 'sort', show: sorting, label: '回到巡怪地圖的指令／巨集', hint: '回來後要在原本這一區才會繼續。開了「用 waiter 鑑定流程」時寫從 waiter 回巡怪區的路線', type: 'text', default: '' },
   { key: 'sortPerHour', group: 'sort', show: sorting, label: '每小時最多整理幾次', hint: '超過就停止並警報', type: 'number', default: 6, min: 1, max: 60 },
   { key: 'loopRounds', group: 'rounds', label: '巡完一輪後等下一個重生', hint: '關＝巡完就停', type: 'select', options: ON_OFF, default: 'on' },
   { key: 'standbyCommand', group: 'rounds', show: s => s.loopRounds === 'on', label: '巡完一輪後的待命指令', hint: '可空；這一區有記可 ride 的格子時，會先走到最近的一格才送。把你帶離巡怪地圖的（例如 ride 回城），要填下面的「回到巡怪區的指令」', type: 'text', default: '' },
@@ -189,7 +190,7 @@ const GROUPS = [
   { id: 'fight', title: '戰鬥', summary: s => { const opener = s.fightCommand && s.fightCommand !== 'fight' ? `開打用 ${s.fightCommand}｜` : ''; return full(s) ? `完整｜${opener}不想打用 ${s.killCommand}｜補刀用 ${s.finishCommand}｜逾時 ${s.fightTimeoutSec} 秒` : `只下 fight｜${opener}逾時 ${s.fightTimeoutSec} 秒`; } },
   { id: 'special', title: '特攻', summary: s => (s.specialCommand ? `${s.specialCommand}，至少隔 ${s.specialIntervalSec} 秒` : '沒填') },
   { id: 'heal', title: '補氣與安全', summary: s => [eatMode(s) ? `吃藥 ${s.eatCommand || '（沒填）'} <${s.eatBelow}%` : `自己回 <${s.restBelow}%`, `回家 ${s.homeCommand || '（沒填）'}`, ...TOP_UPS.map(item => (s[`${item.key}Command`] && s[`${item.key}Below`] > 0 ? `${item.name} <${s[`${item.key}Below`]}%` : '')), s.poisonCommand ? `解毒 ${s.poisonCommand}` : ''].filter(Boolean).join('｜') },
-  { id: 'sort', title: '負重與自動整理', summary: s => (sorting(s) ? (s.overloadAction === 'stop' ? `>${s.loadMaxPercent}% 停止巡怪` : `>${s.loadMaxPercent}% 整理｜${s.sortKeep === 'none' ? '全賣' : '留好裝備'}`) : '不檢查') },
+  { id: 'sort', title: '負重與自動整理', summary: s => (sorting(s) ? (s.overloadAction === 'stop' ? `>${s.loadMaxPercent}% 停止巡怪` : `>${s.loadMaxPercent}% 整理｜${s.sortViaAppraise === 'on' ? 'waiter 鑑定流程' : s.sortKeep === 'none' ? '全賣' : '留好裝備'}`) : '不檢查') },
   { id: 'rounds', title: '輪與重生', summary: s => [s.loopRounds === 'on' ? '等重生' : '巡完就停', s.chain === 'on' ? '跨區' : '', s.stopBeforeSpawnSec > 0 ? `重生前 ${s.stopBeforeSpawnSec} 秒停打` : ''].filter(Boolean).join('｜') },
   { id: 'human', title: '擬人化', summary: s => (s.humanize === 'on' ? (s.restReturnCommand ? '開' : '開｜沒填回程指令，不會掛機休息') : '關') },
   { id: 'scholar', title: '六脈神劍', summary: s => `找書生時間窗 ${s.scholarWindowSec} 秒${s.scholarBags ? `｜袋子 ${s.scholarBags}` : ''}` },
@@ -492,6 +493,7 @@ function create(deps) {
     unwatch = null;
     was?.fight?.resolve('stopped');
     was?.wake?.();
+    if (was?.sortStage === 'appraise') deps.appraiseStop?.();
     note = reason + skippedNote(was?.skipped ?? []) + fixedNote(was?.fixed ?? []);
     deps.dropQueue();
     if (alert && was) deps.alert(reason);
@@ -1708,7 +1710,7 @@ function create(deps) {
   // 跨區時這一區有填自己的整理回程指令就用它，沒填用原本的
   const sortReturn = settings => state.chain?.areas[state.chain.index].sortReturn || settings.returnCommand;
   const sortConfigured = settings => Boolean(settings.tripCommand || sortReturn(settings));
-  const SORT_PHASE_TEXT = { trip: '前往整理處與鑑定', inventory: '看背包', keep: '標記或轉給小號', sell: '賣東西', look: '賣完看一下裝備', back: '回到巡怪地圖' };
+  const SORT_PHASE_TEXT = { trip: '前往整理處與鑑定', inventory: '看背包', keep: '標記或轉給小號', sell: '賣東西', look: '賣完看一下裝備', appraise: '去鑑定流程', back: '回到巡怪地圖' };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const SORT_REPLY = { secure: /標記完成/, give: /你給/ };
   // 送一個指令／巨集並等它送完；null＝巡怪已經停了或換了一次，false＝等太久
@@ -1737,6 +1739,31 @@ function create(deps) {
     if (state.sortTimes.length >= settings.sortPerHour) { fail(`一小時內已經整理 ${state.sortTimes.length} 次，超過上限 ${settings.sortPerHour}，已停止`); return; }
     if (settings.altId && !SAFE_ID.test(settings.altId)) { fail(`小號 ID「${settings.altId}」不合法（只能英文、數字、空白、底線、點、單引號、連字號），已停止`); return; }
     state.sortTimes.push(now);
+    // 整理做完之後：巡完一輪的整理交給 then；負重整理送回程指令、等回到這一區、設 sorted 與 loadDue
+    const wrapUp = async () => {
+      if (then) {
+        record('-', '整理', '巡完一輪的整理做完，不回程');
+        state.sortStage = null;
+        then();
+        return;
+      }
+      stage('back');
+      const back = await runStep(sortReturn(settings), token);
+      if (back === null) return;
+      if (!back) { fail('回程的指令沒有送完，已停止'); return; }
+      // 回到這一區才繼續（地圖捲動可能慢，多等一會）
+      const inArea = () => deps.room()?.startsWith(`${state.area}/`);
+      for (let waited = 0; waited <= 2 * MOVE_TIMEOUT_TICKS && !inArea(); waited += 1) {
+        await pause(TICK_MS);
+        if (state !== token) return;
+      }
+      if (!inArea()) { fail(`整理完回程後不在 ${state.area} 這一區（目前 ${deps.room() ?? '讀不到房間'}），已停止`); return; }
+      state.sorted = true;
+      state.loadDue = true;
+      state.phase = 'plan';
+      state.sortCount += 1;
+      deps.notify();
+    };
     try {
       // 前往指令跑完前印出的輸出都抓下來（鑑定的裝備區塊在裡面）：好幾個地方要鑑定時，路線與鑑定指令全寫在前往指令裡
       let captured = '';
@@ -1750,6 +1777,16 @@ function create(deps) {
         await pause(SORT_QUIET_MS);
       } finally { unwatchOut(); }
       if (ok === null || state !== token) return;
+      // 用 waiter 鑑定流程：前往指令把人帶到 waiter，之後的鑑定、給小號、賣都交給去鑑定引擎，成功才回程（或交給 then）
+      if (settings.sortViaAppraise === 'on') {
+        stage('appraise');
+        const result = await deps.appraise();
+        if (state !== token) return;
+        record('-', '整理', `用 waiter 鑑定流程${result.ok ? '' : ' 失敗'}：${result.reason}`);
+        if (!result.ok) { fail(`整理（waiter 鑑定流程）失敗：${result.reason}`); return; }
+        await wrapUp();
+        return;
+      }
       // 全賣模式：不看背包、不標記、不轉給小號，鑑定完直接 sell all（已手動標記的仍不會賣）
       let keep = [];
       const giveIds = giveList(settings);
@@ -1814,28 +1851,7 @@ function create(deps) {
         await pause(lookMs - before);
         if (state !== token) return;
       }
-      if (then) {
-        record('-', '整理', '巡完一輪的整理做完，不回程');
-        state.sortStage = null;
-        then();
-        return;
-      }
-      stage('back');
-      ok = await runStep(sortReturn(settings), token);
-      if (ok === null) return;
-      if (!ok) { fail('回程的指令沒有送完，已停止'); return; }
-      // 回到這一區才繼續（地圖捲動可能慢，多等一會）
-      const inArea = () => deps.room()?.startsWith(`${state.area}/`);
-      for (let waited = 0; waited <= 2 * MOVE_TIMEOUT_TICKS && !inArea(); waited += 1) {
-        await pause(TICK_MS);
-        if (state !== token) return;
-      }
-      if (!inArea()) { fail(`整理完回程後不在 ${state.area} 這一區（目前 ${deps.room() ?? '讀不到房間'}），已停止`); return; }
-      state.sorted = true;
-      state.loadDue = true;
-      state.phase = 'plan';
-      state.sortCount += 1;
-      deps.notify();
+      await wrapUp();
     } catch {
       fail('整理時出錯，已停止');
     }

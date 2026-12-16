@@ -660,3 +660,97 @@ ui('ride: under the danger line while scanning it walks to the ride room first',
     page.close();
   }
 });
+
+// ---- 整理改走 waiter 鑑定流程（sortViaAppraise）：前往 → 去鑑定（i、identify all、i、secure…）→ 回程 ----
+const IDENTIFY_TRIP = 'run e 5n 2o se t 2e nd 3n t 6s e 2n';
+const IDENTIFY_BACK = 'run w 5n o 3s su 2w o nw 2t 5s w';
+const viaPage = settings => sortPage({ tripCommand: 'go', sortViaAppraise: 'on', ...settings });
+// 背包：鑑定前有一件無名手套，identify all 之後換成鑑定出的黑羽長風鎧；noBlock＝identify all 沒有印鑑定結果
+const viaScript = (page, state) => command => {
+  if (command === 'i') {
+    const bag = state.identified ? [`    ${ARMOR}(black armor) [view][wear]`, '    普洱茶(puer tea)'] : ['    普洱茶(puer tea)', '    無名手套(unknown hands)'];
+    say(page, `你身上帶著下列這些東西( 載重 ${state.load}% ):\n${bag.join('\n')}`);
+    return true;
+  }
+  if (command === 'identify all') {
+    state.identified = true;
+    say(page, state.noBlock ? '馬鑑定師說道：您身上沒有無名物。' : blockOf(ARMOR));
+    return true;
+  }
+  if (command.startsWith('secure ')) { state.secured.push(command.slice(7)); say(page, '標記完成。'); return true; }
+  if (command === 'back') state.load = 20;
+  return false;
+};
+
+ui('sort via appraise: over the limit it goes, runs the appraise flow, marks the good armor, comes back, and sends neither sell all nor the old secure flow', async () => {
+  const page = await viaPage();
+  try {
+    const state = sortState();
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: viaScript(page, state) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 15000), huntText(page));
+    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'gc', 'i', 'go', 'i', IDENTIFY_TRIP, 'push 櫃子', 'identify all', IDENTIFY_BACK, 'i', 'secure black armor', 'back', 'i']);
+    assert.deepEqual(state.secured, ['black armor']);
+    assert.equal(alerts(page).length, 0);
+    assert.match(await huntLog(page), /整理 用 waiter 鑑定流程：鑑定出 1 件裝備；標記 1 件/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('sort via appraise: sorting after every round goes, appraises, then stops without the return command', async () => {
+  const page = await viaPage({ loadMaxPercent: 0, sortAfterRound: 'on', returnCommand: 'back' });
+  try {
+    const state = sortState({ load: 40 });
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: viaScript(page, state) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完、整理完，已停止/.test(huntText(page)), 15000), huntText(page));
+    assert.deepEqual(game.log.slice(game.log.indexOf('go')), ['go', 'i', IDENTIFY_TRIP, 'push 櫃子', 'identify all', IDENTIFY_BACK, 'i', 'secure black armor']);
+    assert.equal(alerts(page).length, 0, 'a normal end, no alert');
+    assert.equal(await hunting(page), false);
+  } finally {
+    page.close();
+  }
+});
+
+ui('sort via appraise: when the appraise flow fails the hunt stops with its own alert (one, not two) and does not go back', async () => {
+  const page = await viaPage();
+  try {
+    const state = sortState({ noBlock: true });
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: viaScript(page, state) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => alerts(page).length > 0, 15000), huntText(page));
+    await sleep(300);
+    assert.equal(alerts(page).length, 1);
+    assert.match(alerts(page)[0].reason, /waiter 鑑定流程.*沒有看到鑑定結果/);
+    assert.equal(await hunting(page), false);
+    assert.equal(game.log.includes('back'), false);
+    assert.equal(game.log.includes('secure black armor'), false);
+    assert.match(await huntLog(page), /整理 用 waiter 鑑定流程 失敗/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('sort via appraise: stopping the hunt in the middle of the appraise flow stops the appraise flow too', async () => {
+  const page = await viaPage();
+  try {
+    const state = sortState();
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, ...rest) => (command === 'identify all' ? true : viaScript(page, state)(command, ...rest)) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes(IDENTIFY_TRIP), 15000), huntText(page));
+    click(page, '.hstop');
+    await sleep(500);
+    const sent = game.log.length;
+    await sleep(500);
+    assert.equal(game.log.length, sent, 'nothing is sent after stopping');
+    assert.equal(panelRoot(page).querySelector('.happ').disabled, false, 'the appraise flow is not running any more');
+    assert.equal(game.log.includes('back'), false);
+  } finally {
+    page.close();
+  }
+});

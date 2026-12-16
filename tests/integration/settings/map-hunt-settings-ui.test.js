@@ -814,3 +814,29 @@ ui('tune: the habit rows are suggested from the profile and applying them writes
     dom.window.close();
   }
 });
+
+ui('the waiter appraise option is off by default; on, it hides the keep-good-gear field, shows the alt ID, and its "?" lists the steps from the current settings', async () => {
+  const { dom, doc, store } = await boot({ mapHuntSettings: { loadMaxPercent: 90, sortKeep: 'none', altId: 'alt1' }, appraiseSettings: { identifyTrip: 'run e 3n;push 櫃子;identify all' } });
+  try {
+    assert.equal(field(doc, 'sortViaAppraise').value, 'off');
+    assert.equal(cellOf(doc, 'sortViaAppraise').hidden, false);
+    assert.equal(cellOf(doc, 'sortKeep').hidden, false);
+    assert.equal(cellOf(doc, 'altId').hidden, true, 'sell-everything mode with no items');
+    change(dom, field(doc, 'sortViaAppraise'), 'on');
+    assert.ok(await waitFor(() => store.mapHuntSettings?.sortViaAppraise === 'on'));
+    assert.ok(await waitFor(() => cellOf(doc, 'sortKeep').hidden === true), 'the keep-good-gear field is hidden');
+    assert.equal(store.mapHuntSettings.sortKeep, 'none', 'but kept');
+    assert.equal(cellOf(doc, 'altId').hidden, false, 'the appraise flow gives to the alt');
+    const help = cellOf(doc, 'sortViaAppraise').querySelector('.hhelp');
+    const list = cellOf(doc, 'sortViaAppraise').querySelector('.hhelp-list');
+    assert.equal(list.hidden, true);
+    help.click();
+    assert.ok(await waitFor(() => list.hidden === false && list.querySelectorAll('li').length > 3), 'the steps are shown');
+    assert.match(list.textContent, /run e 3n;push 櫃子;identify all/, 'the identify route comes from the appraise settings');
+    assert.match(list.textContent, /alt1/, 'the alt ID comes from the hunt settings');
+    help.click();
+    assert.equal(list.hidden, true, 'a second click closes it');
+  } finally {
+    dom.window.close();
+  }
+});
