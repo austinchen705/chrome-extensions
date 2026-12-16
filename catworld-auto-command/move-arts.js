@@ -97,6 +97,7 @@ const NAME_PATTERNS = [
   /(\S{1,12})停下腳步，一招一式/d, // 金烏刀法的「X停下腳步，一招一式緩緩在眼前清晰」
   /只見\s*(\S+?)\s*縱聲狂笑/d, // 狂風刀法的「只見X縱聲狂笑～哈哈哈，我領悟了！」
   /只見\s*(\S+?)\s+單手高舉/d, // 飛燕穿雲鞭的「只見X 單手高舉長鞭死命揮舞」
+  /應該是\s*(\S+?\(\w+\))悟出了新/d, // 全真劍法等的「應該是X(id)悟出了新的全真劍招！！」（人名連 id 一起換）
 ];
 // 這些字出現在人名的位置時不是人名（唐門大散手的「一行小字：咱家」是遊戲固定的字，每個人悟都一樣）
 const NOT_NAMES = ['你', '咱家'];
@@ -126,7 +127,10 @@ function anonymise(lines, ownName = '') {
     const markAt = first.findIndex(segment => segment[0].includes(MARK));
     let openAt = -1;
     for (let i = markAt; i >= 0; i -= 1) if (first[i][0].includes('<')) { openAt = i; break; }
-    if (openAt < 0) return null;
+    if (openAt < 0) {
+      const renamed = renameKnown(lines);
+      return renamed.known ? renamed.lines : null;
+    }
     const head = first[openAt][0].slice(0, first[openAt][0].indexOf('<'));
     const tail = first[markAt][0].slice(first[markAt][0].indexOf(MARK));
     return lines.map((line, index) => (index !== at ? line : [
