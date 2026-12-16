@@ -543,7 +543,8 @@ ui('classify: no alt ID in the hunt settings, so it marks with secure on the spo
     press(page);
     assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 6000), text(page));
     assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i', 'secure inlay stone', SELL_TRIP, 'sell marble', SELL_BACK]);
-    assert.match(text(page), /標記 1 件/);
+    assert.match(text(page), /沒設小號，標記 1 件留在身上/);
+    assert.ok(warnColour(page), 'secure instead of giving is a warning');
     assert.deepEqual(game.secured, ['inlay stone']);
   } finally { page.close(); }
 });

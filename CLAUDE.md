@@ -44,7 +44,7 @@
 | 地圖巡怪：負重、自動整理、可 ride 的格子 | `docs/claude/map-hunt-sort.md` | `checkLoad`、`sortOut`、`retreat` |
 | 地圖巡怪：巡怪紀錄、手動紀錄、擬人化 | `docs/claude/map-hunt-log-humanize.md` | `record`、`summaryLines`、`humanize`、手動紀錄、`hunt-profile.js`、`mapHuntProfile` |
 | 地圖巡怪：跨區巡怪 | `docs/claude/map-hunt-chain.md` | `chain`、`map-hunt-chain-ui.js` |
-| 去鑑定（衰老頭鑑定無名物品，面板「鑑定」按鈕） | `docs/claude/appraise-trip.md` | `appraise-trip.js`、`content.js` 的 `appraise`、設定頁「去鑑定」、`appraiseSettings` |
+| 去鑑定（高級鑑定師鑑定無名裝備、衰老頭鑑定無名物品、給小號、逐件賣、氣的檢查、說明頁、巡怪整理的「用 waiter 鑑定流程」） | `docs/claude/appraise-trip.md` | `appraise-trip.js`、`content.js` 的 `appraise`、設定頁「去鑑定」、`appraiseSettings` |
 | 聊天回覆 | `docs/claude/chat-reply.md` | `chat-reply.js` |
 | 劇本對話 | `docs/claude/chat-script.md` | `chat-script*.js`、`tools/*chat-scripts*` |
 | 隨機表情 | `docs/claude/semote.md` | `emote-*.js`、`tools/gen-emote-data.js` |

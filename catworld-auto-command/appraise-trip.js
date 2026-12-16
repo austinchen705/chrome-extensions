@@ -378,10 +378,10 @@ function create(deps) {
     if (equipment) parts.push(`鑑定出 ${identified} 件裝備`);
     if (count) parts.push(`鑑定了 ${results.length} 件：${results.map(result => result.name).join('、')}`);
     if (done.given) parts.push(`給小號 ${done.given} 件`);
-    if (done.marked) parts.push(`標記 ${done.marked} 件`);
+    if (done.marked) parts.push(`沒設小號，標記 ${done.marked} 件留在身上`);
     if (done.sold) parts.push(`賣 ${done.sold} 件`);
     if (done.warned.length) parts.push(`查不到去留的留在身上（沒給也沒賣）：${done.warned.join('、')}`);
-    say(parts.join('；'), done.warned.length ? 'warn' : '');
+    say(parts.join('；'), done.warned.length || done.marked ? 'warn' : '');
   }
 
   // 高級鑑定師：去程送 identify all，從送出起抓輸出，靜止才算結束；輸出存在 identifyText；回程；回傳鑑定出幾件
