@@ -201,7 +201,7 @@ ui('the shop buy names setting shows the default, saves what is typed and keeps 
   try {
     const { doc, store } = page;
     const input = doc.getElementById('shopBuyNames');
-    assert.equal(input.value, '無名物品、無名藥草、不知名藥草');
+    assert.equal(input.value, '無名*、無名物品、不知名藥草、奇形怪狀的物品、老舊物品、特殊物品');
     input.value = ' 包子、狗肉 ';
     input.dispatchEvent(new page.dom.window.Event('change', { bubbles: true }));
     assert.ok(await waitFor(() => store.shopBuyNames === '包子、狗肉'));

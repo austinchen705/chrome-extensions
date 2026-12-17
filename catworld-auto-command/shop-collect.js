@@ -16,10 +16,12 @@ const normalizeMinSilver = value => (Number.isFinite(value) && value >= 0 ? valu
 // 快速購買：list 裡名稱和設定一樣的商品（用、逗號或分號分隔）全部一鍵買（遊戲的 buy 不能帶數量，每個編號 buy 一次）。
 // 名稱清單存 chrome.storage.local.shopBuyNames（字串），缺值用預設；一次最多 BUY_MAX 個編號
 const BUY_NAMES_KEY = 'shopBuyNames';
-const DEFAULT_BUY_NAMES = '無名物品、無名藥草、不知名藥草';
+// 結尾是 * 的名稱比對開頭（「無名*」＝無名鞋、無名杖、無名物品…，沒鑑定的裝備賣出後都叫「無名」加種類）；單獨一個 * 不算
+const DEFAULT_BUY_NAMES = '無名*、無名物品、不知名藥草、奇形怪狀的物品、老舊物品、特殊物品';
 const BUY_MAX = 20;
 const parseNames = (value, fallback) => String(typeof value === 'string' ? value : fallback).split(/[、,，;；\s]+/).filter(Boolean);
 const buyNames = value => parseNames(value, DEFAULT_BUY_NAMES);
+const nameMatcher = names => name => names.some(want => (want.endsWith('*') ? want.length > 1 && name.startsWith(want.slice(0, -1)) : want === name));
 // 自動購買（設定頁的開關 chrome.storage.local.shopAutoBuy，只有 true 才開，預設關；使用者要求「看到就直接買」）：
 // list 全部列完（最後一頁沒有「未完繼續」，翻頁途中送 buy 會被遊戲當成翻頁的輸入）才把購買名單與勾選的鑲嵌物一次買掉，
 // 從大編號買到小編號，同一次 list 只買一次。單件超過 shopAutoBuyMax（單位 S，缺值 100＝1G，0＝不限）或讀不到價格的不自動買，
@@ -30,12 +32,23 @@ const DEFAULT_AUTO_BUY_MAX_SILVER = 100;
 const normalizeAutoBuyMax = value => (Number.isFinite(value) && value >= 0 ? value : DEFAULT_AUTO_BUY_MAX_SILVER);
 const INLAY_OFF_KEY = 'shopInlayOff';
 const LIST_MORE = /未完繼續/;
+// 自動 list（跟著自動購買開關）：看到別人在商人這格賣出要買的東西（購買名單或沒取消勾選的鑲嵌物；只有站在商人那格才看得到別人賣東西，
+// 所以不另外判斷位置），賣完安靜 SELL_QUIET_MS 才送一次 list；這次 list 的「未完繼續」頁自動按 Enter（最多 AUTO_PAGES 頁），
+// 最後一頁照自動購買買下。巡怪、去鑑定、巨集在跑、角色忙碌、驗證碼或真人驗證開著時不送（busy 由 content.js 注入）
+const SOLD = /把([^把\n]+?)賣掉，獲得了/;
+const SELL_QUIET_MS = 3000;
+const AUTO_PAGES = 5;
+const AUTO_LIST_MS = 20000;
+let sellTimer = null;
+let autoList = null; // 自動送出的這次 list：{ until, pages }
+// 這段文字裡別人賣掉的商品名稱（「你把…賣掉」是自己賣的，不算）
+const soldByOthers = text => String(text ?? '').split('\n').map(line => line.replace(/^[>\s]+/, '')).filter(line => !line.startsWith('你')).map(line => SOLD.exec(line)?.[1]).filter(Boolean);
 // 要自動買的：名稱在購買名單，或是沒取消勾選的鑲嵌物。價格在上限內的從大編號排起、最多 BUY_MAX 個（more 是超過的件數），
 // 超過上限或讀不到價格的放 held
 function autoBuyPlan(items, { names = [], inlays = [], off = [], maxSilver = DEFAULT_AUTO_BUY_MAX_SILVER } = {}) {
-  const wanted = new Set([...names, ...inlays.filter(name => !off.includes(name))]);
+  const wanted = nameMatcher([...names, ...inlays.filter(name => !off.includes(name))]);
   const limit = maxSilver > 0 ? maxSilver * 100 : Infinity;
-  const matches = items.filter(item => wanted.has(item.name)).sort((a, b) => b.no - a.no);
+  const matches = items.filter(item => wanted(item.name)).sort((a, b) => b.no - a.no);
   const affordable = matches.filter(item => {
     const price = parsePrice(item.price);
     return price !== null && price <= limit;
@@ -206,8 +219,10 @@ function summaryLines(result, exp, pages = 1, minSilver = 0) {
 // 批次 check 的送出由 content.js 注入（交給巨集執行器依序送，遵守指令間隔、驗證碼偵測與停止）；沒注入就送不出去
 let sender = null;
 const setSender = fn => { sender = typeof fn === 'function' ? fn : null; };
+let busy = () => false;
+const setBusy = fn => { busy = typeof fn === 'function' ? fn : () => false; };
 
-globalThis.CatworldShopCollect = { setSender, BATCH_MAX, BUY_MAX, BUY_NAMES_KEY, DEFAULT_BUY_NAMES, buyNames, AUTO_BUY_KEY, AUTO_BUY_MAX_KEY, DEFAULT_AUTO_BUY_MAX_SILVER, normalizeAutoBuyMax, INLAY_OFF_KEY, autoBuyPlan, SKIP_NAMES_KEY, DEFAULT_SKIP_NAMES, skipNames, MIN_PRICE_KEY, DEFAULT_MIN_SILVER, normalizeMinSilver, parsePrice, formatMoney, checkCost, parseList, entryFrom, withBuiltin, builtinDb, rows, evaluate, checkCommand, summaryLines, DB_KEY, NON_EQUIP_KEY, BUILTIN_NON_EQUIPMENT, nonEquipSet, nonEquipmentNumbers };
+globalThis.CatworldShopCollect = { setSender, setBusy, soldByOthers, BATCH_MAX, BUY_MAX, BUY_NAMES_KEY, DEFAULT_BUY_NAMES, buyNames, AUTO_BUY_KEY, AUTO_BUY_MAX_KEY, DEFAULT_AUTO_BUY_MAX_SILVER, normalizeAutoBuyMax, INLAY_OFF_KEY, autoBuyPlan, SKIP_NAMES_KEY, DEFAULT_SKIP_NAMES, skipNames, MIN_PRICE_KEY, DEFAULT_MIN_SILVER, normalizeMinSilver, parsePrice, formatMoney, checkCost, parseList, entryFrom, withBuiltin, builtinDb, rows, evaluate, checkCommand, summaryLines, DB_KEY, NON_EQUIP_KEY, BUILTIN_NON_EQUIPMENT, nonEquipSet, nonEquipmentNumbers };
 
 const content = typeof document === 'undefined' ? null : document.getElementById('content');
 if (!content || !globalThis.chrome?.storage?.local || !globalThis.CatworldZapMobs || !globalThis.CatworldZapEquipment) return;
@@ -437,7 +452,7 @@ function showSummary(items, data, db, pages = 1) {
     const note = autoBuyNote(session.auto, data);
     if (note) box.append(note);
   } else {
-    const matches = items.filter(item => buyNames(data[BUY_NAMES_KEY]).includes(item.name));
+    const matches = items.filter(item => nameMatcher(buyNames(data[BUY_NAMES_KEY]))(item.name));
     if (matches.length) box.append(buyAll(matches));
   }
   place(box);
@@ -514,6 +529,26 @@ function collectBatch(count, blocks, data) {
   else run.timer = setTimeout(finishBatch, BATCH_QUIET_MS);
 }
 
+async function watchSells(text) {
+  const sold = soldByOthers(text);
+  if (!sold.length) return;
+  try {
+    const data = await CatworldCharacterStore.gameStore().get([AUTO_BUY_KEY, BUY_NAMES_KEY, INLAY_OFF_KEY, 'zapFeatures']);
+    if (data.zapFeatures?.shop !== true || data[AUTO_BUY_KEY] !== true) return;
+    const off = Array.isArray(data[INLAY_OFF_KEY]) ? data[INLAY_OFF_KEY] : [];
+    const wanted = nameMatcher([...buyNames(data[BUY_NAMES_KEY]), ...((await inlayList()) ?? []).filter(name => !off.includes(name))]);
+    if (!sold.some(wanted)) return;
+    clearTimeout(sellTimer);
+    sellTimer = setTimeout(() => {
+      sellTimer = null;
+      if (busy() || !sender) return;
+      if (sender('list') !== false) autoList = { until: Date.now() + AUTO_LIST_MS, pages: 0 };
+    }, SELL_QUIET_MS);
+  } catch {
+    // 擴充功能重新載入後的舊程式連不上儲存：不送
+  }
+}
+
 async function flush() {
   const text = buffer;
   const echoBefore = priorEcho;
@@ -559,6 +594,12 @@ async function flush() {
       session.at = now;
       // 自動購買：最後一頁（最後一個商品之後沒有「未完繼續」）出來才買，同一次 list 只買一次
       const last = text.slice(text.lastIndexOf('價格'));
+      // 自動送出的 list 還有下一頁：按 Enter 翻頁（自己打的 list 不代翻）
+      if (!LIST_MORE.test(last)) autoList = null;
+      else if (autoList && now < autoList.until && autoList.pages < AUTO_PAGES && sender) {
+        autoList = { until: now + AUTO_LIST_MS, pages: autoList.pages + 1 };
+        sender('<enter>');
+      }
       if (data[AUTO_BUY_KEY] === true && !session.auto && !LIST_MORE.test(last)) session.auto = await autoBuy(data, [...session.items.values()]);
       session.box?.remove();
       session.box = showSummary([...session.items.values()].sort((a, b) => a.no - b.no), data, withBuiltin(db), session.pages);
@@ -578,6 +619,7 @@ const observer = new MutationObserver(records => {
   const prior = lastEcho;
   lastEcho = lastEchoNo(text) ?? lastEcho;
   if (CHECK_PHRASE.test(text)) armedUntil = Date.now() + ARM_MS;
+  if (text.includes('賣掉，獲得了')) watchSells(text);
   // check 的輸出可能分成好幾批到，叫出來之後 ARM_MS 內的新文字都接上去
   if (!/價格\s*[：:]/.test(text) && Date.now() > armedUntil) return;
   if (!buffer) priorEcho = prior;

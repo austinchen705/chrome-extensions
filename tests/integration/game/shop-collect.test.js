@@ -706,7 +706,7 @@ ui('buy names can be separated by commas, semicolons or spaces, and a missing se
     const { buyNames } = page.w.CatworldShopCollect;
     assert.deepEqual(Array.from(buyNames('包子;狗肉；藥草、水, 酒 米')), ['包子', '狗肉', '藥草', '水', '酒', '米']);
     assert.deepEqual(Array.from(buyNames('')), []);
-    assert.deepEqual(Array.from(buyNames(undefined)), ['無名物品', '無名藥草', '不知名藥草']);
+    assert.deepEqual(Array.from(buyNames(undefined)), ['無名*', '無名物品', '不知名藥草', '奇形怪狀的物品', '老舊物品', '特殊物品']);
   } finally {
     page.close();
   }
@@ -1009,6 +1009,102 @@ ui('auto buy without the inlay list buys only the buy names and says the inlays 
     assert.ok(await waitFor(() => sent.length === 1, 2000));
     assert.deepEqual(sent, ['buy 30;buy 5']);
     assert.ok(await waitFor(() => /讀不到鑲嵌物清單/.test(shopBox(page)?.textContent ?? ''), 2000));
+  } finally {
+    page.close();
+  }
+});
+
+// 自動 list：自動購買開著、在商人那格看到別人賣出購買名單裡的東西，賣完（安靜一下）送一次 list，翻頁按 Enter，最後一頁照自動購買買下
+const SELL = name => `妮姬騎著<span class="H1">赤兔馬</span>把${name}賣掉，獲得了七十文錢。\n`;
+
+ui('auto list: another player selling a wanted item makes one list after the selling stops, Enter turns the page, the last page is bought', async () => {
+  const { page, sent } = await autoPage({ shopBuyNames: '甲劍、丙劍' });
+  try {
+    page.output(`<span>道滿騎著赤兔馬把皮製長鞭賣掉，獲得了一兩銀子又五文錢。\n</span>`);
+    page.output(`<span>${SELL('甲劍')}</span>`);
+    page.output(`<span>${SELL('丙劍')}</span>`);
+    assert.ok(await waitFor(() => sent.length === 1, 2000), 'list sent');
+    await sleep(100);
+    assert.deepEqual(sent, ['list'], 'several sells make only one list');
+    page.output(`<span>${PAGE_ONE}</span>`);
+    assert.ok(await waitFor(() => sent.length === 2, 2000), 'Enter for the next page');
+    assert.equal(sent[1], '<enter>');
+    page.output(`<span>${PAGE_TWO}</span>`);
+    assert.ok(await waitFor(() => sent.length === 3, 2000));
+    assert.deepEqual(sent[2], 'buy 3;buy 1');
+  } finally {
+    page.close();
+  }
+});
+
+ui('auto list: nothing is sent for an unwanted item, for my own sell, with auto buy off, or while something else is running', async () => {
+  for (const [store, line, busy] of [
+    [{ shopBuyNames: '甲劍' }, SELL('乙劍'), false],
+    [{ shopBuyNames: '甲劍' }, '你把甲劍賣掉，獲得了七十文錢。\n', false],
+    [{ shopBuyNames: '甲劍', shopAutoBuy: false }, SELL('甲劍'), false],
+    [{ shopBuyNames: '甲劍' }, SELL('甲劍'), true],
+  ]) {
+    const { page, sent } = await autoPage(store);
+    try {
+      page.w.CatworldShopCollect.setBusy(() => busy);
+      page.output(`<span>${line}</span>`);
+      await sleep(600);
+      assert.deepEqual(sent, [], JSON.stringify({ store, line, busy }));
+    } finally {
+      page.close();
+    }
+  }
+});
+
+ui('auto list: a list typed by hand is not paged automatically', async () => {
+  const { page, sent } = await autoPage({ shopBuyNames: '甲劍' });
+  try {
+    page.output(`<span>${PAGE_ONE}</span>`);
+    assert.ok(await waitFor(() => shopBox(page), 2000));
+    await sleep(300);
+    assert.deepEqual(sent, []);
+  } finally {
+    page.close();
+  }
+});
+
+ui('auto list: content.js sends the list and the Enter into the game', async () => {
+  const page = await boot({ scale: SCALE, respond: inlayBackground });
+  try {
+    seed(page);
+    Object.assign(page.store, { shopAutoBuy: true, shopBuyNames: '甲劍' });
+    page.output(`<span>${SELL('甲劍')}</span>`);
+    assert.ok(await waitFor(() => page.sent.includes('list'), 3000), 'list typed into the game input');
+    page.output(`<span>${PAGE_ONE}</span>`);
+    assert.ok(await waitFor(() => page.sent.slice(page.sent.indexOf('list') + 1).includes(''), 3000), 'a blank line (Enter) typed after the list');
+  } finally {
+    page.close();
+  }
+});
+
+ui('buy names ending in * match by prefix: 無名* lists on a 無名鞋 sell and buys every 無名 item, a bare * matches nothing', async () => {
+  const LIST = [
+    '商人現在有賣以下貨物：',
+    ' 2 無名鞋                價格：70C       3 無名杖                價格：70C     ',
+    ' 4 不知名藥草            價格：70C       5 皮製長鞭              價格：1S5C    ',
+  ].join('\n');
+  const { page, sent } = await autoPage({ shopBuyNames: '無名*、*' });
+  try {
+    page.output(`<span>${SELL('無名鞋')}</span>`);
+    assert.ok(await waitFor(() => sent.length === 1, 2000));
+    assert.deepEqual(sent, ['list']);
+    page.output(`<span>${LIST}</span>`);
+    assert.ok(await waitFor(() => sent.length === 2, 2000));
+    assert.equal(sent[1], 'buy 3;buy 2', '不知名藥草 does not start with 無名, the bare * buys nothing');
+  } finally {
+    page.close();
+  }
+});
+
+ui('the default buy names cover every 無名 item and the other unknown-item names', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    assert.deepEqual(Array.from(page.w.CatworldShopCollect.buyNames()), ['無名*', '無名物品', '不知名藥草', '奇形怪狀的物品', '老舊物品', '特殊物品']);
   } finally {
     page.close();
   }
