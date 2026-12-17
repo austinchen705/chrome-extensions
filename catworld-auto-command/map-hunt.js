@@ -155,7 +155,7 @@ const FIELDS = [
   { key: 'sortPerHour', group: 'sort', show: sorting, label: '每小時最多整理幾次', hint: '超過就停止並警報', type: 'number', default: 6, min: 1, max: 60 },
   { key: 'loopRounds', group: 'rounds', label: '巡完一輪後等下一個重生', hint: '關＝巡完就停', type: 'select', options: ON_OFF, default: 'on' },
   { key: 'standbyCommand', group: 'rounds', show: s => s.loopRounds === 'on', label: '巡完一輪後的待命指令', hint: '可空；這一區有記可 ride 的格子時，會先走到最近的一格才送。把你帶離巡怪地圖的（例如 ride 回城），要填下面的「回到巡怪區的指令」', type: 'text', default: '' },
-  { key: 'restReturnCommand', group: 'rounds', show: s => s.loopRounds === 'on', advise: s => s.humanize === 'on' && !s.restReturnCommand, label: '回到巡怪區的指令／巨集', hint: '等完重生、人不在巡怪地圖上時（待命指令帶你離開、或掛機休息回家）先送它走回巡怪區再開始下一輪；可用 ; 與 @巨集 N。擬人化的掛機休息沒填就不會休息', type: 'text', default: '' },
+  { key: 'restReturnCommand', group: 'rounds', show: s => s.loopRounds === 'on', advise: s => s.humanize === 'on' && !s.restReturnCommand, label: '回到巡怪區的指令／巨集', hint: '等完重生、人不在巡怪地圖上時（待命指令帶你離開、巡完一輪整理完、或掛機休息回家）先送它走回巡怪區再開始下一輪；開跨區時要走到第一區；可用 ; 與 @巨集 N。擬人化的掛機休息沒填就不會休息', type: 'text', default: '' },
   { key: 'chain', group: 'rounds', label: '跨區巡怪', hint: '照「跨區路線」的順序巡好幾區，最後一區巡完回到第一區等重生；要有兩區以上、每段換區指令都有填；從角色所在的那一區開始；關＝只巡地圖顯示的這一區', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'timeSource', group: 'rounds', show: s => s.loopRounds === 'on' || s.stopBeforeSpawnSec > 0, label: '重生時間從哪裡讀', wide: true, hint: '讀畫面左下角的時間：不送任何指令（遊戲自己跟伺服器對時，一般模式與倒數模式都行）；讀不到才退回送 time。送 time 指令：每次校準都會送一次', type: 'select', options: [['screen', '畫面左下角的時間（不送指令）'], ['command', '送 time 指令']], default: 'screen' },
   { key: 'timeKeepMin', group: 'rounds', show: s => (s.loopRounds === 'on' || s.stopBeforeSpawnSec > 0) && s.timeSource === 'command', label: '伺服器時間沿用幾分鐘', hint: '量到伺服器時間後，這麼久之內不再送 time（實際在這個數字的 2/3～4/3 之間隨機）；0＝每次都送 time（較準，但每輪都會送）；電腦時鐘被調過就改成 0', type: 'number', default: 60, min: 0, max: 240 },
@@ -598,7 +598,7 @@ function create(deps) {
     // 回應回來時人已經不在這間了（例如自己手動跑掉）：這份輸出是別間的，不能記給這間，丟掉、重新規劃
     const now = deps.room();
     if (now && now !== here) { state.phase = 'plan'; return; }
-    if (!info.exits.length) { skipTarget(here, '讀不到房間'); return; }
+    if (!info.seen) { skipTarget(here, '讀不到房間'); return; }
     record(here, '看房間', `${lookText(info)}（來源 ${source}）`);
     if (deps.markOutdoor) Promise.resolve().then(() => deps.markOutdoor(here, text)).catch(() => {}); // 戶外／室內是附帶紀錄，存不進去不影響巡怪
     if (state.scholar) {
@@ -753,7 +753,7 @@ function create(deps) {
       a.waited = 0;
       a.buffer = '';
       const info = Parse.parseLook(text);
-      if (!info.exits.length) {
+      if (!info.seen) {
         if ((a.silent += 1) >= MAX_STUCK) { state.assist = null; skipTarget(a.here, '讀不到房間'); }
         return;
       }
@@ -850,7 +850,7 @@ function create(deps) {
       const again = Parse.parseLook(text);
       state.readTick = state.ticks;
       state.attacked = null; // 這份 l 已經看過誰在打你
-      if (!again.exits.length) { if (counter) leave('讀不到房間'); else skipTarget(here, '讀不到房間'); return null; }
+      if (!again.seen) { if (counter) leave('讀不到房間'); else skipTarget(here, '讀不到房間'); return null; }
       again.monsters.filter(awake).forEach(mob => seen.add(mob.full));
       return again;
     };
@@ -1300,7 +1300,7 @@ function create(deps) {
       fight.checking = false;
       fight.waited = 0;
       const info = Parse.parseLook(text);
-      if (!info.exits.length) { if ((fight.silentChecks += 1) >= MAX_STUCK) endFight(fight); return; }
+      if (!info.seen) { if ((fight.silentChecks += 1) >= MAX_STUCK) endFight(fight); return; }
       if (fight.siege) {
         const attackers = besiegers(info, token);
         if (attackers.length) { record(deps.room() ?? '-', '還在打', attackers.map(mob => mob.name).join('、')); return; } // 沒有上限地等，要不要撤退交給危險線
@@ -2129,10 +2129,22 @@ function create(deps) {
   };
   // 等到的那個重生：休息中就先走回巡怪區（再開始下一輪），否則直接開始下一輪
   // 不在休息、但人不在巡怪地圖上（待命指令帶你離開，例如 ride 回城）：也先送「回到巡怪區的指令」走回去；沒填就停止並警報
-  const awayFromHunt = () => !deps.room()?.startsWith(`${state.area}/`);
+  // 跨區整理完在整理處等的那一輪（chain.toFirst）：下一輪的巡怪區是第一區
+  const huntHome = () => (state.chain?.toFirst ? state.chain.areas[0].area : state.area);
+  const awayFromHunt = () => !deps.room()?.startsWith(`${huntHome()}/`);
+  // 回到第一區之後才讀它的地圖、換過去（人在那一區時地圖一定讀得到）；不是這種情況直接回 true
+  async function landFirst(token) {
+    if (!state.chain?.toFirst) return true;
+    state.chain.toFirst = false;
+    return enterArea(token, 0, { defer: true });
+  }
   function startRound(after, offset) {
-    if (!state.rest && !awayFromHunt()) { beginRound(after, offset); return; }
-    if (!state.rest && !state.baseSettings.restReturnCommand) { finish(`等完重生，人不在巡怪區（${state.area}；目前 ${deps.room() ?? '讀不到房間'}），沒填「回到巡怪區的指令」，已停止`, { alert: true }); return; }
+    if (!state.rest && !awayFromHunt()) {
+      const token = state;
+      landFirst(token).then(ok => { if (ok && state === token) beginRound(after, offset); }).catch(() => { if (state === token) finish('換區時出錯，已停止', { alert: true }); });
+      return;
+    }
+    if (!state.rest && !state.baseSettings.restReturnCommand) { finish(`等完重生，人不在巡怪區（${huntHome()}；目前 ${deps.room() ?? '讀不到房間'}），沒填「回到巡怪區的指令」，已停止`, { alert: true }); return; }
     const token = state;
     returnFromRest(token, after, offset).catch(() => { if (state === token) finish('休息後走回巡怪區時出錯，已停止', { alert: true }); });
   }
@@ -2150,11 +2162,12 @@ function create(deps) {
     }
     state.returnStage = 'walk';
     const secs = RETURN_WALK_TICKS / TICKS_PER_SEC;
-    const walkMs = await walkToArea(token, state.baseSettings.restReturnCommand, state.area, {
+    const walkMs = await walkToArea(token, state.baseSettings.restReturnCommand, huntHome(), {
       unsent: `${when}回到巡怪區的指令 ${secs} 秒內沒有送出（指令被擋住，或 @巨集 讀不到），已停止`,
-      missed: `${when}送出回到巡怪區的指令，${secs} 秒內沒有回到巡怪區（${state.area}），已停止`,
+      missed: `${when}送出回到巡怪區的指令，${secs} 秒內沒有回到巡怪區（${huntHome()}），已停止`,
     });
     if (walkMs === null) return;
+    if (!await landFirst(token) || state !== token) return;
     record('-', state.rest ? '休息' : '待命', `回到巡怪區，回程花了 ${secText(walkMs)} 秒`);
     if (state.rest) state.restReturn = { skip: state.rest.skip, walkMs };
     Object.assign(state, { rest: null, sinceRest: 0, restAfter: null, returnStage: null }); // 下一次休息的輪數重新抽
@@ -2261,7 +2274,8 @@ function create(deps) {
   // 一輪結束（含重生前停打）：這一區有記可 ride 的格子就先走到最近的一格（retreat；人不在巡怪地圖上就原地），
   // 「巡完一輪就整理」開著就從那裡去整理、賣完不回程，接著送待命指令（是巨集的話等它跑完）；
   // countRest：跑完的一輪才數要不要掛機休息（重生前停打不算）。之後 waitTick 校準、等重生
-  function standbyAfterRound({ countRest = true } = {}) {
+  // firstArea：跨區時整理完不走回第一區，記下下一輪從第一區開始（chain.toFirst，重生時走回第一區才換過去，見 startRound）再待命
+  function standbyAfterRound({ countRest = true, firstArea = false } = {}) {
     const token = state;
     const standby = () => {
       if (state !== token) return;
@@ -2270,11 +2284,16 @@ function create(deps) {
       state.phase = 'standby';
       deps.notify();
     };
+    const settle = () => {
+      if (state !== token) return;
+      if (firstArea) state.chain.toFirst = true;
+      standby();
+    };
     const sortFirst = roundSorting(state.settings) && sortConfigured(state.settings);
     const next = () => {
       if (state !== token) return;
-      if (!sortFirst) { standby(); return; }
-      sortOut(deps.room(), token, { then: standby });
+      if (!sortFirst) { settle(); return; }
+      sortOut(deps.room(), token, { then: settle });
     };
     if (!state.graph.rooms[deps.room()]) { next(); return; }
     retreat(sortFirst ? 'roundSort' : 'standby', token, next);
@@ -2418,6 +2437,8 @@ function create(deps) {
     if (state.settings.loopRounds !== 'on' && state.handled && roundSorting(state.settings) && sortConfigured(state.settings)) { sortThenStop(); return; }
     // 跨區時從第一區以外開始的第一輪只巡了半條路線，什麼都沒處理也回第一區、等重生從頭巡
     if (state.settings.loopRounds !== 'on' || (!state.handled && !state.chain?.partial)) { finish(message, { alert: !state.handled && state.round > 1 }); return; }
+    // 跨區又要整理：從最後這一區直接去整理，在整理處等重生，不先回第一區（下一輪從第一區開始，重生時人不在巡怪區就送「回到巡怪區的指令」）
+    if (state.chain && roundSorting(state.settings) && sortConfigured(state.settings)) { standbyAfterRound({ firstArea: true }); return; }
     if (state.chain) { nextArea(standbyAfterRound); return; }
     standbyAfterRound();
   }

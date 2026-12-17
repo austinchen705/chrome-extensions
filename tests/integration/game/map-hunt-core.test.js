@@ -67,6 +67,41 @@ ui('hunt: walks to the room that has the chosen monster, looks at it, and is don
   }
 });
 
+ui('hunt: a room whose description has no exit line (only a way out by a special command) still counts as read: the monster in it is fought', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('a');
+    const game = world(page, { at: 'a', looks: { a: { noExits: true, lines: [MOB_LINE] } } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
+    assert.ok(game.log.some(command => command.startsWith('fight ') || command.startsWith('kill ')), game.log.join(','));
+    assert.doesNotMatch(await huntLog(page), /讀不到房間/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('hunt: with the pre-scan on, a room without an exit line is scanned (marked seen, not skipped) and then its monster is fought', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('a');
+    page.store.mapVisited = Object.fromEntries(['b', 'c', 'd'].map(room => [`t/${room}`, { at: 1, state: 'seen' }]));
+    page.store.mapHuntSettings = { ...REQUIRED, prescan: 'on' };
+    const game = world(page, { at: 'a', looks: { a: { noExits: true, lines: [MOB_LINE] } } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
+    const text = await huntLog(page);
+    assert.match(text, /補掃|打怪前補掃/, text.slice(-600));
+    assert.doesNotMatch(text, /讀不到房間/);
+    assert.equal(page.store.mapVisited['t/a']?.state, 'seen');
+    assert.ok(game.log.some(command => command.startsWith('fight ') || command.startsWith('kill ')), game.log.join(','));
+  } finally {
+    page.close();
+  }
+});
+
 ui('hunt: refuses to start without a chosen monster, and says why', async () => {
   const page = await boot({ scale: SCALE });
   try {

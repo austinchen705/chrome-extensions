@@ -375,6 +375,28 @@ ui('chain: an area without its own sort return command uses the usual one', asyn
   }
 });
 
+ui('chain: the round-end sort leaves from the last area (no trip back to the first one), waits at the sort place, and at the respawn walks back to the first area with the return command', async () => {
+  const page = await chainPage({ settings: { sortAfterRound: 'on', tripCommand: 'trip', returnCommand: 'back', sortKeep: 'none', loadMaxPercent: 0, restReturnCommand: 'come-t' } });
+  try {
+    const clock = fakeClock(page, '2026-11-04T10:00:00+08:00');
+    const bag = { load: 50 };
+    const sort = chainSortScript(page, bag);
+    const game = chainWorld(page, { move: { 'go-u': ['u', 'p'], 'go-t': ['t', 'a'], trip: ['w', 'x'], 'come-t': ['t', 'a'] }, script: timeScript(page, clock, sort) });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /等下一個重生 10:15/.test(huntText(page)), 8000), huntText(page));
+    const trip = game.log.indexOf('trip');
+    assert.ok(trip > game.log.indexOf('go-u'), game.log.join(','));
+    assert.ok(!game.log.includes('go-t'), `no walk back to the first area before sorting (${game.log.join(',')})`);
+    assert.equal(game.area, 'w', 'it waits at the sort place');
+    assert.ok(await waitFor(() => game.log.includes('come-t') && game.log.lastIndexOf('l') > game.log.indexOf('come-t'), 9000), game.log.join(','));
+    assert.equal(game.area, 't', 'the next round is in the first area');
+    assert.equal(alerts(page).length, 0, JSON.stringify(alerts(page)));
+    await page.ask({ type: 'STOP' });
+  } finally {
+    page.close();
+  }
+});
+
 ui('chain: a sort that comes back in another area than the one being hunted stops with an alert', async () => {
   const page = await chainSortPage('back-u');
   try {

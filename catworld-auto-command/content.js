@@ -1789,7 +1789,7 @@ function refreshHuntChainNote() {
 // 送一個指令給遊戲並收它的回應文字（巡怪的 l 與 finger 用）：收集 #content 新增的文字，出現 ASK_PATTERN 的內容之後再安靜
 // ASK_QUIET_MS 就交出去；一直等不到就在 ASK_MAX_MS 後交出目前收到的（可能是空的）。指令走共用送出佇列（來源 hunt）
 const ASK = {
-  look: { pattern: /出口是/, quietMs: 400 },
+  look: { pattern: /出口是/, quietMs: 400, fallback: { pattern: CatworldHuntParse.ROOM_TITLE, quietMs: 1500 } }, // 沒有出口行的房間（祕洞）：有標題、安靜 1.5 秒就交出去，不等到 ASK_MAX_MS
   finger: { pattern: /權限等級|沒有這個玩家/, quietMs: 250 },
   time: { pattern: /台北時間為/, quietMs: 250 },
   inventory: { pattern: /載重\s*\d+/, quietMs: 400 },
@@ -1825,9 +1825,10 @@ function askGame(command, kind, send = onSent => enqueue(command, 'hunt', null, 
     const observer = new MutationObserver(records => {
       if (!sent) return;
       text += addedText(records);
-      if (ASK[kind].pattern.test(text)) {
+      const rule = ASK[kind].pattern.test(text) ? ASK[kind] : ASK[kind].fallback?.pattern.test(text) ? ASK[kind].fallback : null;
+      if (rule) {
         clearTimeout(quiet);
-        quiet = setTimeout(done, ASK[kind].quietMs);
+        quiet = setTimeout(done, rule.quietMs);
       }
     });
     observer.observe(document.getElementById('content'), { subtree: true, childList: true, characterData: true });

@@ -43,7 +43,7 @@ function checkEntry(key, entry) {
   return { ok: true, entry: { skill, move, lines: cleanLines, nameCodes: [...nameCodes], at: Number.isFinite(entry.at) && entry.at >= 0 ? entry.at : 0 } };
 }
 
-// 片段 → 行 [[文字, 顏色碼]…]：換行在片段裡面，頭尾的空行去掉
+// 片段 → 行 [[文字, 顏色碼]…]：換行在片段裡面，頭尾的空行去掉，中間的空行是一段空字
 function linesOf(spans) {
   const lines = [[]];
   for (const span of spans ?? []) {
@@ -55,7 +55,7 @@ function linesOf(spans) {
   }
   while (lines.length && !lines.at(-1).length) lines.pop();
   while (lines.length && !lines[0].length) lines.shift();
-  return lines;
+  return lines.map(line => (line.length ? line : [['', 'N7']])); // 中間的空行（太極劍的悟招訊息有）留一段空字，checkEntry 每行至少要一段
 }
 const textOf = line => line.map(segment => segment[0]).join('');
 
@@ -98,6 +98,7 @@ const NAME_PATTERNS = [
   /只見\s*(\S+?)\s*縱聲狂笑/d, // 狂風刀法的「只見X縱聲狂笑～哈哈哈，我領悟了！」
   /只見\s*(\S+?)\s+單手高舉/d, // 飛燕穿雲鞭的「只見X 單手高舉長鞭死命揮舞」
   /應該是\s*(\S+?\(\w+\))悟出了新/d, // 全真劍法等的「應該是X(id)悟出了新的全真劍招！！」（人名連 id 一起換）
+  /「(\S{1,12}?)得我\S{1,8}?絕詣/d, // 太極劍的「X得我太極劍絕詣，臨陣創出的『纏絲劍』」（張三豐撫鬚笑道）
 ];
 // 這些字出現在人名的位置時不是人名（唐門大散手的「一行小字：咱家」是遊戲固定的字，每個人悟都一樣）
 const NOT_NAMES = ['你', '咱家'];

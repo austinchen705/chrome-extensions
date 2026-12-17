@@ -57,7 +57,7 @@ function world(page, { at, moves = MOVES, reply = true, stuck = false, looks = {
     if (script?.(command, { game: state, say: tell, looks })) return;
     if (command === 'l') {
       const info = looks[state.at] || {};
-      const show = () => page.output(`<span>${['測試房間 - ', '    這裡是房間。', ...(info.weather ? [`    ${info.weather}`] : []), `    這裡明顯的出口是 ${info.exits ?? 'east'}。`, ...(info.lines || [])].join('\n')}\n</span>`);
+      const show = () => page.output(`<span>${['測試房間 - ', '    這裡是房間。', ...(info.weather ? [`    ${info.weather}`] : []), ...(info.noExits ? [] : [`    這裡明顯的出口是 ${info.exits ?? 'east'}。`]), ...(info.lines || [])].join('\n')}\n</span>`);
       if (!silentLook) {
         if (lookDelayMs) setTimeout(show, lookDelayMs);
         else show();

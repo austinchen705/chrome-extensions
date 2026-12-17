@@ -70,6 +70,8 @@ const LEAVE_LINE = /往\S{1,6}離開/;
 const ARRIVE_LINE = /走了過來/;
 
 // 輸出裡可能有兩份房間描述（抵達時印的、再加 l 印的）：只算最後一份（從最後一個出口行開始，怪物與人物行都在它後面）
+// 房間標題行「祕洞 - 」（或「… --」）：有的房間沒有出口行（祕洞只能用 swimming 出去，描述裡沒有「這裡…的出口是」），有標題就算讀到了房間
+const ROOM_TITLE = /^[ \t]*[^\s※>][^\n]*?[ \t]-{1,2}[ \t\r]*$/m; // 結尾 " -" 或 " --"（同 scholar.js 的 TITLE_LINE）
 function parseLook(text) {
   const whole = String(text ?? '');
   const starts = [...whole.matchAll(new RegExp(EXIT_LINE.source, 'gm'))].map(match => match.index);
@@ -101,7 +103,8 @@ function parseLook(text) {
     if (person) people.push({ ...person, ref: refOf(person.id) });
   });
   // moved：最後一份描述之後又有東西離開房間（「野狗往北離開。」，使用者貼的真實輸出）；arrived：又有東西走進來（「竹雞走了過來。」）。兩種順位都已經不準
-  return { exits: parseExits(out), monsters, people, corpses, moved: LEAVE_LINE.test(out), arrived: ARRIVE_LINE.test(out) };
+  // seen：讀到了一個房間（有出口行，或沒有出口行但有標題行）；沒回應、讀不懂時是 false
+  return { seen: starts.length > 0 || ROOM_TITLE.test(whole), exits: parseExits(out), monsters, people, corpses, moved: LEAVE_LINE.test(out), arrived: ARRIVE_LINE.test(out) };
 }
 
 // i：「你身上帶著下列這些東西( 載重 23% ):」→ 23；讀不到回 null
@@ -214,5 +217,5 @@ function suggestAliases(aliases, verb) {
   return items.sort((a, b) => (a.rank === b.rank ? 0 : a.rank === 'best' ? -1 : 1) || a.name.length - b.name.length || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-globalThis.CatworldHuntParse = { parseTime, parseFinger, parseLook, parseLoad, parseInventory, quantityOf, parseAliases, judgeAlias, suggestAliases };
+globalThis.CatworldHuntParse = { ROOM_TITLE, parseTime, parseFinger, parseLook, parseLoad, parseInventory, quantityOf, parseAliases, judgeAlias, suggestAliases };
 })();

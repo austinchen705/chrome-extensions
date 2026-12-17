@@ -10,8 +10,8 @@ require(path.join(root, 'move-arts-data.js'));
 const DATA = globalThis.CatworldMoveArtsData;
 const NAMES = ['自由行走的花', '有氣質', '馬哈哈', '丞相起飛了', '穆寇達', '李菁', '人妖無敵', '謝謝不必了', '驗證碼'];
 
-test('the built-in move arts are 42 valid entries keyed skill/move', () => {
-  assert.equal(Object.keys(DATA).length, 42);
+test('the built-in move arts are 43 valid entries keyed skill/move', () => {
+  assert.equal(Object.keys(DATA).length, 43);
   for (const [key, entry] of Object.entries(DATA)) {
     assert.equal(key, `${entry.skill}/${entry.move}`);
     const checked = globalThis.CatworldMoveArts.checkEntry(key, entry);
