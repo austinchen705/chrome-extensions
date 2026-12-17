@@ -116,3 +116,29 @@ test('a new character copies the whole set from the most recently used character
   assert.deepEqual(await store.get(['mapHuntSettings', 'mapHuntChain']), { mapHuntSettings: { a: 2 } });
   assert.equal('mapHuntChain@小明' in data, false);
 });
+
+test('the shop settings are per character too, and the shop database stays shared', async () => {
+  for (const key of ['shopAutoBuy', 'shopAutoBuyMax', 'shopBuyNames', 'shopInlayOff', 'shopSkipNames', 'shopMinPrice']) assert.ok(PER_CHARACTER_KEYS.includes(key), key);
+  for (const key of ['shopItems', 'shopNonEquip', 'zapFeatures']) assert.ok(!PER_CHARACTER_KEYS.includes(key), key);
+});
+
+test('a character that already had its own settings before the shop keys became per character starts from the shared shop values, once', async () => {
+  const { store, data } = facade({ 'mapHuntSettings@小明': { a: 1 }, shopAutoBuy: true, shopInlayOff: ['月耀石'] }, '小明');
+  assert.deepEqual(await store.get(['shopAutoBuy', 'shopInlayOff', 'shopBuyNames']), { shopAutoBuy: true, shopInlayOff: ['月耀石'] });
+  assert.equal(data['shopAutoBuy@小明'], true, 'the copy is written for the character');
+  assert.deepEqual(data['shopInlayOff@小明'], ['月耀石']);
+  await store.set({ shopAutoBuy: false });
+  assert.equal(data.shopAutoBuy, true, 'the shared value stays');
+  assert.deepEqual(await store.get('shopAutoBuy'), { shopAutoBuy: false }, 'the character\'s own value wins from then on');
+});
+
+test('the shared-value fallback is only for the shop keys: a removed hunt profile is still not copied back', async () => {
+  const { store } = facade({ 'mapHuntSettings@小明': { a: 1 }, mapHuntProfile: { old: true } }, '小明');
+  assert.deepEqual(await store.get(['mapHuntProfile']), {});
+});
+
+test('touch also fills the shop keys of an existing character from the shared values', async () => {
+  const { store, data } = facade({ 'mapHuntSettings@小明': { a: 1 }, shopBuyNames: '甲劍' }, '小明');
+  await store.touch();
+  assert.equal(data['shopBuyNames@小明'], '甲劍');
+});

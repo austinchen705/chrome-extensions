@@ -290,3 +290,24 @@ ui('start sends the selected character along; a refusal from a game tab on anoth
     assert.equal(page.sent.at(-1).character, 'A');
   } finally { page.close(); }
 });
+
+ui('the shop settings are per character: they follow the select, an edit goes to the selected character, and an old character starts from the shared values', async () => {
+  const store = { ...STORE(), 'shopAutoBuy@A': true, 'shopBuyNames@A': '甲劍', shopAutoBuy: false, shopBuyNames: '共用' };
+  const page = await boot({ store, tabTitle: 'A - CatWorld' });
+  try {
+    assert.equal(page.$('shopAutoBuy').checked, true);
+    assert.equal(page.$('shopBuyNames').value, '甲劍');
+    await page.pick('B');
+    assert.equal(page.$('shopAutoBuy').checked, false, 'B had no shop keys: starts from the shared value');
+    assert.equal(page.$('shopBuyNames').value, '共用');
+    page.edit(page.$('shopBuyNames'), '乙劍');
+    assert.ok(await waitFor(() => page.store['shopBuyNames@B'] === '乙劍'));
+    page.$('shopAutoBuy').checked = true;
+    page.$('shopAutoBuy').dispatchEvent(new page.dom.window.Event('change', { bubbles: true }));
+    assert.ok(await waitFor(() => page.store['shopAutoBuy@B'] === true));
+    assert.equal(page.store['shopBuyNames@A'], '甲劍');
+    assert.equal(page.store.shopBuyNames, '共用', 'the shared key is never written');
+    await page.pick('A');
+    assert.equal(page.$('shopBuyNames').value, '甲劍');
+  } finally { page.close(); }
+});

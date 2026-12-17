@@ -1109,3 +1109,22 @@ ui('the default buy names cover every 無名 item and the other unknown-item nam
     page.close();
   }
 });
+
+ui('the shop settings are per character: with auto buy on for A and off for B, a tab logged in as B does not list on a wanted sell', async () => {
+  const page = await boot({ scale: SCALE, respond: inlayBackground, title: 'B - 貓的世界' });
+  try {
+    seed(page);
+    page.w.document.title = 'B - 貓的世界';
+    Object.assign(page.store, { 'mapHuntSettings@B': {}, 'shopAutoBuy@A': true, 'shopBuyNames@A': '甲劍', 'shopAutoBuy@B': false, 'shopBuyNames@B': '甲劍' });
+    const sent = [];
+    page.w.CatworldShopCollect.setSender(text => { sent.push(text); return true; });
+    page.output(`<span>${SELL('甲劍')}</span>`);
+    await sleep(600);
+    assert.deepEqual(sent, []);
+    page.store['shopAutoBuy@B'] = true;
+    page.output(`<span>${SELL('甲劍')}</span>`);
+    assert.ok(await waitFor(() => sent.length === 1, 2000), 'B lists once its own switch is on');
+  } finally {
+    page.close();
+  }
+});

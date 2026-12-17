@@ -268,7 +268,7 @@ test('downloaded character images (index and per-image keys) are never exported 
 });
 
 // ---- 分角色的鍵：「原鍵@角色名」歸在原鍵所屬的區塊 ----
-const PER = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon', 'appraiseSettings'];
+const PER = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon', 'appraiseSettings', 'shopAutoBuy', 'shopAutoBuyMax', 'shopBuyNames', 'shopInlayOff', 'shopSkipNames', 'shopMinPrice'];
 const perStore = () => ({
   'settings@A': { c: 'a' }, 'settings@穆寇達': { c: 'm' }, 'mainWeapon@A': '劍', 'triggerGroupSettings@A': { g: 1 },
   'mapHuntSettings@a@b': { e: 1 }, 'mapHuntPicks@A': { z: ['x'] }, 'mapHuntChain@A': { r: 1 }, 'mapHuntProfile@A': { p: 1 },

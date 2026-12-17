@@ -826,12 +826,12 @@ $('shopClear').addEventListener('click', async () => {
 // 不 check 的名稱清單：存字串（空的也是有效值＝都不略過），缺值用預設
 $('shopSkipNames').value = CatworldShopCollect.DEFAULT_SKIP_NAMES;
 $('shopSkipNames').addEventListener('change', () => {
-  chrome.storage.local.set({ [CatworldShopCollect.SKIP_NAMES_KEY]: $('shopSkipNames').value.trim() });
+  store.set({ [CatworldShopCollect.SKIP_NAMES_KEY]: $('shopSkipNames').value.trim() });
 });
 // 快速購買的名稱清單：存字串（空的也是有效值＝不出現購買鈕），缺值用預設
 $('shopBuyNames').value = CatworldShopCollect.DEFAULT_BUY_NAMES;
 $('shopBuyNames').addEventListener('change', () => {
-  chrome.storage.local.set({ [CatworldShopCollect.BUY_NAMES_KEY]: $('shopBuyNames').value.trim() });
+  store.set({ [CatworldShopCollect.BUY_NAMES_KEY]: $('shopBuyNames').value.trim() });
 });
 // 批次 check 的最低價格（S）：負數、不是數字就不存，欄位還原
 let shopMinSilver = CatworldShopCollect.DEFAULT_MIN_SILVER;
@@ -844,12 +844,12 @@ $('shopMinPrice').addEventListener('change', () => {
     return;
   }
   shopMinSilver = raw;
-  chrome.storage.local.set({ [CatworldShopCollect.MIN_PRICE_KEY]: raw });
+  store.set({ [CatworldShopCollect.MIN_PRICE_KEY]: raw });
 });
 // 自動購買：開關（只有 true 才開）、單件上限（S，0＝不限，負數或不是數字不存）、鑲嵌物勾選
 // （存取消勾選的名稱，資料以後多了新的鑲嵌物預設就是勾的；清單問 background 的 ZAP_INLAYS）
 $('shopAutoBuy').addEventListener('change', () => {
-  chrome.storage.local.set({ [CatworldShopCollect.AUTO_BUY_KEY]: $('shopAutoBuy').checked });
+  store.set({ [CatworldShopCollect.AUTO_BUY_KEY]: $('shopAutoBuy').checked });
 });
 let shopAutoBuyMax = CatworldShopCollect.DEFAULT_AUTO_BUY_MAX_SILVER;
 $('shopAutoBuyMax').value = shopAutoBuyMax;
@@ -861,7 +861,7 @@ $('shopAutoBuyMax').addEventListener('change', () => {
     return;
   }
   shopAutoBuyMax = raw;
-  chrome.storage.local.set({ [CatworldShopCollect.AUTO_BUY_MAX_KEY]: raw });
+  store.set({ [CatworldShopCollect.AUTO_BUY_MAX_KEY]: raw });
 });
 let shopInlayOff = [];
 async function showInlays() {
@@ -886,7 +886,7 @@ async function showInlays() {
     input.checked = !shopInlayOff.includes(name);
     input.addEventListener('change', () => {
       shopInlayOff = input.checked ? shopInlayOff.filter(off => off !== name) : [...new Set([...shopInlayOff, name])];
-      chrome.storage.local.set({ [CatworldShopCollect.INLAY_OFF_KEY]: shopInlayOff });
+      store.set({ [CatworldShopCollect.INLAY_OFF_KEY]: shopInlayOff });
     });
     label.append(input, ` ${name}`);
     return label;
@@ -1757,8 +1757,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 const { PER_CHARACTER_KEYS, LAST_KEY, SEP, keyFor } = CatworldCharacterStore;
 const characterSelect = $('characterSelect');
 const characterSource = $('characterSource');
-const characterLocks = () => [document.querySelector('[data-pane="timer"]'), document.querySelector('[data-pane="random"]'), ...Object.values(panes).map(pane => pane.root), $('mainWeapon'), $('huntFields'), $('fold-hunt-profile'), $('fold-hunt-chain'), $('appraiseFields')];
-const CHARACTER_KEY_LABELS = '巡怪設定、巡怪勾選的怪、跨區路線、去鑑定路線、手動紀錄累積的資料、觸發（戰鬥與練功）、定時與隨機、主要武器類型';
+const characterLocks = () => [document.querySelector('[data-pane="timer"]'), document.querySelector('[data-pane="random"]'), ...Object.values(panes).map(pane => pane.root), $('mainWeapon'), $('huntFields'), $('fold-hunt-profile'), $('fold-hunt-chain'), $('appraiseFields'), $('shopCharacterFields')];
+const CHARACTER_KEY_LABELS = '巡怪設定、巡怪勾選的怪、跨區路線、去鑑定路線、手動紀錄累積的資料、觸發（戰鬥與練功）、定時與隨機、主要武器類型、商人設定（自動購買、購買名單、價格上限、鑲嵌物、不 check 名單、最低價格）';
 let tabCharacter = '';
 function characterMessage(text, level) {
   $('characterMsg').textContent = text;
@@ -1795,7 +1795,16 @@ function lockCharacterFields() {
 }
 // 頁上分角色的欄位全部換成選中角色的值
 async function loadCharacterFields() {
-  const data = await store.get(['settings', 'triggerGroupSettings', 'triggerSettings', 'mainWeapon', CatworldMapHunt.SETTINGS_KEY, CatworldAppraise.SETTINGS_KEY]);
+  const data = await store.get(['settings', 'triggerGroupSettings', 'triggerSettings', 'mainWeapon', CatworldMapHunt.SETTINGS_KEY, CatworldAppraise.SETTINGS_KEY, CatworldShopCollect.MIN_PRICE_KEY, CatworldShopCollect.BUY_NAMES_KEY, CatworldShopCollect.SKIP_NAMES_KEY, CatworldShopCollect.AUTO_BUY_KEY, CatworldShopCollect.AUTO_BUY_MAX_KEY, CatworldShopCollect.INLAY_OFF_KEY]);
+  $('shopSkipNames').value = typeof data[CatworldShopCollect.SKIP_NAMES_KEY] === 'string' ? data[CatworldShopCollect.SKIP_NAMES_KEY] : CatworldShopCollect.DEFAULT_SKIP_NAMES;
+  $('shopBuyNames').value = typeof data[CatworldShopCollect.BUY_NAMES_KEY] === 'string' ? data[CatworldShopCollect.BUY_NAMES_KEY] : CatworldShopCollect.DEFAULT_BUY_NAMES;
+  shopMinSilver = CatworldShopCollect.normalizeMinSilver(data[CatworldShopCollect.MIN_PRICE_KEY]);
+  $('shopMinPrice').value = shopMinSilver;
+  $('shopAutoBuy').checked = data[CatworldShopCollect.AUTO_BUY_KEY] === true;
+  shopAutoBuyMax = CatworldShopCollect.normalizeAutoBuyMax(data[CatworldShopCollect.AUTO_BUY_MAX_KEY]);
+  $('shopAutoBuyMax').value = shopAutoBuyMax;
+  shopInlayOff = Array.isArray(data[CatworldShopCollect.INLAY_OFF_KEY]) ? data[CatworldShopCollect.INLAY_OFF_KEY].filter(name => typeof name === 'string') : [];
+  showInlays();
   huntSettings = CatworldMapHunt.normalizeSettings(data[CatworldMapHunt.SETTINGS_KEY]);
   showHuntSettings();
   appraiseSettings = CatworldAppraise.normalizeSettings(data[CatworldAppraise.SETTINGS_KEY]);
@@ -1864,17 +1873,8 @@ $('characterDelete').addEventListener('click', async () => {
   if (typeof selectedCharacter !== 'string') selectedCharacter = '';
   await refreshCharacters();
   lockCharacterFields();
-  const data = await chrome.storage.local.get(['idleSettings', 'popupTab', 'persistentAlert', 'zapThresholds', 'zapFeatures', 'equipmentKeep', 'equipmentScore', 'equipAutoRead', 'autoReward', CatworldStopKeywords.KEY, CatworldChatReply.SETTINGS_KEY, CatworldChatScript.SETTINGS_KEY, CatworldChatScript.STATE_KEY, 'popupFolds', CatworldShopCollect.MIN_PRICE_KEY, CatworldShopCollect.BUY_NAMES_KEY, CatworldShopCollect.SKIP_NAMES_KEY, CatworldShopCollect.AUTO_BUY_KEY, CatworldShopCollect.AUTO_BUY_MAX_KEY, CatworldShopCollect.INLAY_OFF_KEY]);
+  const data = await chrome.storage.local.get(['idleSettings', 'popupTab', 'persistentAlert', 'zapThresholds', 'zapFeatures', 'equipmentKeep', 'equipmentScore', 'equipAutoRead', 'autoReward', CatworldStopKeywords.KEY, CatworldChatReply.SETTINGS_KEY, CatworldChatScript.SETTINGS_KEY, CatworldChatScript.STATE_KEY, 'popupFolds']);
   await loadCharacterFields();
-  $('shopSkipNames').value = typeof data[CatworldShopCollect.SKIP_NAMES_KEY] === 'string' ? data[CatworldShopCollect.SKIP_NAMES_KEY] : CatworldShopCollect.DEFAULT_SKIP_NAMES;
-  $('shopBuyNames').value = typeof data[CatworldShopCollect.BUY_NAMES_KEY] === 'string' ? data[CatworldShopCollect.BUY_NAMES_KEY] : CatworldShopCollect.DEFAULT_BUY_NAMES;
-  shopMinSilver = CatworldShopCollect.normalizeMinSilver(data[CatworldShopCollect.MIN_PRICE_KEY]);
-  $('shopMinPrice').value = shopMinSilver;
-  $('shopAutoBuy').checked = data[CatworldShopCollect.AUTO_BUY_KEY] === true;
-  shopAutoBuyMax = CatworldShopCollect.normalizeAutoBuyMax(data[CatworldShopCollect.AUTO_BUY_MAX_KEY]);
-  $('shopAutoBuyMax').value = shopAutoBuyMax;
-  shopInlayOff = Array.isArray(data[CatworldShopCollect.INLAY_OFF_KEY]) ? data[CatworldShopCollect.INLAY_OFF_KEY].filter(name => typeof name === 'string') : [];
-  showInlays();
   Object.entries(data.popupFolds || {}).forEach(([id, open]) => {
     const box = document.getElementById(id);
     if (box?.tagName === 'DETAILS') box.open = open === true;

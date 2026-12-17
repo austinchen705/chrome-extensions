@@ -1,6 +1,6 @@
 // 設定頁測試用的假儲存：整份設定只有一個角色（預設 T），測試的 store 裡仍用原鍵名（mapHuntSettings、settings…），
 // 頁面看到的是「原鍵@T」，最近用過的角色一律是 T。讓不在測角色功能的測試照舊對原鍵名斷言。
-const PER_CHARACTER_KEYS = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon', 'appraiseSettings'];
+const PER_CHARACTER_KEYS = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon', 'appraiseSettings', 'shopAutoBuy', 'shopAutoBuyMax', 'shopBuyNames', 'shopInlayOff', 'shopSkipNames', 'shopMinPrice'];
 const copy = value => JSON.parse(JSON.stringify(value));
 
 function singleCharacterStorage(store, { who = 'T', onSet } = {}) {

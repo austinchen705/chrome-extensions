@@ -417,6 +417,8 @@
       <details class="alertbox fold" id="sec-shop">
         <summary>裝備資料庫（商人 check）</summary>
         <label class="check"><input id="featureShop" type="checkbox"> 啟用裝備資料庫（預設關閉，勾了馬上生效）</label>
+        <div id="shopCharacterFields">
+        <p class="hint tight">下面這些（最低價格、購買名單、自動購買、鑲嵌物、不 check 名單）每個角色各一份，改的是最上面選的角色；裝備資料本身所有角色共用。</p>
         <label for="shopMinPrice">沒資料的商品，價格低於這個（單位 S）的不列入批次 check</label>
         <input id="shopMinPrice" type="number" min="0" step="0.5">
         <p class="hint tight">預設 5S。便宜的多半是食物、藥草這類非裝備，check 要錢又沒用；填 0 就全部都 check。只影響「還沒蒐集的」批次，已經有資料、推薦的裝備不受影響。</p>
@@ -435,6 +437,7 @@
         <label for="shopSkipNames">不 check 的商品名稱（名稱含這些字就略過）</label>
         <input id="shopSkipNames" type="text" autocomplete="off" placeholder="赤兔馬、白馬、烏黑駒、自由行走的花的赤兔馬">
         <p class="hint tight">用「、」、逗號或分號分隔；名稱只要<b>含有</b>其中一個詞就不 check（例如填「赤兔馬」連「自由行走的花的赤兔馬」也會略過）。略過的不進批次 check、不算沒蒐集，摘要會註明略過幾件。留空＝都不略過。</p>
+        </div>
         <div id="shopInfo" class="hint tight">尚無紀錄</div>
         <button id="shopCopy">複製（可貼進試算表）</button>
         <button id="shopClear">清除</button>

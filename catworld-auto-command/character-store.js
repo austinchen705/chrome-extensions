@@ -2,12 +2,14 @@
 // 不碰 DOM、不改 chrome.storage 本身：create 收一個和 chrome.storage.local 同形的 storage（get／set／remove）、
 // chrome.storage.onChanged、取得「目前角色」的函式，回傳同形的 facade。content script 與設定頁共用，角色的來源各自給：
 // 遊戲頁讀自己的分頁標題，設定頁用下拉選單選中的角色。
-// 新角色（8 個分角色的鍵一個「原鍵@角色名」都沒有）第一次讀到時，整組複製「最近用過的角色」（lastCharacter）的那一份；
+// 新角色（分角色的鍵一個「原鍵@角色名」都沒有）第一次讀到時，整組複製「最近用過的角色」（lastCharacter）的那一份；
 // 沒有最近用過的角色（或他一個鍵都沒有）才整組複製舊的共用鍵（升級前的值，保留不刪）。複製時寫入儲存。
-// 只看「整個角色是不是新的」：已經有任何一個鍵的角色缺某個鍵就是沒有（清掉的手動紀錄、複製時來源沒有的鍵不能被補回來）。
+// 只看「整個角色是不是新的」：已經有任何一個鍵的角色缺某個鍵就是沒有（清掉的手動紀錄、複製時來源沒有的鍵不能被補回來）；例外是 LATE_KEYS（商人設定），缺了就補共用的值。
 // 讀不到角色名（character() 回空字串）：讀取給「最近用過的角色」的值（只供顯示），寫入與移除分角色的鍵直接丟錯。
 (() => {
-const PER_CHARACTER_KEYS = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon', 'appraiseSettings'];
+// 商人設定（自動購買、購買名單…）後來才分角色：已經有自己設定的角色缺這幾個鍵時，補一次共用的值（升級前的值），見 seed
+const LATE_KEYS = ['shopAutoBuy', 'shopAutoBuyMax', 'shopBuyNames', 'shopInlayOff', 'shopSkipNames', 'shopMinPrice'];
+const PER_CHARACTER_KEYS = ['mapHuntSettings', 'mapHuntPicks', 'mapHuntChain', 'mapHuntProfile', 'triggerGroupSettings', 'settings', 'mainWeapon', 'appraiseSettings', ...LATE_KEYS];
 const LAST_KEY = 'lastCharacter';
 const SEP = '@';
 
@@ -39,6 +41,15 @@ function create({ storage, onChanged, character }) {
       const fromLast = last ? pick(source, last) : {};
       own = Object.keys(fromLast).length ? fromLast : pick(source, '');
       if (Object.keys(own).length) await storage.set(Object.fromEntries(Object.entries(own).map(([key, value]) => [keyFor(key, who), value])));
+    }
+    // 後來才分角色的鍵：角色自己沒有就補共用的值（這幾個鍵設定頁只寫不刪，補回來不會蓋掉使用者清掉的值）
+    const late = LATE_KEYS.filter(key => own[key] === undefined);
+    if (late.length) {
+      const shared = await storage.get(late);
+      if (Object.keys(shared).length) {
+        await storage.set(Object.fromEntries(Object.entries(shared).map(([key, value]) => [keyFor(key, who), value])));
+        own = { ...own, ...shared };
+      }
     }
     return Object.fromEntries(keys.filter(key => own[key] !== undefined).map(key => [key, own[key]]));
   }
