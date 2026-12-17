@@ -1797,6 +1797,7 @@ const ASK = {
   take: { pattern: /(^|\n)\s*你從.+?中拿出/, quietMs: 100, maxMs: 4000 }, // get <物品> from <袋子> 成功的字樣（論壇樣本）；失敗的字樣不知道，4 秒內沒看到就算失敗
   secure: { pattern: /標記|沒有|找不到|什麼/, quietMs: 250 },
   give: { pattern: /你給|沒有|找不到|什麼|不在|太重/, quietMs: 250 },
+  put: { pattern: /放進|裝不下|滿|放不|只能|沒有|找不到|什麼|不能/, quietMs: 250 },
   sell: { pattern: /賣掉|沒有|什麼|不能/, quietMs: 1000 },
   alias: { pattern: /你目前設定的 alias 有/, quietMs: 600 },
   sc: { pattern: /靈性\s*[：:]\s*\d+/, quietMs: 250 },
@@ -2270,10 +2271,10 @@ appraise = CatworldAppraise.create({
     return () => observer.disconnect();
   },
   location: () => CatworldMapCollect.currentRoom(document)?.key ?? null,
-  // 小號 ID 與「整理時一律給小號的物品」讀巡怪設定；物品 ID 能不能放進指令的規則也和巡怪整理同一個
+  // 小號 ID、「整理時一律給小號的物品」與袋子讀巡怪設定；物品 ID 能不能放進指令的規則也和巡怪整理同一個
   giveSettings: async () => {
     const hunting = CatworldMapHunt.normalizeSettings((await characterStore.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY]);
-    return { altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting) };
+    return { altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting), bagId: hunting.sortBag };
   },
   safeId: id => CatworldMapHunt.SAFE_ID.test(id),
   // 走路線前檢查氣；補氣指令讀巡怪設定：吃藥模式用吃藥指令、自己回模式用休息時送的指令
@@ -2844,7 +2845,7 @@ function initPanel() {
     const key = CatworldAppraise.SETTINGS_KEY;
     const hunting = CatworldMapHunt.normalizeSettings((await characterStore.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY]);
     const steps = CatworldAppraise.helpSteps((await characterStore.get(key))[key], {
-      altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting), healMode: hunting.healMode,
+      altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting), bagId: hunting.sortBag, healMode: hunting.healMode,
       healCommand: hunting.healMode === 'eat' ? hunting.eatCommand : hunting.restCommand,
     });
     panel.appHelpList.replaceChildren(...steps.map(step => {

@@ -63,3 +63,17 @@ test('the 袋子 setting keeps safe refs only: bag, bag 2, green bag; invalid an
   assert.deepEqual(M.bagList({ scholarBags: 'bag、bag 2' }), ['bag', 'bag 2']);
   assert.equal(M.FIELDS.find(field => field.key === 'scholarBags').group, 'scholar');
 });
+
+test('the sort bag setting keeps one safe ref (white bag, bag 2) or nothing; bagItem finds the carried bag by ID, not a worn one', () => {
+  assert.equal(M.normalizeSettings({ sortBag: '  white   bag ' }).sortBag, 'white bag');
+  assert.equal(M.normalizeSettings({ sortBag: 'bag 2' }).sortBag, 'bag 2');
+  assert.equal(M.normalizeSettings({ sortBag: 'bag;sell all' }).sortBag, '');
+  assert.equal(M.normalizeSettings({}).sortBag, '');
+  assert.equal(M.FIELDS.find(field => field.key === 'sortBag').group, 'sort');
+  const items = globalThis.CatworldHuntParse.parseInventory('你身上帶著下列這些東西( 載重 41% ):\n    愛吃肉的緋爾的白色布袋(white bag)\n *  百寶袋(herb bag)\n  ˇ披風(cloak bag) [view][remove]');
+  assert.equal(M.bagItem(items, 'white bag')?.name, '愛吃肉的緋爾的白色布袋');
+  assert.equal(M.bagItem(items, 'White Bag 2')?.id, 'white bag');
+  assert.equal(M.bagItem(items, 'cloak bag'), null, 'a worn item is not a bag to put into');
+  assert.equal(M.bagItem(items, 'green bag'), null);
+  assert.equal(M.bagItem(items, ''), null);
+});

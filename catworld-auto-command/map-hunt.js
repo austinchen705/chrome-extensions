@@ -149,6 +149,7 @@ const FIELDS = [
   { key: 'sortKeep', group: 'sort', show: s => sorting(s) && s.sortViaAppraise !== 'on', label: '鑑定完留不留好裝備', hint: '留＝好的 secure 或 give 給小號再賣其餘；全賣＝不看背包直接 sell all，只有你自己 secure 過的不會賣', type: 'select', options: [['keep', '留好裝備'], ['none', '全賣，不留']], default: 'keep' },
   { key: 'giveItems', group: 'sort', show: sorting, label: '整理時一律給小號的物品', hint: '填物品英文 ID，例如 unknown herb、unknown object（用、或逗號分開）；每件給一次，背包寫幾株／幾個就給幾次；沒填小號 ID 就 secure 留在身上；全賣模式也會先給', type: 'text', default: '' },
   { key: 'altId', group: 'sort', show: s => sorting(s) && (s.sortViaAppraise === 'on' || s.sortKeep !== 'none' || giveList(s).length > 0), label: '小號的英文 ID', hint: '好東西 give 給它；不填就只用 secure 標記留在身上', type: 'text', default: '' },
+  { key: 'sortBag', group: 'sort', show: s => sorting(s) && (s.sortViaAppraise === 'on' || s.sortKeep !== 'none' || giveList(s).length > 0), label: '要留的東西放進的袋子', hint: '填袋子的英文 ID，例如 white bag（不要只填 bag，百寶袋的 ID 也有 bag）；有填就把要留的與一律給小號的東西 put 進袋子，不給小號也不 secure。身上沒有這個袋子或放不進去，剩下的改回給小號（沒填小號就 secure）。遊戲的 help bag 說袋子和裡面的東西不會存檔，下線前要自己拿出來', type: 'text', default: '' },
   { key: 'sortLookMinSec', group: 'sort', show: sorting, row: 'sortLook', label: '賣完後停留（秒）最短', hint: 'sell all 之後不馬上回去，先停一會、中間送一次 i 看看身上的裝備，像人在整理；0～0＝賣完馬上回去', type: 'number', default: 20, min: 0, max: 300 },
   { key: 'sortLookMaxSec', group: 'sort', show: sorting, row: 'sortLook', label: '最長（秒）', hint: '每次在最短與最長之間隨機', type: 'number', default: 60, min: 0, max: 300 },
   { key: 'returnCommand', group: 'sort', show: sorting, label: '回到巡怪地圖的指令／巨集', hint: '回來後要在原本這一區才會繼續。開了「用 waiter 鑑定流程」時寫從 waiter 回巡怪區的路線', type: 'text', default: '' },
@@ -220,6 +221,8 @@ function giveList(settings) {
 // 六脈神劍的袋子：用、或逗號分開，只留「bag」「bag 2」「green bag」這種能放進指令的寫法（英文字母與空格、可接一個數字），不分大小寫去重，最多 BAGS_MAX 個
 const BAGS_MAX = 5;
 const BAG_REF = /^[a-z][a-z ]*( \d+)?$/i;
+// 背包裡的這個袋子（沒有回 null）：比 ID（「white bag 2」比 white bag），穿著的不算
+const bagItem = (items, bag) => (bag ? items.find(item => !item.worn && item.id.toLowerCase() === bag.replace(/ \d+$/, '').toLowerCase()) ?? null : null);
 function bagList(settings) {
   const seen = new Set();
   const out = [];
@@ -277,6 +280,8 @@ function normalizeSettings(rawSettings) {
   if (out.sortLookMaxSec < out.sortLookMinSec) out.sortLookMaxSec = out.sortLookMinSec;
   out.giveItems = giveList(out).join('、');
   out.scholarBags = bagList(out).join('、');
+  const sortBag = out.sortBag.replace(/\s+/g, ' ');
+  out.sortBag = BAG_REF.test(sortBag) && sortBag.length <= GIVE_ID_MAX ? sortBag : '';
   out.habitAfterArrive = habitText(out.habitAfterArrive);
   out.habitAfterKill = habitText(out.habitAfterKill);
   out.loadCheckEveryMin = Math.round(out.loadCheckEveryMin);
@@ -1712,7 +1717,7 @@ function create(deps) {
   const sortConfigured = settings => Boolean(settings.tripCommand || sortReturn(settings));
   const SORT_PHASE_TEXT = { trip: '前往整理處與鑑定', inventory: '看背包', keep: '標記或轉給小號', sell: '賣東西', look: '賣完看一下裝備', appraise: '去鑑定流程', back: '回到巡怪地圖' };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const SORT_REPLY = { secure: /標記完成/, give: /你給/ };
+  const SORT_REPLY = { secure: /標記完成/, give: /你給/, put: /你將.+放進/ };
   // 送一個指令／巨集並等它送完；null＝巡怪已經停了或換了一次，false＝等太久
   function runStep(command, token) {
     return new Promise(resolve => {
@@ -1791,6 +1796,7 @@ function create(deps) {
       let keep = [];
       const giveIds = giveList(settings);
       let items = [];
+      let keepers = new Set();
       if (settings.sortKeep === 'none' && giveIds.length) {
         stage('inventory');
         items = Parse.parseInventory(await deps.ask('i', 'inventory'));
@@ -1805,10 +1811,45 @@ function create(deps) {
         if (state !== token) return;
         const keptText = picked.kept.length ? picked.kept.map(item => `${item.name}（${item.category}，${item.why}）`).join('、') : '無';
         record('-', '整理', `鑑定 ${picked.total} 件，主要武器 ${picked.mainWeapon || '未設定'}；留下：${keptText}`);
-        const keepers = new Set(picked.kept.map(item => item.name.replace(/\s+/g, '')));
+        keepers = new Set(picked.kept.map(item => item.name.replace(/\s+/g, '')));
         // 要留的：名稱對得上鑑定出的好裝備，而且還沒標記、不是穿著中的
         keep = items.filter(item => !item.marked && !item.worn && keepers.has(item.name.replace(/\s+/g, '')));
         stage('keep');
+      }
+      // 有填袋子：要留的與一律給小號的先 put 進袋子（從後往前、一次一件）；身上沒有袋子就照原本給小號或 secure。
+      // 放不進去（袋子滿了或遊戲回別的）就不再放，重看背包，剩下的往下照原本給小號或 secure
+      const giveLines = id => items.filter(item => !item.marked && !item.worn && item.id.toLowerCase() === id.toLowerCase());
+      const otherwise = settings.altId ? '給小號' : '用 secure 標記';
+      const toStash = keep.length || giveIds.some(id => giveLines(id).length);
+      const bag = settings.sortBag && toStash ? bagItem(items, settings.sortBag) : null;
+      if (settings.sortBag && toStash && !bag) record('-', '整理', `身上沒有袋子 ${settings.sortBag}，改${otherwise}`);
+      let bagSafe = Boolean(bag?.marked);
+      if (bag && !bag.marked) {
+        // 袋子沒標記的話最後的 sell all 會連袋子帶裡面的東西一起賣掉，先 secure 它；標記不了就不用袋子
+        const reply = await deps.ask(`secure ${settings.sortBag}`, 'secure');
+        if (state !== token) return;
+        record('-', '整理', `secure ${settings.sortBag}（袋子）→ ${reply.trim().split('\n')[0].slice(0, 40) || '沒有回應'}`);
+        bagSafe = SORT_REPLY.secure.test(reply);
+        if (!bagSafe) record('-', '整理', `袋子 ${settings.sortBag} 標記不了，不放袋子，改${otherwise}`);
+      }
+      if (bagSafe) {
+        stage('bag');
+        const puts = [
+          ...[...keep].reverse().map(item => ({ ref: item.ref, name: item.name })),
+          ...giveIds.flatMap(id => Array.from({ length: giveLines(id).reduce((sum, item) => sum + Parse.quantityOf(item.name), 0) }, () => ({ ref: id, name: id }))),
+        ];
+        for (const put of puts) {
+          if (!SAFE_ID.test(put.ref)) { fail(`物品 ID「${put.ref}」不能放進指令，已停止，沒有賣東西`); return; }
+          const command = `put ${put.ref} in ${settings.sortBag}`;
+          const reply = await deps.ask(command, 'put');
+          if (state !== token) return;
+          record('-', '整理', `${command}（${put.name}）→ ${reply.trim().split('\n')[0].slice(0, 40) || '沒有回應'}`);
+          if (!SORT_REPLY.put.test(reply)) { record('-', '整理', `袋子放不進去，剩下的改${otherwise}`); break; }
+        }
+        stage('inventory');
+        items = Parse.parseInventory(await deps.ask('i', 'inventory'));
+        if (state !== token) return;
+        keep = items.filter(item => !item.marked && !item.worn && keepers.has(item.name.replace(/\s+/g, '')));
       }
       // 從背包後面往前送：give 掉的那件不在身上了，同 ID 排在後面的「ID N」會變成 N-1，倒著送前面的編號才不會跑
       for (const item of [...keep].reverse()) {
@@ -3094,5 +3135,5 @@ function combatStart(text) {
   const match = ENGAGE.exec(text) || ATTACKED.exec(text);
   return match?.index === 0 ? match[1] : null;
 }
-globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, normalizeSettings, bagList, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
+globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, normalizeSettings, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
 })();

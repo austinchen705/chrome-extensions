@@ -1606,7 +1606,7 @@ CatworldMapHunt.FIELDS.forEach(item => {
     help.addEventListener('click', () => {
       if (!steps.hidden) { steps.hidden = true; return; }
       const list = CatworldAppraise.helpSteps(appraiseSettings, {
-        altId: huntSettings.altId, giveIds: CatworldMapHunt.giveList(huntSettings), healMode: huntSettings.healMode,
+        altId: huntSettings.altId, giveIds: CatworldMapHunt.giveList(huntSettings), bagId: huntSettings.sortBag, healMode: huntSettings.healMode,
         healCommand: huntSettings.healMode === 'eat' ? huntSettings.eatCommand : huntSettings.restCommand,
       });
       steps.replaceChildren(...list.map(step => {

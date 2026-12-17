@@ -755,3 +755,57 @@ ui('sort via appraise: stopping the hunt in the middle of the appraise flow stop
     page.close();
   }
 });
+
+// 袋子：有填而且身上有，要留的與一律給小號的先 put 進袋子（從後往前、一次一件），不給小號；放不進去就重看背包，剩下的照原本給小號；身上沒有就照原本
+const WHITE_BAG = '    愛吃肉的緋爾的白色布袋(white bag)';
+
+ui('sort: with a bag set and carried, the good armor and the always-give items go into the bag, nothing to the alt', async () => {
+  const page = await sortPage({ altId: 'mukoda', giveItems: 'unknown herb、unknown object', sortBag: 'white bag' });
+  try {
+    const state = sortState({ bag: [WHITE_BAG, ...herbBag] });
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: sortScript(page, state) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.deepEqual(state.puts, ['put black armor in white bag', 'put unknown herb in white bag', 'put unknown herb in white bag', 'put unknown object in white bag']);
+    assert.deepEqual(state.given, []);
+    assert.deepEqual(state.secured, ['white bag'], 'the bag is secured so sell all keeps it');
+    assert.ok(game.log.indexOf('secure white bag') < game.log.indexOf('put black armor in white bag'), 'secured before the first put');
+    assert.ok(game.log.lastIndexOf('put unknown object in white bag') < game.log.indexOf('sell all'), 'put before selling');
+    assert.equal(alerts(page).length, 0);
+  } finally {
+    page.close();
+  }
+});
+
+ui('sort: the bag takes only one, so it reads the inventory again and gives the rest to the alt, and says so in the hunt log', async () => {
+  const page = await sortPage({ altId: 'mukoda', giveItems: 'unknown herb', sortBag: 'white bag' });
+  try {
+    const state = sortState({ bag: [WHITE_BAG, ...herbBag], bagRoom: 1 });
+    world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: sortScript(page, state) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.deepEqual(state.puts, ['put black armor in white bag']);
+    assert.deepEqual(state.given, ['give unknown herb to mukoda', 'give unknown herb to mukoda']);
+    assert.match(await huntLog(page), /袋子放不進去，剩下的改給小號/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('sort: a bag set but not carried gives to the alt as before and says so in the hunt log', async () => {
+  const page = await sortPage({ altId: 'mukoda', sortBag: 'white bag' });
+  try {
+    const state = sortState();
+    world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: sortScript(page, state) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.deepEqual(state.puts, []);
+    assert.deepEqual(state.given, ['give black armor to mukoda']);
+    assert.match(await huntLog(page), /身上沒有袋子 white bag，改給小號/);
+  } finally {
+    page.close();
+  }
+});

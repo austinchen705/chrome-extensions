@@ -330,12 +330,31 @@ const sortScript = (page, state) => (command, { game }) => {
   if (command === 'identify') { say(page, state.block ?? blockOf(ARMOR)); return true; }
   if (command.startsWith('secure ')) { state.secured.push(command.slice(7)); say(page, '標記完成。'); return true; }
   if (command.startsWith('give ')) { state.given.push(command); say(page, state.giveReply ?? '你給某人一件黑羽長風鎧。'); return true; }
+  if (command.startsWith('put ')) { putIn(page, state, command); return true; }
   if (command === 'sell all') { state.load = 20; say(page, '你把牛皮拳套賣掉，獲得了一兩銀子。'); return true; }
   if (command === 'back' && state.backTo !== undefined) game.at = state.backTo;
   return false;
 };
 
-const sortState = extra => ({ load: 95, secured: [], given: [], ...extra });
+const sortState = extra => ({ load: 95, secured: [], given: [], puts: [], ...extra });
+
+// put <ref> in <袋子>：bagRoom 件之後回「裝不下」；放進去的那件從背包拿掉（「二株…」變成一株，ref 的 N 是同 ID 的第 N 行）
+const COUNTS = ['', '', '二', '三', '四', '五'];
+const putIn = (page, state, command) => {
+  if (state.bagRoom !== undefined && state.puts.length >= state.bagRoom) { say(page, '你的袋子已經裝不下了。'); return; }
+  const ref = /^put (.+) in /.exec(command)[1];
+  const [, id, nth = '1'] = /^(.+?)(?: (\d+))?$/.exec(ref);
+  const bag = [...(state.bag ?? bagLines)];
+  const index = bag.map((line, at) => [line, at]).filter(([line]) => line.toLowerCase().includes(`(${id.toLowerCase()})`))[Number(nth) - 1]?.[1];
+  if (index === undefined) { say(page, '你身上沒有這樣東西。'); return; }
+  state.puts.push(command);
+  const line = bag[index];
+  const many = /^(\s*)([二三四五])株(.+)$/.exec(line);
+  if (many) bag[index] = `${many[1]}${COUNTS[COUNTS.indexOf(many[2]) - 1]}${COUNTS.indexOf(many[2]) - 1 > 1 ? '株' : ''}${many[3]}`;
+  else bag.splice(index, 1);
+  state.bag = bag;
+  say(page, '你將一株不知名藥草放進愛吃肉的緋爾的白色布袋。');
+};
 
 const herbBag = [...bagLines, '    二株不知名藥草(unknown herb)', '    不知名物品(unknown object)', '  ˇ三株不知名藥草(unknown herb 3)'];
 

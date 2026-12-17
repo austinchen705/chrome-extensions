@@ -24,6 +24,8 @@ const UNKNOWN_OBJECT = 'unknown object';
 const HERB_ID = 'unknown herb'; // 一律給小號
 const GIVE_REPLY = /你給/;
 const SECURE_REPLY = /標記完成/;
+const PUT_REPLY = /你將.+放進/;
+const PUT_FAIL = /裝不下|滿|放不|只能|沒有|找不到|什麼|不能/;
 const SELL_REPLY_ALL = /你把.+?賣掉/g;
 const REPLY_MS = 15000; // 送出鑑定或給糌粑後最久等這麼久的回應
 const STEP_MS = 120000; // 一段路線的巨集最久等這麼久才送完
@@ -55,11 +57,11 @@ function routeSteps(command) {
 }
 
 // 說明頁：依設定一步一步列出這趟會做什麼（純函式，不碰 DOM，設定頁也能用）。
-// settings 是去鑑定設定，context 是巡怪設定帶來的 { altId, giveIds, healMode, healCommand }；
+// settings 是去鑑定設定，context 是巡怪設定帶來的 { altId, giveIds, bagId, healMode, healCommand }；
 // 每步 { text, command?, steps?, qi? }：steps、qi 是路線的步數與出發前要的氣，用 routeSteps 算，和實際檢查一致
 function helpSteps(rawSettings, context = {}) {
   const settings = normalizeSettings(rawSettings);
-  const { altId = '', giveIds = [], healMode = 'eat', healCommand = '' } = context;
+  const { altId = '', giveIds = [], bagId = '', healMode = 'eat', healCommand = '' } = context;
   const list = [];
   const say = (text, command) => list.push(command === undefined ? { text } : { text, command });
   const walk = (text, command) => {
@@ -68,7 +70,7 @@ function helpSteps(rawSettings, context = {}) {
   };
   const healField = healMode === 'eat' ? '吃藥指令' : '休息時送的指令';
   say('設定在哪裡：各段路線在設定頁「設定」分頁 →「去鑑定」（改了就存，下次按「鑑定」生效）');
-  say('小號的英文 ID、整理時一律給小號的物品：「地圖巡怪」→「負重與自動整理」');
+  say('小號的英文 ID、整理時一律給小號的物品、要留的東西放進的袋子：「地圖巡怪」→「負重與自動整理」');
   say(`補氣指令：「地圖巡怪」→「補氣與安全」的「${healField}」（依目前的補氣方式）`);
   say('站在 waiter 按「鑑定」，先送 i 看背包；沒有無名裝備也沒有無名物品就跳過鑑定，直接給小號、賣', 'i');
   walk('有無名裝備：走到高級鑑定師', settings.identifyTrip);
@@ -84,6 +86,7 @@ function helpSteps(rawSettings, context = {}) {
   say('再看一次 i，只處理這一趟新出現的東西：好裝備（照裝備比較）、有功能的物品與鑲嵌物留下，其餘裝備與雜物（含查不到去留的）賣掉', 'i');
   const always = [...new Map([HERB_ID, ...giveIds].map(id => [id.toLowerCase(), id])).values()];
   say(`一律給小號：${always.join('、')}`);
+  if (bagId) say(`有袋子 ${bagId}：要留的與一律給的先放進袋子（不用走）；身上沒有這個袋子或放不進去，剩下的照下面${altId ? '給小號' : '用 secure 標記'}`, `put <ref> in ${bagId}`);
   if (altId) {
     if (settings.altTrip) walk('要留的東西給小號：走到小號', settings.altTrip);
     else say(`要留的東西給小號 ${altId}：小號在 waiter，不用走`);
@@ -308,9 +311,9 @@ function create(deps) {
     return verdicts;
   }
 
-  // 鑑定完回到 waiter 後：再看一次背包找出這一趟新出現的東西，要留的給小號（沒小號 secure），身上還有沒標記的就到商人 sell all；回傳 { given, marked, sold }
+  // 鑑定完回到 waiter 後：再看一次背包找出這一趟新出現的東西，要留的放袋子（沒袋子或放不進去給小號，沒小號 secure），身上還有沒標記的就到商人 sell all；回傳 { given, marked, stashed, sold }
   async function dispose(settings, origin, before, token) {
-    const { altId, giveIds } = await deps.giveSettings();
+    const { altId, giveIds, bagId = '' } = await deps.giveSettings();
     alive(token);
     if (altId && !deps.safeId(altId)) throw new Failure(`小號 ID「${altId}」不合法（只能英文、數字、空白、底線、點、單引號、連字號）`);
     say('看背包');
@@ -325,12 +328,41 @@ function create(deps) {
 
     // 給小號：有 ref 的（要留的新東西）從背包後面往前送，同一行多件送該件數次；一律給的 ID 每件給一次、都用單純的 ID；沒小號就逐行 secure
     const Parse = globalThis.CatworldHuntParse;
-    const keepLines = fresh.filter(line => verdicts.get(line.key) === 'keep');
-    const alwaysLines = always.map(id => ({ id, lines: Parse.parseInventory(after).filter(item => !item.marked && !item.worn && item.id.toLowerCase() === id.toLowerCase()) }));
+    const keepOf = inventory => newItems(before, inventory).filter(line => !isAlways(line) && verdicts.get(line.key) === 'keep');
+    const alwaysOf = inventory => always.map(id => ({ id, lines: Parse.parseInventory(inventory).filter(item => !item.marked && !item.worn && item.id.toLowerCase() === id.toLowerCase()) }));
+    const units = lines => lines.reduce((sum, item) => sum + Parse.quantityOf(item.name), 0);
+    // 有填袋子而且身上有：要留的與一律給的先 put 進袋子（從後往前、一次一件，不用走路）；放不進去就不再放，重看背包，剩下的往下照原本給小號或 secure
+    let stashed = 0;
+    const toStash = keepOf(after).length || alwaysOf(after).some(({ lines }) => lines.length);
+    const otherwise = altId ? '給小號' : '用 secure 標記';
+    const bag = bagId && toStash ? globalThis.CatworldMapHunt.bagItem(Parse.parseInventory(after), bagId) : null;
+    if (bagId && toStash && !bag) say(`身上沒有袋子 ${bagId}，改${otherwise}`);
+    let bagSafe = Boolean(bag?.marked);
+    if (bag && !bag.marked) {
+      // 袋子沒標記的話最後的 sell all 會連袋子帶裡面的東西一起賣掉，先 secure 它；標記不了就不用袋子
+      bagSafe = Boolean((await converse(`secure ${safe(bagId)}`, output => (SECURE_REPLY.test(output) ? true : null), token)).hit);
+      if (!bagSafe) say(`袋子 ${bagId} 標記不了，不放袋子，改${otherwise}`);
+    }
+    if (bagSafe) {
+      const puts = [
+        ...keepOf(after).flatMap(line => Array.from({ length: line.take }, () => ({ ref: line.ref, name: nameKey(line.name) }))),
+        ...alwaysOf(after).flatMap(({ id, lines }) => Array.from({ length: units(lines) }, () => ({ ref: id, name: id }))),
+      ];
+      say(`放進袋子（${puts.length} 件）`);
+      for (const put of puts) {
+        const { hit } = await converse(`put ${safe(put.ref)} in ${bagId}`, output => (PUT_REPLY.test(output) ? 'ok' : PUT_FAIL.test(output) ? 'no' : null), token);
+        if (hit !== 'ok') { say(`袋子放不進去，剩下的改${otherwise}`); break; }
+        stashed += 1;
+      }
+      after = await deps.ask('i');
+      alive(token);
+    }
+    const keepLines = keepOf(after);
+    const alwaysLines = alwaysOf(after);
     const gives = altId
       ? [
         ...keepLines.flatMap(line => Array.from({ length: line.take }, () => ({ command: `give ${safe(line.ref)} to ${altId}`, name: nameKey(line.name) }))),
-        ...alwaysLines.flatMap(({ id, lines }) => Array.from({ length: lines.reduce((sum, item) => sum + Parse.quantityOf(item.name), 0) }, () => ({ command: `give ${safe(id)} to ${altId}`, name: id }))),
+        ...alwaysLines.flatMap(({ id, lines }) => Array.from({ length: units(lines) }, () => ({ command: `give ${safe(id)} to ${altId}`, name: id }))),
       ]
       : [...keepLines, ...alwaysLines.flatMap(({ lines }) => [...lines].reverse())].map(line => ({ command: `secure ${safe(line.ref)}`, name: nameKey(line.name) }));
     let moved = false;
@@ -355,7 +387,7 @@ function create(deps) {
       await route(settings.sellBack, token);
       await checkOrigin(origin, token);
     }
-    return { given: altId ? gives.length : 0, marked: altId ? 0 : gives.length, sold };
+    return { given: altId ? gives.length : 0, marked: altId ? 0 : gives.length, stashed, sold };
   }
 
   async function trip(token) {
@@ -379,6 +411,7 @@ function create(deps) {
     const parts = [];
     if (equipment) parts.push(`鑑定出 ${identified} 件裝備`);
     if (count) parts.push(`鑑定了 ${results.length} 件：${results.map(result => result.name).join('、')}`);
+    if (done.stashed) parts.push(`放進袋子 ${done.stashed} 件`);
     if (done.given) parts.push(`給小號 ${done.given} 件`);
     if (done.marked) parts.push(`沒設小號，標記 ${done.marked} 件留在身上`);
     if (done.sold) parts.push(`賣 ${done.sold} 件`);

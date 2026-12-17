@@ -51,7 +51,7 @@ const mapDom = (page, game) => {
 // 假遊戲：count 件無名物品；needBarley＝第一次要先給糌粑；alwaysRefuse＝給了糌粑還是拒絕；silentTreasure／silentBarley＝不回應（silentTreasure 給文字就回那一行，但不是鑑定結果）；
 // returnTo＝回程之後人在哪；replyMs＝回應延遲（用來確認不會在回應之前就送下一件）
 // items＝{ before, after }：背包的行 { name, id, q（量詞，裝備不帶）, n（件數）, mark, worn }；第一次 i 回 before，之後回 after（give／secure／sell all 會改它）；沒給就用固定的舊背包
-// prizeRaw＝衰老頭依序給的物品原文；giveFail＝give 不成功；sellFail＝sell all 沒賣掉東西；altReturn＝小號回程（run 3s）之後人在哪
+// bagRoom＝袋子放幾件之後回「裝不下」；prizeRaw＝衰老頭依序給的物品原文；giveFail＝give 不成功；sellFail＝sell all 沒賣掉東西；altReturn＝小號回程（run 3s）之後人在哪
 const lineText = item => `    ${item.worn ? 'ˇ' : item.mark ? '* ' : ''}${item.q !== undefined ? `${NUM[item.n]}${item.q}${item.name}` : item.n > 1 ? `${NUM[item.n]}件${item.name}` : item.name}(${item.id})`;
 const bagLine = (bag, arg) => {
   const seen = {};
@@ -61,8 +61,8 @@ const bagLine = (bag, arg) => {
     return (seen[key] === 1 ? item.id : `${item.id} ${seen[key]}`).toLowerCase() === arg.toLowerCase();
   });
 };
-function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, silentTreasure = false, silentBarley = false, returnTo = 'a', replyMs = 0, map = false, equip = 0, barley = true, wrongInn = false, noBuy = false, noIdentify = false, items = null, prizeRaw = null, giveFail = false, sellFail = false, altReturn = 'a' } = {}) {
-  const game = { at: 'a', log: [], left: count, given: 0, gave: false, waiting: false, overlap: false, bought: false, identifyReturn: returnTo, asked: 0, bag: items ? items.after.map(item => ({ ...item })) : null, gaveItems: [], soldItems: [], secured: [], sellAllCount: 0 };
+function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, silentTreasure = false, silentBarley = false, returnTo = 'a', replyMs = 0, map = false, equip = 0, barley = true, wrongInn = false, noBuy = false, noIdentify = false, items = null, prizeRaw = null, giveFail = false, sellFail = false, altReturn = 'a', bagRoom } = {}) {
+  const game = { at: 'a', log: [], left: count, given: 0, gave: false, waiting: false, overlap: false, bought: false, identifyReturn: returnTo, asked: 0, bag: items ? items.after.map(item => ({ ...item })) : null, gaveItems: [], soldItems: [], secured: [], sellAllCount: 0, puts: [] };
   if (map) mapDom(page, game);
   const say = text => page.output(`<span>${text}\n</span>`);
   const later = fn => (replyMs ? setTimeout(fn, replyMs) : fn());
@@ -111,6 +111,14 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
       if (game.bag) game.bag = game.bag.filter(item => !sold.includes(item));
       game.soldItems.push(...sold.map(item => ({ command, name: item.name })));
       say(sold.length ? sold.map(item => `你把${item.name}賣掉，獲得了三十五兩銀子。`).join('\n') : '你身上沒有可以賣的東西。');
+    } else if (/^put /.test(command)) {
+      const hit = bagLine(game.bag, /^put (.+) in .+$/.exec(command)[1]);
+      if (bagRoom !== undefined && game.puts.length >= bagRoom) { say('你的袋子已經裝不下了。'); return; }
+      if (!hit) { say('你身上沒有這樣東西。'); return; }
+      game.puts.push(command);
+      hit.n -= 1;
+      if (!hit.n) game.bag.splice(game.bag.indexOf(hit), 1);
+      say(`你將一${hit.q ?? '件'}${hit.name}放進愛吃肉的緋爾的白色布袋。`);
     } else if (command !== BARLEY && /^(give|secure|sell) /.test(command)) {
       const [, verb, arg] = /^(give|secure|sell) (.+?)(?: to \S+)?$/.exec(command);
       const hit = bagLine(game.bag, arg);
@@ -770,5 +778,43 @@ ui('help: it can be opened while the trip is running', async () => {
     assert.equal(helpBtn(page).disabled, false);
     click(page, '.happhelp');
     assert.ok(await waitFor(() => helpOpen(page)));
+  } finally { page.close(); }
+});
+
+// 袋子：巡怪設定填了袋子而且身上有，要留的與一律給的在 waiter 就 put 進袋子，不走去小號；放不進去重看背包，剩下的照原本給小號；身上沒有就照原本
+const WHITE_BAG = { name: '愛吃肉的緋爾的白色布袋', id: 'white bag', n: 1 };
+const BAGGED = { 'mapHuntSettings@小明': { altId: 'xiao', sortBag: 'white bag' }, 'appraiseSettings@小明': { altTrip: ALT_TRIP, altBack: ALT_BACK } };
+const HERB = n => ({ name: '不知名藥草', id: 'unknown herb', q: '株', n });
+
+ui('bag: the bag is secured first (so sell all keeps it), then kept things and unknown herb go into it at the waiter, without walking to the alt; the summary counts them', async () => {
+  const { page, game } = await appraisePage({ ...JUNK, items: { before: [BARLEY_ITEM, WHITE_BAG, HERB(2), objects(2)], after: [BARLEY_ITEM, WHITE_BAG, HERB(2), stone(1), marble(1)] } }, BAGGED);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i', 'secure white bag', 'put inlay stone in white bag', 'put unknown herb in white bag', 'put unknown herb in white bag', 'i', ...SELL_ALL]);
+    assert.match(text(page), /放進袋子 3 件/);
+    assert.doesNotMatch(text(page), /給小號/);
+    assert.deepEqual(soldNames(game), ['彈珠']);
+    assert.equal(alerts(page).length, 0);
+  } finally { page.close(); }
+});
+
+ui('bag: the bag takes only one, so it reads the inventory again and walks to the alt with the rest', async () => {
+  const { page, game } = await appraisePage({ ...JUNK, bagRoom: 1, items: { before: [BARLEY_ITEM, WHITE_BAG, HERB(2), objects(2)], after: [BARLEY_ITEM, WHITE_BAG, HERB(2), stone(1), marble(1)] } }, BAGGED);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i', 'secure white bag', 'put inlay stone in white bag', 'put unknown herb in white bag', 'i', ALT_TRIP, 'give unknown herb to xiao', 'give unknown herb to xiao', ALT_BACK, 'i', ...SELL_ALL]);
+    assert.match(text(page), /放進袋子 1 件；給小號 2 件/);
+  } finally { page.close(); }
+});
+
+ui('bag: a bag set but not carried gives to the alt as before', async () => {
+  const { page, game } = await appraisePage(JUNK, BAGGED);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i', ALT_TRIP, 'give inlay stone to xiao', ALT_BACK, 'i', ...SELL_ALL]);
+    assert.deepEqual(game.puts, []);
   } finally { page.close(); }
 });
