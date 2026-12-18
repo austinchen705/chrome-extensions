@@ -572,6 +572,24 @@ ui('status rules: a command that moves the character within the area: after the 
   }
 });
 
+ui('status rules: a command that moved the character is not sent again while the status stays', async () => {
+  const page = await statusPage('龍涎毒 x9', { statusRules: '龍涎毒 = go' });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (command === 'go') { game.at = 'b'; tell('你走開了。'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(async () => /人已離開原房間 t\/a，不再送 go/.test(await huntLog(page)), 6000), game.log.join('|'));
+    await sleep(1200);
+    assert.deepEqual(game.log, ['go'], 'sent once, no walking while the status stays');
+    assert.equal(await hunting(page), true);
+  } finally {
+    page.close();
+  }
+});
+
 ui('status rules: a command that takes the character out of the area: the restReturnCommand brings it back, then it walks to the original room', async () => {
   const page = await statusPage(POISONED, { statusRules: '龍涎毒 = go', restReturnCommand: 'back' });
   try {

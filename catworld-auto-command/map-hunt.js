@@ -1421,6 +1421,11 @@ function create(deps) {
       hold.keys.add(key);
       const name = rule.names.find(item => status.includes(item));
       const tries = sent.tries[key] ?? 0;
+      // 指令把人帶離原房間（騎馬、逃走…）：送過一次就夠，不再重送，原地等狀態消失再走回去；讀不到房間（走到一半）先不送
+      if (tries && where !== hold.room) {
+        if (where !== '-' && !sent.given.has(key)) { sent.given.add(key); record(where, '狀態未解', `${name} 還在，人已離開原房間 ${hold.room}，不再送 ${rule.command}，等狀態消失再走回去`); }
+        return;
+      }
       if (tries >= POISON_TRIES) {
         if (!sent.given.has(key)) { sent.given.add(key); record(where, '狀態未解', `${name} 送 ${POISON_TRIES} 次還在，不再送 ${rule.command}，原地等狀態消失`); }
         return;
