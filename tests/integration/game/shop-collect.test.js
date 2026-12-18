@@ -933,6 +933,8 @@ ui('auto buy: once the list is complete, the buy names and the inlays under the 
     assert.ok(await waitFor(() => shopBox(page), 2000));
     assert.match(shopBox(page).textContent, /自動購買：已送出 3 個 buy（約 85S）：30 無名物品、12 月耀石、5 不知名藥草/);
     assert.equal(buyButton(page), undefined, 'no manual buy-all button when buying automatically');
+    const shadow = page.hosts()[0].shadowRoot;
+    assert.deepEqual([...shadow.querySelectorAll('.whisper-item')].map(item => item.textContent), ['自動購買：無名物品、月耀石、不知名藥草（約 85S）'], 'the floating panel message block gets one line');
     assert.match(shopBox(page).textContent, /沒有自動買（單件超過 1G 或讀不到價格）/);
     assert.ok(buttonOf(page, '買 31 七彩螢石'), 'the one over the cap gets its own buy button');
   } finally {

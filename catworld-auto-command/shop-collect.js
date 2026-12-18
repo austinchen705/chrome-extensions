@@ -221,8 +221,11 @@ let sender = null;
 const setSender = fn => { sender = typeof fn === 'function' ? fn : null; };
 let busy = () => false;
 const setBusy = fn => { busy = typeof fn === 'function' ? fn : () => false; };
+// 自動購買送出後通知置頂浮窗的訊息區塊（content.js 注入 whisperBlock.add）；收 { name, text }
+let notify = null;
+const setNotify = fn => { notify = typeof fn === 'function' ? fn : null; };
 
-globalThis.CatworldShopCollect = { setSender, setBusy, soldByOthers, BATCH_MAX, BUY_MAX, BUY_NAMES_KEY, DEFAULT_BUY_NAMES, buyNames, AUTO_BUY_KEY, AUTO_BUY_MAX_KEY, DEFAULT_AUTO_BUY_MAX_SILVER, normalizeAutoBuyMax, INLAY_OFF_KEY, autoBuyPlan, SKIP_NAMES_KEY, DEFAULT_SKIP_NAMES, skipNames, MIN_PRICE_KEY, DEFAULT_MIN_SILVER, normalizeMinSilver, parsePrice, formatMoney, checkCost, parseList, entryFrom, withBuiltin, builtinDb, rows, evaluate, checkCommand, summaryLines, DB_KEY, NON_EQUIP_KEY, BUILTIN_NON_EQUIPMENT, nonEquipSet, nonEquipmentNumbers };
+globalThis.CatworldShopCollect = { setSender, setBusy, setNotify, soldByOthers, BATCH_MAX, BUY_MAX, BUY_NAMES_KEY, DEFAULT_BUY_NAMES, buyNames, AUTO_BUY_KEY, AUTO_BUY_MAX_KEY, DEFAULT_AUTO_BUY_MAX_SILVER, normalizeAutoBuyMax, INLAY_OFF_KEY, autoBuyPlan, SKIP_NAMES_KEY, DEFAULT_SKIP_NAMES, skipNames, MIN_PRICE_KEY, DEFAULT_MIN_SILVER, normalizeMinSilver, parsePrice, formatMoney, checkCost, parseList, entryFrom, withBuiltin, builtinDb, rows, evaluate, checkCommand, summaryLines, DB_KEY, NON_EQUIP_KEY, BUILTIN_NON_EQUIPMENT, nonEquipSet, nonEquipmentNumbers };
 
 const content = typeof document === 'undefined' ? null : document.getElementById('content');
 if (!content || !globalThis.chrome?.storage?.local || !globalThis.CatworldZapMobs || !globalThis.CatworldZapEquipment) return;
@@ -403,6 +406,10 @@ async function autoBuy(data, items) {
     maxSilver: normalizeAutoBuyMax(data[AUTO_BUY_MAX_KEY]),
   });
   const sent = plan.buy.length > 0 && Boolean(sender) && sender(plan.buy.map(item => `buy ${item.no}`).join(';')) !== false;
+  if (sent) {
+    const total = plan.buy.map(item => parsePrice(item.price)).reduce((sum, price) => sum + price, 0);
+    notify?.({ name: '自動購買', text: `${plan.buy.map(item => item.name).join('、')}（約 ${formatMoney(total)}）` });
+  }
   return { ...plan, sent, inlaysMissing: inlays === null };
 }
 // 摘要裡自動購買那一段：還沒列完就說等最後一頁；買了列出送了哪些，沒自動買的（超過上限、讀不到價格）各附一顆「買 編號」

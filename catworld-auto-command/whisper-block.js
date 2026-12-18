@@ -1,9 +1,9 @@
-// 置頂浮窗裡的「密語」區塊：有人私聊我（[P]暱稱回答你：內容）時顯示最近 MAX 句，按「清除」才消失；
+// 置頂浮窗裡的「密語」區塊（標題寫「訊息」）：有人私聊我（[P]暱稱回答你：內容）與自動購買送出 buy 時顯示最近 MAX 句，按「清除」才消失；
 // 新的一句進來時整塊閃爍幾次，之後維持醒目的底色。沒有密語時整塊不佔位置；只在置頂浮窗裡顯示（宿主帶 data-pip），
 // 主面板不放：遊戲頁的輸出區本來就看得到。
 // 配色是 chrome.storage.local.whisperColor（COLORS 的鍵，缺值＝橘），setColor 由 content.js 呼叫。
 // 開關是 chrome.storage.local.zapFeatures.whisper（缺值＝開），setEnabled 由 content.js 的 applyZapFeatures 呼叫。
-// 資料由 content.js 的聊天記錄器（chat-reply.js 的 onIncoming）餵進來，不另外解析遊戲輸出。
+// 資料由 content.js 的聊天記錄器（chat-reply.js 的 onIncoming）與 shop-collect.js 的自動購買（setNotify）餵進來，不另外解析遊戲輸出。
 // 面板可能被搬進置頂浮窗（另一個 document）：事件綁在節點上、樣式在 shadow root 裡，搬過去仍然有效。
 (() => {
 if (globalThis.CatworldWhisperBlock) return;
@@ -56,7 +56,7 @@ const el = (name, props = {}, ...children) => {
 function attach(root) {
   const clear = el('button', { className: 'whisper-clear', type: 'button', textContent: '清除' });
   const list = el('ul', { className: 'whisper-list' });
-  const section = el('div', { className: 'whisper', hidden: true }, el('div', { className: 'whisper-head' }, el('span', { textContent: '密語' }), clear), list);
+  const section = el('div', { className: 'whisper', hidden: true }, el('div', { className: 'whisper-head' }, el('span', { textContent: '訊息' }), clear), list);
   root.append(el('style', { textContent: STYLE }));
   root.querySelector('.body').prepend(section);
 

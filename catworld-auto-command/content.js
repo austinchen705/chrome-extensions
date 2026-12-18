@@ -3345,6 +3345,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // 裝備資料庫的「批次 check」：玩家在 list 摘要按了確認之後，shop-collect.js 才會呼叫這個，交給巨集執行器依序送出
 globalThis.CatworldShopCollect?.setSender?.(text => startMacro(text, 'shop'));
+globalThis.CatworldShopCollect?.setNotify?.(info => whisperBlock?.add(info)); // 自動購買送出後在置頂浮窗的訊息區塊加一行
 globalThis.CatworldShopCollect?.setBusy?.(() => huntRunning() || macroRuns.size > 0 || charBusy() || Boolean(captcha) || presenceOpen()); // 自動 list：這些在跑時不送
 
 // popup 改了「一直響到確認」開關，不用重新整理遊戲頁就生效
