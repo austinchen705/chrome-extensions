@@ -280,14 +280,36 @@ ui('the fields are split into closed folds whose titles carry the main values', 
   }
 });
 
-ui('the healing fold goes jing, jing injury, qi, qi injury, shen, shen injury, poison, then the rest command', async () => {
+ui('the healing fold goes jing, jing injury, qi, qi injury, shen, shen injury, status commands, then the rest command', async () => {
   const { dom, doc } = await boot({ mapHuntSettings: { healMode: 'rest', homeCommand: 'ride' } });
   try {
     const shown = [...doc.querySelectorAll('#fold-hunt-heal .hfield')].filter(cell => !cell.hidden && !cell.closest('.hrow')?.hidden).map(cell => cell.querySelector('label').textContent);
     assert.deepEqual(shown.slice(0, 13), ['補氣方式', '精低於 %', '精低時的指令', '精內傷低於 %', '精內傷時的指令', '氣低於 % 休息', '回到 % 才繼續', '氣內傷低於 %', '氣內傷時的指令', '神低於 %', '神低時的指令', '神內傷低於 %', '神內傷時的指令']);
-    assert.equal(shown[13], '中毒時的指令');
-    assert.equal(shown.includes('這個指令解得了的毒'), false, 'the poison list shows only once a cure command is filled in');
+    assert.equal(shown[13], '狀態出現時的指令');
     assert.equal(shown[14], '休息時送的指令');
+  } finally {
+    dom.window.close();
+  }
+});
+
+ui('the status commands field is a multi-line box that keeps its lines, and lines that do not take effect are listed in amber', async () => {
+  const { dom, doc, store } = await boot({ mapHuntSettings: { homeCommand: 'ride', poisonCommand: 'ep', poisonNames: '蛇毒' } });
+  try {
+    const box = field(doc, 'statusRules');
+    assert.equal(box.tagName, 'TEXTAREA');
+    assert.equal(box.value, '蛇毒 = ep', 'the old poison setting shows as one line');
+    assert.equal(cellOf(doc, 'statusRules').querySelector('.hproblems').hidden, true);
+    change(dom, box, '龍涎毒 = exert depoison\n忙碌 = eat\n封招 eat');
+    assert.ok(await waitFor(() => store.mapHuntSettings?.statusRules === '龍涎毒 = exert depoison\n忙碌 = eat\n封招 eat'), 'saved with its line breaks');
+    const warn = cellOf(doc, 'statusRules').querySelector('.hproblems');
+    assert.equal(warn.hidden, false);
+    assert.match(warn.textContent, /第 2 行.*「忙碌」/);
+    assert.match(warn.textContent, /第 3 行.*沒有「=」/);
+    assert.doesNotMatch(warn.textContent, /第 1 行/);
+    assert.equal(cellOf(doc, 'statusRules').classList.contains('hmissing'), true, 'the cell is amber');
+    change(dom, box, '龍涎毒 = exert depoison');
+    assert.ok(await waitFor(() => cellOf(doc, 'statusRules').querySelector('.hproblems').hidden));
+    assert.equal(cellOf(doc, 'statusRules').classList.contains('hmissing'), false);
   } finally {
     dom.window.close();
   }

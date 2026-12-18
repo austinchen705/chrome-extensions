@@ -47,7 +47,7 @@ const LOOT_PART_TICKS = 2; // 撿屍指令送出一段後等遊戲回應（忙�
 const LOOT_REPLY_TICKS = 3; // 好幾隻打你的房間，撿屍送出後再等這麼久看會不會被拒（「你還在戰鬥中」）才離開
 const CORPSE_WAIT_TICKS = 5 * TICKS_PER_SEC; // 打完最後一隻、不重數就離開時，最多等撿屍指令送完這麼久（巡怪結束會丟掉還沒送出的指令）
 const EAT_GAP_TICKS = 5 * TICKS_PER_SEC; // 吃藥指令至少間隔 5 秒
-const POISON_TRIES = 3; // 同一種毒送幾次解毒指令狀態欄還在，這一場就不再送
+const POISON_TRIES = 3; // 同一行狀態指令送幾次狀態欄還在，就不再送（原地繼續等）
 const NO_TARGET = /你要對誰施展這個招式|只能對戰鬥中的對手使用|只能在戰鬥中使用/; // 特攻沒有對象：這一場不再送（「「飛燕十八擊」只能在戰鬥中使用。」是使用者貼的真實輸出）
 // 補刀時昏迷的怪醒過來（使用者貼的真實輸出：「扶桑浪人慢慢睜開眼睛，清醒了過來。」「扶桑浪人一見到你，愣了一愣，大叫：「我宰了你！」」）；NFKC 之後比對，所以逗號寫半形
 const WAKE_UP = /慢慢睜開眼睛,清醒了過來|一見到你,愣了一愣/;
@@ -130,8 +130,7 @@ const FIELDS = [
   { key: 'senCommand', group: 'heal', row: 'sen', label: '神低時的指令', hint: '空白＝不看', type: 'text', default: '' },
   { key: 'senHurtBelow', group: 'heal', row: 'senHurt', label: '神內傷低於 %', hint: '0＝不看', type: 'number', default: 0, min: 0, max: 100 },
   { key: 'senHurtCommand', group: 'heal', row: 'senHurt', label: '神內傷時的指令', hint: '空白＝不看', type: 'text', default: '' },
-  { key: 'poisonCommand', group: 'heal', row: 'poison', label: '中毒時的指令', hint: '空白＝不看；戰鬥中不送。狀態欄出現下一格清單裡的毒就送（至少隔 5 秒），同一種毒送 3 次還在就這一場不再送', type: 'text', default: '' },
-  { key: 'poisonNames', group: 'heal', row: 'poison', show: s => !!s.poisonCommand, label: '這個指令解得了的毒', hint: '狀態欄寫的毒名，用、分隔；清單外的毒只記在巡怪紀錄，不送', type: 'text', default: '蛇毒、龍涎毒' },
+  { key: 'statusRules', group: 'heal', label: '狀態出現時的指令', hint: '一行一組「狀態名、狀態名 = 指令」，狀態欄含這個名字就送指令並暫停巡怪（不開打、不走路），等狀態消失才繼續；指令開頭寫「戰鬥中 」（後面空一格）的，戰鬥中也送，沒寫的等這場打完才送；可用 ; 串指令；同一行最多送 3 次，還在就原地等。指令會把人帶離巡怪區時，要填「輪與重生」的「回到巡怪區的指令」。例：龍涎毒、蛇毒 = exert depoison', type: 'text', multiline: true, default: '', advise: s => parseStatusRules(s.statusRules).bad.length > 0, problems: s => parseStatusRules(s.statusRules).bad },
   { key: 'restCommand', group: 'heal', show: s => !eatMode(s), label: '休息時送的指令', hint: '可空；每次休息只送一次，角色忙碌時等忙碌結束才送', type: 'text', default: '' },
   { key: 'medicineItem', group: 'heal', show: eatMode, row: 'medicineCount', label: '藥的物品 id', hint: 'i 裡括號中的英文，例如 treasure ginseng；空白＝不數藥量。巡怪看負重的那次 i 順便數', type: 'text', default: '' },
   { key: 'medicineMinCount', group: 'heal', show: s => eatMode(s) && !!s.medicineItem, row: 'medicineCount', label: '藥少於幾個就回家停止', hint: '身上沒有這個物品算 0', type: 'number', default: 20, min: 1, max: 1000000 },
@@ -190,7 +189,7 @@ const GROUPS = [
   { id: 'move', title: '走路與速度', summary: s => `${gapText(s)}｜學出口 ${s.learnExits === 'on' ? '開' : '關'}｜補掃 ${s.prescan === 'on' ? '開' : '關'}` },
   { id: 'fight', title: '戰鬥', summary: s => { const opener = s.fightCommand && s.fightCommand !== 'fight' ? `開打用 ${s.fightCommand}｜` : ''; return full(s) ? `完整｜${opener}不想打用 ${s.killCommand}｜補刀用 ${s.finishCommand}｜逾時 ${s.fightTimeoutSec} 秒` : `只下 fight｜${opener}逾時 ${s.fightTimeoutSec} 秒`; } },
   { id: 'special', title: '特攻', summary: s => (s.specialCommand ? `${s.specialCommand}，至少隔 ${s.specialIntervalSec} 秒` : '沒填') },
-  { id: 'heal', title: '補氣與安全', summary: s => [eatMode(s) ? `吃藥 ${s.eatCommand || '（沒填）'} <${s.eatBelow}%` : `自己回 <${s.restBelow}%`, `回家 ${s.homeCommand || '（沒填）'}`, ...TOP_UPS.map(item => (s[`${item.key}Command`] && s[`${item.key}Below`] > 0 ? `${item.name} <${s[`${item.key}Below`]}%` : '')), s.poisonCommand ? `解毒 ${s.poisonCommand}` : ''].filter(Boolean).join('｜') },
+  { id: 'heal', title: '補氣與安全', summary: s => [eatMode(s) ? `吃藥 ${s.eatCommand || '（沒填）'} <${s.eatBelow}%` : `自己回 <${s.restBelow}%`, `回家 ${s.homeCommand || '（沒填）'}`, ...TOP_UPS.map(item => (s[`${item.key}Command`] && s[`${item.key}Below`] > 0 ? `${item.name} <${s[`${item.key}Below`]}%` : '')), parseStatusRules(s.statusRules).rules.length ? `狀態指令 ${parseStatusRules(s.statusRules).rules.length} 條` : ''].filter(Boolean).join('｜') },
   { id: 'sort', title: '負重與自動整理', summary: s => (sorting(s) ? (s.overloadAction === 'stop' ? `>${s.loadMaxPercent}% 停止巡怪` : `>${s.loadMaxPercent}% 整理｜${s.sortViaAppraise === 'on' ? 'waiter 鑑定流程' : s.sortKeep === 'none' ? '全賣' : '留好裝備'}`) : '不檢查') },
   { id: 'rounds', title: '輪與重生', summary: s => [s.loopRounds === 'on' ? '等重生' : '巡完就停', s.chain === 'on' ? '跨區' : '', s.stopBeforeSpawnSec > 0 ? `重生前 ${s.stopBeforeSpawnSec} 秒停打` : ''].filter(Boolean).join('｜') },
   { id: 'human', title: '擬人化', summary: s => (s.humanize === 'on' ? (s.restReturnCommand ? '開' : '開｜沒填回程指令，不會掛機休息') : '關') },
@@ -254,6 +253,32 @@ function habitList(text) {
 }
 const habitText = text => habitList(text).map(item => `${item.command} ${item.percent}`).join('、');
 
+// 狀態出現時的指令（statusRules）：一行一組「狀態名、狀態名 = [戰鬥中 ]指令」。名稱用 splitIds 分隔，只切第一個 =（指令裡可以有 =）；
+// 指令開頭是「戰鬥中」加空白的行，打架時也看（fight）。不生效的行（沒有 =、沒有名稱、名稱是「忙碌」「正常」、沒有指令）記在 bad，設定頁用琥珀色列出。
+// 忙碌、正常是平常狀態欄就會寫的字，用它們當名稱會一直對到
+const STATUS_NEVER = ['忙碌', '正常'];
+function parseStatusRules(text) {
+  const rules = [];
+  const bad = [];
+  String(text ?? '').split(/\r?\n/).forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line) return;
+    const label = `第 ${index + 1} 行「${line}」`;
+    const at = line.search(/[=＝]/);
+    if (at < 0) { bad.push(`${label}沒有「=」`); return; }
+    const names = splitIds(line.slice(0, at));
+    const rest = line.slice(at + 1).trim();
+    const fight = /^戰鬥中(\s|$)/.test(rest);
+    const command = fight ? rest.replace(/^戰鬥中\s*/, '') : rest;
+    const never = names.find(name => STATUS_NEVER.includes(name));
+    if (!names.length) bad.push(`${label}「=」左邊沒有狀態名稱`);
+    else if (never) bad.push(`${label}不能用「${never}」當狀態名稱（狀態欄平常就是這個字，會一直對到）`);
+    else if (!command) bad.push(`${label}沒有指令`);
+    else rules.push({ names, command, fight, line: index + 1 });
+  });
+  return { rules, bad };
+}
+
 function normalizeSettings(rawSettings) {
   // 舊版的巡怪間隔單位是秒（commandGapMinSec／commandGapMaxSec），沒有新欄位時換算成毫秒
   const raw = rawSettings && typeof rawSettings === 'object' ? { ...rawSettings } : rawSettings;
@@ -261,6 +286,11 @@ function normalizeSettings(rawSettings) {
     const old = raw?.[`commandGap${which}Sec`];
     if (raw && raw[`commandGap${which}Ms`] === undefined && old !== undefined && old !== '' && old !== null && Number.isFinite(Number(old))) raw[`commandGap${which}Ms`] = Number(old) * 1000;
   });
+  // 舊版的「中毒時的指令」（poisonCommand、poisonNames）轉成一行狀態指令；已經有 statusRules 的不動，兩個舊鍵不再留
+  if (raw && typeof raw === 'object' && raw.statusRules === undefined && typeof raw.poisonCommand === 'string' && raw.poisonCommand.trim()) {
+    const names = splitIds(raw.poisonNames);
+    raw.statusRules = `${(names.length ? names : ['蛇毒', '龍涎毒']).join('、')} = ${raw.poisonCommand.trim()}`;
+  }
   const out = {};
   FIELDS.forEach(field => {
     const value = raw?.[field.key];
@@ -705,6 +735,7 @@ function create(deps) {
     trace(`送 ${aimText(fightCmd(), target)}`);
     const token = state;
     const send = () => {
+      if (state === token && state.statusHold) { setTimeout(send, TICK_MS); return; } // 狀態暫停中：等解除再下 fight
       a.reacting = false;
       if (state !== token || state.assist !== a || state.retreat || state.retreatPending) return;
       a.sent = true;
@@ -788,6 +819,7 @@ function create(deps) {
   // 重數時連續 MAX_STUCK 次數量沒減少就略過這間（只有一隻時不會重數，所以不會判成打不動，下一輪再來）。
   // counter 為真＝被主動攻擊、不是目標房間（counterAttack 呼叫）：打完回到原本的路線，不算處理這間、不略過
   async function fightRoom(token, here, first, { counter = false } = {}) {
+    const epoch = state.statusAbandons; // 狀態暫停期間人換了房間就不再動這一間（holdGate）
     let info = first;
     let stuck = 0;
     let recounts = 0;
@@ -810,6 +842,7 @@ function create(deps) {
     let siegeOpen = false; // 正在圍攻中（記過「被圍攻」、還沒記「全部打昏」）
     // 離開這間：why 是略過的原因（反擊時只記一行、不略過）
     const leave = why => {
+      if (state.statusAbandons !== epoch) return;
       if (counter) {
         record(here, '反擊', why ? `不再打：${why}` : '打完了，照原本的路線');
         state.attacked = null;
@@ -860,6 +893,7 @@ function create(deps) {
       return again;
     };
     const lookAgain = async () => {
+      if (!(await holdGate(token, epoch))) return null;
       const text = await deps.ask('l', 'look');
       return state === token ? takeLook(text) : null;
     };
@@ -895,6 +929,7 @@ function create(deps) {
         if (!siegeOpen) { siegeOpen = true; record(here, '被圍攻', `${attackers.map(mob => mob.name).join('、')}，等全部打昏`); }
         if (state.retreat || state.retreatPending) { sendLoot(); state.phase = 'plan'; deps.notify(); return; }
         if (spawnPause()) return;
+        if (!(await holdGate(token, epoch))) return;
         const text = await siegeWait(token, attackers);
         if (state !== token || text === 'stopped') return;
         info = text ? takeLook(text) : await lookAgain();
@@ -928,7 +963,7 @@ function create(deps) {
         if (gate === 'attacked') { record(here, '重數', '休息、開打前聽到有怪打你，先看房間'); info = await lookAgain(); if (!info) return; continue; }
       }
       if (!(await reactWait(token))) return;
-      if (!(await notBusy(token))) return;
+      if (!(await notBusy(token, epoch))) return;
       // 撿屍指令還沒送完（一段一段等不忙碌）就先不打，免得 fight 夾在 er 和 gc 中間、gc 變成戰鬥中被拒
       await lootChain;
       if (state !== token) return;
@@ -959,6 +994,7 @@ function create(deps) {
         }
         mine.forEach(mob => seen.add(mob.full));
         record(here, knocked ? '補刀' : counter ? '反擊' : '開打', `全體 ${knocked ? down.length : up.length} 隻`);
+        if (!(await holdGate(token, epoch))) return;
         const text = await siegeWait(token, knocked ? down : up, knocked ? { finishing: true, need: down.length } : { opener: allTries > 0 || up.some(mob => deps.noFight?.(mob.full)) ? killCmd() : fightCmd() });
         if (state !== token || text === 'stopped') return;
         if (knocked) { downs = Math.max(downs, state.hostile); if (state.settings.loadMaxPercent > 0) state.loadFought = true; }
@@ -968,6 +1004,7 @@ function create(deps) {
       }
       record(here, counter ? '反擊' : '開打', `${target.full}${knocked ? '（補刀）' : ''}`);
       // calm：補刀時剛看的 l 沒有 <戰鬥中>（沒有醒著在打你的），氣低於危險線也先補完（見 fightOne）
+      if (!(await holdGate(token, epoch))) return;
       let outcome = await fightOne(token, target, knocked ? { finishing: true, calm: !info.monsters.some(awake) } : {});
       if (state !== token || outcome === 'stopped') return;
       record(here, '打完', outcome);
@@ -1011,6 +1048,7 @@ function create(deps) {
           if (!downed) continue room;
         }
         // 打這一隻時聽到的「想殺死你」比倒下的多，就是還有別隻在打你，不算 calm
+        if (!(await holdGate(token, epoch))) return;
         outcome = await fightOne(token, downed, { finishing: true, calm: !info.monsters.some(awake) && state.hostile <= downs && !state.attacked });
         if (state !== token || outcome === 'stopped') return;
         // 補刀沒打到（順位上沒有東西、數到屍體、打到別隻）：怪還昏迷著，重看房間，回到外圈用新的順位補刀；不算倒下、不撿屍
@@ -1022,7 +1060,7 @@ function create(deps) {
         }
         downs += 1;
       }
-      if (!(await notBusy(token))) return;
+      if (!(await notBusy(token, epoch))) return;
       loot += 1;
       if (state.settings.loadMaxPercent > 0) state.loadFought = true;
       // 聽到的「想殺死你」比倒下的多（或有別的名字打你）＝可能還有別隻在打你：先 l 看，沒有 <戰鬥中> 的才撿屍；否則照舊馬上撿屍
@@ -1081,8 +1119,17 @@ function create(deps) {
   }
 
   const sleepTick = () => new Promise(resolve => setTimeout(resolve, TICK_MS));
+  // 狀態暫停（state.statusHold）中就等到解除；停了或換了一次回 false，人換了房間（暫停期間 statusAbandons 變了，epoch 是呼叫端開始時的值）這一間作廢也回 false
+  async function holdGate(token, epoch = state.statusAbandons) {
+    while (state.statusHold) {
+      await sleepTick();
+      if (state !== token) return false;
+    }
+    return state.statusAbandons === epoch;
+  }
   // 角色忙碌（狀態欄「忙碌」或忙碌冷卻條在跑）就等到不忙；巡怪停了或換了一次回 false
-  async function notBusy(token) {
+  async function notBusy(token, epoch) {
+    if (!(await holdGate(token, epoch))) return false;
     while (deps.busy?.()) {
       await sleepTick();
       if (state !== token) return false;
@@ -1355,28 +1402,125 @@ function create(deps) {
       swallow(command);
     }
   }
-  // 中毒：狀態欄寫毒名（例如「龍涎毒 x3」，x 後面是還會發作幾次，解完變回「正常」）。不在戰鬥中才送解毒指令（戰鬥中不能運功），
-  // 換區的路上不送（會打斷換區的巨集）；只對「解得了的毒」清單裡的毒送，同一種毒送 3 次還在就這一場不再送；清單外的毒只記一次
-  function cure() {
-    const command = state.settings.poisonCommand;
-    if (!command || state.fight || state.phase === 'area') return;
-    const status = deps.status?.() ?? '';
-    const poison = state.poison;
-    Object.keys(poison.tries).forEach(name => { if (!status.includes(name)) delete poison.tries[name]; });
-    const name = splitIds(state.settings.poisonNames).find(item => status.includes(item));
+  // ---- 狀態觸發（設定 statusRules，一行一組「狀態名 = [戰鬥中 ]指令」，解析見 parseStatusRules）----
+  // 狀態欄（deps.status）含某一行的狀態名就送那一行的指令，並暫停巡怪（state.statusHold）：不開打、不走路、不看房間、戰鬥逾時不算，
+  // 等狀態欄不再對到觸發過的名稱才接著做（releaseHold）。指令開頭有「戰鬥中」的行打架時也看，其他行只在不在戰鬥中的決策點看（plan 之前）。
+  // 同一行至少隔 EAT_GAP_TICKS 才再送，最多 POISON_TRIES 次，還在就原地繼續等；清單外的毒只記一次、不送
+  const statusRules = () => {
+    const text = state.settings.statusRules;
+    if (state.statusParsed?.text !== text) state.statusParsed = { text, rules: parseStatusRules(text).rules };
+    return state.statusParsed.rules;
+  };
+  const statusHas = (status, rule) => rule.names.some(name => status.includes(name));
+  // 對到的行都送一次（各自的間隔與次數）；hold.keys 記這次暫停在等哪幾行。角色忙碌時先不送
+  function statusSends(rules, status, hold, opening = false) {
+    const sent = state.statusSend;
     const where = deps.room() ?? '-';
-    if (!name) {
+    rules.forEach((rule, key) => {
+      if (!state || !statusHas(status, rule) || (state.fight && !rule.fight)) return;
+      hold.keys.add(key);
+      const name = rule.names.find(item => status.includes(item));
+      const tries = sent.tries[key] ?? 0;
+      if (tries >= POISON_TRIES) {
+        if (!sent.given.has(key)) { sent.given.add(key); record(where, '狀態未解', `${name} 送 ${POISON_TRIES} 次還在，不再送 ${rule.command}，原地等狀態消失`); }
+        return;
+      }
+      if (state.ticks - (sent.last[key] ?? -Infinity) < EAT_GAP_TICKS || deps.busy?.()) return;
+      sent.tries[key] = tries + 1;
+      sent.last[key] = state.ticks;
+      record(where, '狀態', `${name}，送 ${rule.command}（第 ${tries + 1} 次）${opening && !tries ? '，暫停巡怪' : ''}`);
+      sendOrStop(rule.command);
+    });
+  }
+  // 有對到的行（打架時只看有「戰鬥中」的）就送指令、開始暫停，回傳是否開始了；對不到時，清單外的毒只記一次。人在哪讀不到、角色忙碌時先不開始
+  function statusTrigger(rules) {
+    const status = deps.status?.() ?? '';
+    if (!rules.some(rule => (!state.fight || rule.fight) && statusHas(status, rule))) {
       const other = /(\S*毒)/.exec(status)?.[1];
-      if (other && !poison.logged.has(other)) { poison.logged.add(other); record(where, '中毒', `中了 ${other}，不在「解得了的毒」清單，不送解毒指令`); }
+      if (other && !rules.some(rule => statusHas(status, rule)) && !state.statusSend.logged.has(other)) {
+        state.statusSend.logged.add(other);
+        record(deps.room() ?? '-', '中毒', `中了 ${other}，不在狀態指令的清單，不送指令`);
+      }
+      return false;
+    }
+    const room = deps.room();
+    if (!room || deps.busy?.()) return false;
+    const hold = { room, keys: new Set(), resolved: false, blind: 0 };
+    state.statusHold = hold;
+    statusSends(rules, status, hold, true);
+    if (state) deps.notify();
+    return true;
+  }
+  // tick 的決策點（走到、處理完一間，下一步規劃之前）：沒在打架、手上沒有進行到一半的事，這時開始暫停最安全
+  function statusAtDecision() {
+    const rules = statusRules();
+    if (!rules.length || state.statusHold || state.retreat || state.retreatPending || state.trial || state.trialRun) return false;
+    return statusTrigger(rules);
+  }
+  // 每個 tick：打架中或只下 fight 時每秒看一次（決策點之外沒有別的機會看）；暫停中每秒送指令、看狀態解除了沒，補氣照常。
+  // 回傳這個 tick 要不要就此結束：暫停中不在打架時結束（不走路、不看房間），打架中交給 fightTick（它看到 statusHold 不送特攻、不算逾時）
+  function statusStep() {
+    const rules = statusRules();
+    if (!rules.length || state.phase === 'area' || state.trial || state.trialRun) return false;
+    const hold = state.statusHold;
+    const second = (state.ticks - 1) % TICKS_PER_SEC === 0;
+    if (!hold) {
+      if (second && (state.fight || state.assist)) statusTrigger(rules);
+      return false;
+    }
+    // 氣到危險線（或沒藥）要撤退：撤退優先，不再等狀態
+    if (state.retreat || state.retreatPending) { state.statusHold = null; record(deps.room() ?? '-', '狀態', '要撤退，不再等狀態消失'); return false; }
+    if (state.scan) state.progressAt = state.ticks;
+    if (second) {
+      const status = deps.status?.() ?? '';
+      statusSends(rules, status, hold);
+      if (!state) return true;
+      hold.resolved = ![...hold.keys].some(key => statusHas(status, rules[key]));
+      if (!state.fight) {
+        vitals();
+        if (!state || state.retreat || state.retreatPending) return true;
+      }
+    }
+    if (hold.resolved && !deps.macroRunning?.()) releaseHold(hold);
+    return !state || !state.fight;
+  }
+  // 狀態消失：次數歸零，看人在哪。還在原房間就接著原本的事；在巡怪區的別格就走回原房間（撤退的走法，到了照一般流程看房間）；
+  // 不在巡怪區送回到巡怪區的指令再走回去，沒填就停止並警報。人換了房間，這間打到一半的戰鬥、只下 fight 的等待作廢（statusAbandons 讓停在等待點的 fightRoom 直接結束）
+  function releaseHold(hold) {
+    const here = deps.room();
+    if (!here && (hold.blind += 1) <= MOVE_TIMEOUT_TICKS) return; // 地圖捲動中讀不到：再等一下
+    state.statusHold = null;
+    Object.assign(state.statusSend, { tries: {}, last: {} });
+    state.statusSend.given.clear();
+    if (here && here === hold.room) { record(here, '狀態解除', '還在原房間，接著原本的事'); deps.notify(); return; }
+    state.statusAbandons += 1;
+    if (state.fight || state.assist) deps.dropQueue();
+    const fight = state.fight;
+    state.fight = null;
+    fight?.resolve('stopped');
+    state.assist = null;
+    state.attacked = null;
+    if (!here || awayFromHunt() || !state.graph.rooms[here]) {
+      if (!state.baseSettings.restReturnCommand) { finish('狀態指令讓人離開了巡怪區，沒填回到巡怪區的指令，已停止', { alert: true }); return; }
+      record(here ?? '-', '狀態解除', '人不在巡怪區，送回到巡怪區的指令');
+      const token = state;
+      returnFromScholar(token, { label: '狀態指令讓人離開巡怪區後', event: '狀態解除', room: hold.room }).catch(() => { if (state === token) finish('狀態指令讓人離開巡怪區後走回巡怪區時出錯，已停止', { alert: true }); });
       return;
     }
-    if (poison.gaveUp.has(name) || state.ticks - poison.last < EAT_GAP_TICKS || deps.busy?.()) return;
-    const tries = poison.tries[name] ?? 0;
-    if (tries >= POISON_TRIES) { poison.gaveUp.add(name); record(where, '中毒', `${name} 送 ${POISON_TRIES} 次還在，這一場不再送解毒指令`); return; }
-    poison.tries[name] = tries + 1;
-    poison.last = state.ticks;
-    record(where, '解毒', `${name}，送 ${command}（第 ${tries + 1} 次）`);
-    deps.send(command);
+    record(here, '狀態解除', `人在 ${here}，走回原房間 ${hold.room}`);
+    walkBack(hold.room);
+  }
+  // 走回原房間：照撤退的走法走過去，到了回 plan（目標房間照一般流程看房間、打）；原房間不在地圖上就從現在的位置重新規劃
+  function walkBack(room) {
+    const here = deps.room();
+    if (room && here !== room && state.graph.rooms[room]) {
+      state.retreat = { why: 'status', rooms: new Set([room]), then: () => { state.phase = 'plan'; deps.notify(); } };
+      state.goal = null;
+      state.tries = 0;
+      state.wrong = 0;
+    }
+    Object.assign(state, { phase: 'plan', moveText: '', walkedTo: null, detour: null });
+    deps.notify();
   }
   // 吃藥後遊戲回「沒藥」：回家（停止後才送，不會被取消）、停止、警報
   function goHomeAndStop(reason) {
@@ -1408,7 +1552,6 @@ function create(deps) {
   // 走路與看房間時每秒補氣：讀不到氣就停（不能在不知道氣的情況下亂走）
   function vitals() {
     topUp();
-    cure();
     const percent = deps.kee();
     if (!Number.isFinite(percent)) { finish('讀不到氣，已停止', { alert: true }); return; }
     // 試跑走在換區的路上：氣掉到危險線就回家停止（不管補氣方式）
@@ -1487,7 +1630,7 @@ function create(deps) {
       }
     }
     // 角色忙碌時不送特攻，等候逾時也不算（忙碌中送的會被遊戲拒絕）；補氣照常
-    if (deps.busy?.()) return;
+    if (deps.busy?.() || state.statusHold) return;
     fight.waited += 1;
     // 特攻：怪還活著、這場沒被告知沒有目標、距離上次已過最小間隔、而且遊戲的特攻冷卻條（#perform）跑完了才送；
     // 每隻怪只放一次（specialOnce）開著時，這場送過就不再送；被圍攻不受限制（使用者要求：三隻一起打你只放一次不夠），照最小間隔送
@@ -2429,17 +2572,19 @@ function create(deps) {
     deps.notify();
     return true;
   }
-  async function returnFromScholar(token) {
+  // label、event、room 給狀態指令讓人離開巡怪區時用（回來後再走回原房間 room）
+  async function returnFromScholar(token, { label = '跟著書生離開後', event = '書生', room = null } = {}) {
     state.phase = 'return';
     state.returnStage = 'walk';
     const secs = RETURN_WALK_TICKS / TICKS_PER_SEC;
     const walkMs = await walkToArea(token, state.baseSettings.restReturnCommand, state.area, {
-      unsent: `跟著書生離開後，回到巡怪區的指令 ${secs} 秒內沒有送出（指令被擋住，或 @巨集 讀不到），已停止`,
-      missed: `跟著書生離開後，送出回到巡怪區的指令，${secs} 秒內沒有回到巡怪區（${state.area}），已停止`,
+      unsent: `${label}，回到巡怪區的指令 ${secs} 秒內沒有送出（指令被擋住，或 @巨集 讀不到），已停止`,
+      missed: `${label}，送出回到巡怪區的指令，${secs} 秒內沒有回到巡怪區（${state.area}），已停止`,
     });
     if (walkMs === null) return;
-    record('-', '書生', `回到巡怪區，回程花了 ${secText(walkMs)} 秒`);
+    record('-', event, `回到巡怪區，回程花了 ${secText(walkMs)} 秒`);
     Object.assign(state, { returnStage: null, moveText: '', walkedTo: null, detour: null, phase: 'plan' });
+    if (room) walkBack(room);
     deps.notify();
   }
   // 每個目標房間都處理過一次＝一輪（跨區時是整條路線的每一區）。沒開「等下一個重生」或這一輪什麼都沒處理（沒有走得到的目標）就停（第 2 輪以後警報）；
@@ -2579,7 +2724,7 @@ function create(deps) {
   // 沒記格子或已經站在格子上直接做 then。
   // 讀格子要等，這段期間 state.retreatPending 擋住重複開始（休息的 standby 每個 tick 都會再進來）；沒藥、危險線可以在讀的期間或走的途中改掉 why 與 then（retreatHome）。
   // takeOver：人站著不動（整理、休息、等重生）或剛結束打架時馬上從 plan 開始走；正在走一步、看房間時不搶階段，等它回到 plan 再走
-  const RETREAT_TEXT = { sort: '整理', rest: '休息', medicine: '沒藥回家', danger: '危險線回家', standby: '待命', roundSort: '巡完整理' };
+  const RETREAT_TEXT = { status: '回到原房間', sort: '整理', rest: '休息', medicine: '沒藥回家', danger: '危險線回家', standby: '待命', roundSort: '巡完整理' };
   async function retreat(why, token, then, { takeOver = true } = {}) {
     const pending = { why, then };
     state.retreatPending = pending;
@@ -2794,6 +2939,7 @@ function create(deps) {
         return;
       }
     }
+    if (statusStep()) return;
     if (state.fight) { fightTick(); return; }
     if ((state.ticks - 1) % TICKS_PER_SEC === 0) {
       vitals();
@@ -2860,6 +3006,7 @@ function create(deps) {
       if (Number.isFinite(percent)) restStep(percent);
     }
     if (state.resting) return;
+    if (statusAtDecision()) return;
     plan(here);
   }
 
@@ -2869,7 +3016,7 @@ function create(deps) {
     return {
       round: 1, after: deps.now() + offset, allTargets: new Set(), baseSkipped: [], waiting: null, calibrating: false,
       mobs: [], area: '', offset, scholar: null, scan: false, prescan: false, progressAt: 0, lastRoom: null, badEdges: new Set(), deferred: new Set(), retried: false, graph: { rooms: {} }, targets: new Set(), skipped: [], fixed: [],
-      baseSettings: fields.settings, chain: null, trialRun: false, resume: null, order: null, retreat: null, retreatPending: null, slotCmds: new Set(), lastAim: null, lootRefused: 0, buried: 0, loadDue: false, loadFought: false, loadRooms: 0, loadEvery: 1, load: null, assist: null, sorted: false, sortTimes: [], sortCount: 0, sortStage: null, checkingLoad: false, learn: false, learned: {}, dirty: new Set(), saving: Promise.resolve(), looked: new Set(), tried: {}, trial: null, cmd: null, learning: false, ticks: 0, moveText: '', moveTextTick: 0, walkedTo: null, passRoom: null, arriveWait: 0, lastEat: -Infinity, lastTopUp: {}, poison: { tries: {}, gaveUp: new Set(), logged: new Set(), last: -Infinity }, restSent: false, resting: false, restPercent: NaN, wake: null, gate: false, eating: null, fight: null, lastRoute: null, sinceRest: 0, restAfter: null, rest: null, restReturn: null, returnStage: null,
+      baseSettings: fields.settings, chain: null, trialRun: false, resume: null, order: null, retreat: null, retreatPending: null, slotCmds: new Set(), lastAim: null, lootRefused: 0, buried: 0, loadDue: false, loadFought: false, loadRooms: 0, loadEvery: 1, load: null, assist: null, sorted: false, sortTimes: [], sortCount: 0, sortStage: null, checkingLoad: false, learn: false, learned: {}, dirty: new Set(), saving: Promise.resolve(), looked: new Set(), tried: {}, trial: null, cmd: null, learning: false, ticks: 0, moveText: '', moveTextTick: 0, walkedTo: null, passRoom: null, arriveWait: 0, lastEat: -Infinity, lastTopUp: {}, statusSend: { tries: {}, last: {}, given: new Set(), logged: new Set() }, statusHold: null, statusAbandons: 0, statusParsed: null, restSent: false, resting: false, restPercent: NaN, wake: null, gate: false, eating: null, fight: null, lastRoute: null, sinceRest: 0, restAfter: null, rest: null, restReturn: null, returnStage: null,
       ...roundFields(offset), phase: 'plan', goal: null, expected: null, from: null, waited: 0,
       ...fields,
     };
@@ -3135,5 +3282,5 @@ function combatStart(text) {
   const match = ENGAGE.exec(text) || ATTACKED.exec(text);
   return match?.index === 0 ? match[1] : null;
 }
-globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, normalizeSettings, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
+globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, parseStatusRules, normalizeSettings, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
 })();

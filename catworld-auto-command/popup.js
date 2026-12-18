@@ -1469,6 +1469,12 @@ const showHuntSettings = () => {
     const cell = $(`hunt-${item.key}`).closest('.hfield');
     cell.hidden = !CatworldMapHunt.fieldShown(item, huntSettings);
     cell.classList.toggle('hmissing', missing.has(item.key) || !!item.advise?.(huntSettings));
+    const warn = cell.querySelector('.hproblems');
+    if (warn) {
+      const problems = item.problems(huntSettings);
+      warn.hidden = !problems.length;
+      warn.textContent = problems.join('\n');
+    }
   });
   document.querySelectorAll('#huntFields .hrow').forEach(row => { row.hidden = [...row.children].every(cell => cell.hidden); });
   CatworldMapHunt.GROUPS.forEach(group => {
@@ -1502,10 +1508,11 @@ CatworldMapHunt.FIELDS.forEach(item => {
   const label = document.createElement('label');
   label.htmlFor = `hunt-${item.key}`;
   label.textContent = item.label;
-  const input = item.type === 'select' ? document.createElement('select') : document.createElement('input');
+  const input = item.type === 'select' ? document.createElement('select') : document.createElement(item.multiline ? 'textarea' : 'input');
   input.id = `hunt-${item.key}`;
   if (item.type === 'select') item.options.forEach(([value, text]) => input.append(new Option(text, value)));
   else if (item.type === 'number') Object.assign(input, { type: 'number', min: item.min, max: item.max, step: 1 });
+  else if (item.multiline) Object.assign(input, { rows: 3, spellcheck: false });
   else Object.assign(input, { type: 'text', autocomplete: 'off' });
   input.addEventListener('change', () => {
     huntSettings = CatworldMapHunt.normalizeSettings({ ...huntSettings, [item.key]: input.value });
@@ -1590,6 +1597,13 @@ CatworldMapHunt.FIELDS.forEach(item => {
     hint.className = 'hint tight';
     hint.textContent = item.hint;
     cell.append(hint);
+  }
+  // 不生效的行（item.problems）用琥珀色列在欄位下面，showHuntSettings 每次更新
+  if (item.problems) {
+    const warn = document.createElement('div');
+    warn.className = 'msg-warn hproblems';
+    warn.hidden = true;
+    cell.append(warn);
   }
   if (verifyMessage) cell.append(verifyMessage);
   if (suggestList) cell.append(suggestList);

@@ -49,6 +49,7 @@ const {
   NOT_ALIVE_LINE,
   ALIAS_LIST,
   DOG_LINE,
+  addOtherArea,
 } = require('../../helpers/map-hunt-world');
 
 // ---- 被圍攻：l 看到醒著、標 <戰鬥中> 的怪就不送 fight／kill，只放特攻等牠們倒下，全部昏了才一隻一隻補刀 ----
@@ -445,55 +446,189 @@ ui('vitals: low jing sends its command and an empty shen command is skipped', as
   }
 });
 
-// 中毒：狀態欄寫毒名（x 後面是還會發作幾次），不在戰鬥中才送解毒指令；只對「解得了的毒」送，送 3 次還在就這一場不再送
-const poisonPage = async (status, settings = {}) => {
+// 狀態指令（statusRules）：狀態欄含狀態名就送指令並暫停巡怪（不走路、不看房間、不開打），狀態消失才接著做；舊的 poisonCommand 設定轉成一行
+const statusPage = async (status, settings = {}) => {
   const page = await boot({ scale: SCALE });
   page.store.mapMonsters = mobsAt('c');
-  page.store.mapHuntSettings = { ...REQUIRED, poisonCommand: 'ep', ...settings };
+  page.store.mapHuntSettings = { ...REQUIRED, statusRules: '龍涎毒、蛇毒 = ep', ...settings };
   page.w.document.body.insertAdjacentHTML('beforeend', `<span id="status">${status}</span>`);
   return page;
 };
+const setStatus = (page, text) => { page.w.document.getElementById('status').textContent = text; };
+const POISONED = '龍涎毒 x3';
+const ENGAGE_LINE = '你對著測試怪喝道：「看招！」';
 
-ui('poison: a listed poison in the status sends the cure command, and nothing more once the status is back to normal', async () => {
-  const page = await poisonPage('龍涎毒 x3');
+ui('status rules: a listed status sends its command and holds the hunt (no step, look or fight) until the status is gone, then the hunt goes on', async () => {
+  const page = await statusPage(POISONED);
   try {
-    const game = world(page, { at: 'a', looks: { c: { lines: [] } } });
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } } });
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
-    page.w.document.getElementById('status').textContent = '正常';
-    await sleep(1500);
-    assert.equal(countOf(game, 'ep'), 1, game.log.join('|'));
-    assert.match(await huntLog(page), /解毒 龍涎毒，送 ep（第 1 次）/);
+    await sleep(150);
+    assert.deepEqual(game.log, ['ep'], 'nothing else is sent while the status stays');
+    setStatus(page, '正常');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), `${huntText(page)} ${game.log.join()}`);
+    assert.equal(countOf(game, 'ep'), 1);
+    assert.equal(countOf(game, FIGHT), 1, 'the monster is fought once the status is gone');
+    const log = await huntLog(page);
+    assert.match(log, /狀態 龍涎毒，送 ep（第 1 次），暫停巡怪/);
+    assert.match(log, /狀態解除 還在原房間/);
   } finally {
     page.close();
   }
 });
 
-ui('poison: a listed poison that stays is tried 3 times and then left alone; an unlisted poison is only logged', async () => {
-  // 氣低、自己回模式：到了有怪的房間先休息，巡怪一直開著（解毒是走路、看房間、休息時每秒看）
-  const page = await poisonPage('龍涎毒 x9', { healMode: 'rest', restBelow: 50, restResume: 80 });
+ui('status rules: a status that stays gets its command 3 times and is then waited out without walking; an unlisted poison is only logged', async () => {
+  const page = await statusPage('龍涎毒 x9');
   try {
-    setKee(page, 20);
     const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } } });
     await pick(page, MOB);
     click(page, '.hstart');
-    assert.ok(await waitFor(async () => /送 3 次還在/.test(await huntLog(page)), 6000), game.log.join('|'));
-    await sleep(1500);
-    assert.equal(countOf(game, 'ep'), 3, game.log.join('|'));
+    assert.ok(await waitFor(async () => /狀態未解 龍涎毒 送 3 次還在/.test(await huntLog(page)), 6000), game.log.join('|'));
+    await sleep(1200);
+    assert.deepEqual(game.log, ['ep', 'ep', 'ep'], 'three sends, no walking, still waiting');
+    assert.equal(await hunting(page), true);
   } finally {
     page.close();
   }
-  const other = await poisonPage('火毒 x2');
+  const other = await statusPage('火毒 x2');
   try {
     const game = world(other, { at: 'a', looks: { c: { lines: [] } } });
     await pick(other, MOB);
     click(other, '.hstart');
-    assert.ok(await waitFor(async () => /中了 火毒，不在「解得了的毒」清單/.test(await huntLog(other)), 4000));
-    await sleep(1000);
+    assert.ok(await waitFor(async () => /中了 火毒，不在狀態指令的清單/.test(await huntLog(other)), 4000));
+    assert.ok(await waitFor(() => countOf(game, 'e') >= 1, 4000), 'an unlisted poison does not hold the hunt');
     assert.equal(countOf(game, 'ep'), 0, game.log.join('|'));
   } finally {
     other.close();
+  }
+});
+
+ui('status rules: a line without 戰鬥中 is not sent during a fight, only after the fight', async () => {
+  const page = await statusPage('正常');
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (command === FIGHT) { setStatus(page, POISONED); tell(ENGAGE_LINE); return true; } // 開打：中毒，怪還沒倒
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, FIGHT) === 1, 4000), game.log.join('|'));
+    await sleep(600);
+    assert.equal(countOf(game, 'ep'), 0, 'not sent while fighting');
+    say(page, '測試怪死了。');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
+    await sleep(500);
+    assert.deepEqual(game.log.slice(game.log.indexOf('ep') + 1).filter(command => command !== 'ep'), [], 'the hunt stays put after the fight while the status is on');
+    setStatus(page, '正常');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), `${huntText(page)} ${game.log.join()}`);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: a 戰鬥中 line is sent mid-fight, the fight commands and the fight timeout pause until the status is gone, then the fight goes on', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = 戰鬥中 ep', fightTimeoutSec: 5, specialCommand: 'sp', specialIntervalSec: 1 });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (command === FIGHT) { setStatus(page, POISONED); tell(ENGAGE_LINE); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
+    const sent = game.log.length;
+    await sleep(800); // 遠超過 5 秒的戰鬥逾時（每個 tick 縮成 10 毫秒）
+    assert.deepEqual(game.log.slice(sent).filter(command => command !== 'ep'), [], 'no special, l or fight while held (only the repeated ep)');
+    setStatus(page, '正常');
+    say(page, '測試怪死了。');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), `${huntText(page)} ${game.log.join()}`);
+    assert.equal(countOf(game, FIGHT), 1);
+    assert.match(await huntLog(page), /狀態解除 還在原房間/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: a command that moves the character within the area: after the status is gone the hunt walks back to the original room and goes on', async () => {
+  const page = await statusPage(POISONED, { statusRules: '龍涎毒 = go' });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (command === 'go') { game.at = 'b'; tell('你走開了。'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'go') === 1, 4000), game.log.join('|'));
+    await sleep(100);
+    assert.deepEqual(game.log, ['go']);
+    setStatus(page, '正常');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), `${huntText(page)} ${game.log.join()}`);
+    assert.ok(game.log.indexOf('w') > game.log.indexOf('go') && game.log.indexOf('w') < game.log.indexOf(FIGHT), `walked back before fighting: ${game.log.join()}`);
+    assert.match(await huntLog(page), /狀態解除 人在 t\/b，走回原房間 t\/a/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: a command that takes the character out of the area: the restReturnCommand brings it back, then it walks to the original room', async () => {
+  const page = await statusPage(POISONED, { statusRules: '龍涎毒 = go', restReturnCommand: 'back' });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (command === 'go') { game.at = 'r1'; tell('你走開了。'); return true; }
+      if (command === 'back') { game.at = 'b'; tell('你回來了。'); return true; }
+      return false;
+    } });
+    addOtherArea(page, game);
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'go') === 1, 4000), game.log.join('|'));
+    await sleep(300);
+    assert.equal(countOf(game, 'back'), 0, 'no return while the status is on');
+    setStatus(page, '正常');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 15000), `${huntText(page)} ${game.log.join()}`);
+    assert.ok(game.log.indexOf('back') > game.log.indexOf('go'), game.log.join());
+    assert.ok(game.log.indexOf('w') > game.log.indexOf('back') && game.log.indexOf('w') < game.log.indexOf(FIGHT), game.log.join());
+    assert.match(await huntLog(page), /狀態解除 回到巡怪區/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: a command that takes the character out of the area with no restReturnCommand stops the hunt with an alert', async () => {
+  const page = await statusPage(POISONED, { statusRules: '龍涎毒 = go' });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (command === 'go') { game.at = 'r1'; tell('你走開了。'); return true; }
+      return false;
+    } });
+    addOtherArea(page, game);
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'go') === 1, 4000), game.log.join('|'));
+    setStatus(page, '正常');
+    assert.ok(await waitFor(() => /狀態指令讓人離開了巡怪區，沒填回到巡怪區的指令，已停止/.test(huntText(page)), 6000), huntText(page));
+    assert.equal(await hunting(page), false);
+    assert.equal(alerts(page).length, 1);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: the old poisonCommand setting still cures the default poisons (converted to a statusRules line)', async () => {
+  const page = await statusPage('龍涎毒 x3', { statusRules: undefined, poisonCommand: 'ep' });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: [] } } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
+    setStatus(page, '正常');
+    await sleep(1000);
+    assert.equal(countOf(game, 'ep'), 1, game.log.join('|'));
+    assert.match(await huntLog(page), /狀態 龍涎毒，送 ep（第 1 次）/);
+  } finally {
+    page.close();
   }
 });
 
