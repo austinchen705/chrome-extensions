@@ -72,10 +72,15 @@ const ARRIVE_LINE = /走了過來/;
 // 輸出裡可能有兩份房間描述（抵達時印的、再加 l 印的）：只算最後一份（從最後一個出口行開始，怪物與人物行都在它後面）
 // 房間標題行「祕洞 - 」（或「… --」）：有的房間沒有出口行（祕洞只能用 swimming 出去，描述裡沒有「這裡…的出口是」），有標題就算讀到了房間
 const ROOM_TITLE = /^[ \t]*[^\s※>][^\n]*?[ \t]-{1,2}[ \t\r]*$/m; // 結尾 " -" 或 " --"（同 scholar.js 的 TITLE_LINE）
+const INVENTORY_HEAD = /^.*你身上帶著下列這些東西/m;
 function parseLook(text) {
   const whole = String(text ?? '');
   const starts = [...whole.matchAll(new RegExp(EXIT_LINE.source, 'gm'))].map(match => match.index);
-  const out = starts.length ? whole.slice(starts[starts.length - 1]) : whole;
+  // 描述後面接著 i 的結果（進房後馬上下 i、或 l 在等回應時 i 的回應也到了）：從「你身上帶著」那一行起不算房間裡的東西，
+  // 否則「 *  三瓶高麗人蔘茶(ginseng tea)」這種標記物品會被當成別人拿去 finger
+  const last = starts.length ? whole.slice(starts[starts.length - 1]) : whole;
+  const carried = last.search(INVENTORY_HEAD);
+  const out = carried >= 0 ? last.slice(0, carried) : last;
   const lines = out.split(/\r?\n/);
   // 同一個房間 ID 一樣的怪（例如三隻 ID 都是 guard）fight guard 只會打第一隻，所以每個都帶 ref：第一個就是 ID，第 N 個是「ID N」
   // （遊戲照房間裡東西的順序數，和 l 列出的順序一樣；怪與別人一起數）

@@ -266,3 +266,21 @@ test('quantityOf reads hundreds, thousands and ten-thousands, with 零 for a ski
   const expected = { '八百一十六根珍品．人蔘': 816, 九百三十九根: 939, 一百根: 100, 一百零五根: 105, 兩百個: 200, 三百二十個: 320, 一千零二十個: 1020, 一萬二千個: 12000, 一萬零三個: 10003, 百個: 1, 八百八百個: 1 };
   Object.entries(expected).forEach(([name, n]) => assert.equal(P.quantityOf(name), n, name));
 });
+
+test('look: an inventory (i) printed after the room is not read as people or monsters in the room', () => {
+  const text = [
+    '武道場 - ',
+    '    這裡明顯的出口是 north 和 east。',
+    '  ※紅花會 嘍囉(red pupil) [fight][kill]',
+    '> i',
+    '你身上帶著下列這些東西( 載重 44% ):',
+    '    二株不知名藥草(unknown herb)',
+    ' *  穆寇達的赤兔馬(red horse)',
+    ' *  三瓶高麗人蔘茶(ginseng tea)',
+    ' *ˇ紅花(nokill flower) [view][remove]',
+  ].join('\n');
+  const info = P.parseLook(text);
+  assert.deepEqual(info.people, []);
+  assert.deepEqual(info.monsters.map(mob => mob.id), ['red pupil']);
+  assert.deepEqual([...info.exits].sort(), ['e', 'n']);
+});
