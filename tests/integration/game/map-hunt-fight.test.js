@@ -572,6 +572,31 @@ ui('status rules: a command that moves the character within the area: after the 
   }
 });
 
+ui('status rules: a monster that refuses fight after the hunt left its room mid-fight is not marked no-fight (it was hurt), the fight goes on with kill', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = 戰鬥中 go' });
+  try {
+    let fights = 0;
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (command === FIGHT && (fights += 1) === 1) { setStatus(page, POISONED); tell(ENGAGE_LINE); return true; }
+      if (command === FIGHT) { tell('看起來測試怪並不想跟你較量。'); return true; }
+      if (command === 'go') { game.at = 'b'; tell('你走開了。'); return true; }
+      if (command === 'kill 1') { tell('測試怪死了。'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'go') === 1, 4000), game.log.join('|'));
+    setStatus(page, '正常');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), `${huntText(page)} ${game.log.join()}`);
+    assert.equal(countOf(game, FIGHT), 2, game.log.join());
+    assert.ok(countOf(game, 'kill 1') >= 1, game.log.join());
+    assert.ok(!(page.store.mapHuntNoFight ?? []).includes(MOB), 'not marked');
+    assert.match(await huntLog(page), /不記成不能 fight/);
+  } finally {
+    page.close();
+  }
+});
+
 ui('status rules: a command that moved the character is not sent again while the status stays', async () => {
   const page = await statusPage('龍涎毒 x9', { statusRules: '龍涎毒 = go' });
   try {

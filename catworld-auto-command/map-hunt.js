@@ -574,6 +574,7 @@ function create(deps) {
   const doneWith = (key, visit) => {
     state.progressAt = state.ticks;
     record(key, '處理完');
+    state.hurtRooms.delete(key);
     state.targets.delete(key);
     state.handled += 1;
     if (visit) state.visited.push(visit);
@@ -1280,7 +1281,9 @@ function create(deps) {
     if (!fight.killSent && settings.refuseKeyword && fight.buffer.includes(settings.refuseKeyword)) {
       fight.killSent = true;
       if (!fight.all) fight.endWords = withoutKnockout(fight.endWords, fight.knockout); // 改用 kill 打：昏倒不算結束，等它死（打全體的照舊，昏了就回去看房間）
-      if (lastSentByHunt && fight.mob.full && !deps.noFight?.(fight.mob.full)) {
+      const hurt = state.hurtRooms.has(deps.room());
+      if (hurt) record(deps.room() ?? '-', '拒戰', `${fight.name || shortName(fight.mob)} 拒戰，這間打到一半離開過（怪受過傷），不記成不能 fight，這場改用 ${killCmd()}`);
+      else if (lastSentByHunt && fight.mob.full && !deps.noFight?.(fight.mob.full)) {
         deps.markNoFight?.(fight.mob.full);
         record(deps.room() ?? '-', '拒戰', `${fight.name || shortName(fight.mob)} 記成不能 fight，之後直接用 ${killCmd()}`);
       }
@@ -1501,6 +1504,8 @@ function create(deps) {
     state.statusAbandons += 1;
     if (state.fight || state.assist) deps.dropQueue();
     const fight = state.fight;
+    // 打到一半被狀態指令帶走：那間的怪受過傷，回來時可能因為血少拒絕 fight，那次拒戰不記成「不能 fight」（hurtRooms，這間處理完就拿掉）
+    if (fight || state.assist) state.hurtRooms.add(hold.room);
     state.fight = null;
     fight?.resolve('stopped');
     state.assist = null;
@@ -3021,7 +3026,7 @@ function create(deps) {
     return {
       round: 1, after: deps.now() + offset, allTargets: new Set(), baseSkipped: [], waiting: null, calibrating: false,
       mobs: [], area: '', offset, scholar: null, scan: false, prescan: false, progressAt: 0, lastRoom: null, badEdges: new Set(), deferred: new Set(), retried: false, graph: { rooms: {} }, targets: new Set(), skipped: [], fixed: [],
-      baseSettings: fields.settings, chain: null, trialRun: false, resume: null, order: null, retreat: null, retreatPending: null, slotCmds: new Set(), lastAim: null, lootRefused: 0, buried: 0, loadDue: false, loadFought: false, loadRooms: 0, loadEvery: 1, load: null, assist: null, sorted: false, sortTimes: [], sortCount: 0, sortStage: null, checkingLoad: false, learn: false, learned: {}, dirty: new Set(), saving: Promise.resolve(), looked: new Set(), tried: {}, trial: null, cmd: null, learning: false, ticks: 0, moveText: '', moveTextTick: 0, walkedTo: null, passRoom: null, arriveWait: 0, lastEat: -Infinity, lastTopUp: {}, statusSend: { tries: {}, last: {}, given: new Set(), logged: new Set() }, statusHold: null, statusAbandons: 0, statusParsed: null, restSent: false, resting: false, restPercent: NaN, wake: null, gate: false, eating: null, fight: null, lastRoute: null, sinceRest: 0, restAfter: null, rest: null, restReturn: null, returnStage: null,
+      baseSettings: fields.settings, chain: null, trialRun: false, resume: null, order: null, retreat: null, retreatPending: null, slotCmds: new Set(), lastAim: null, lootRefused: 0, buried: 0, loadDue: false, loadFought: false, loadRooms: 0, loadEvery: 1, load: null, assist: null, sorted: false, sortTimes: [], sortCount: 0, sortStage: null, checkingLoad: false, learn: false, learned: {}, dirty: new Set(), saving: Promise.resolve(), looked: new Set(), tried: {}, trial: null, cmd: null, learning: false, ticks: 0, moveText: '', moveTextTick: 0, walkedTo: null, passRoom: null, arriveWait: 0, lastEat: -Infinity, lastTopUp: {}, statusSend: { tries: {}, last: {}, given: new Set(), logged: new Set() }, statusHold: null, statusAbandons: 0, hurtRooms: new Set(), statusParsed: null, restSent: false, resting: false, restPercent: NaN, wake: null, gate: false, eating: null, fight: null, lastRoute: null, sinceRest: 0, restAfter: null, rest: null, restReturn: null, returnStage: null,
       ...roundFields(offset), phase: 'plan', goal: null, expected: null, from: null, waited: 0,
       ...fields,
     };
