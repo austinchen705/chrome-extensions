@@ -16,6 +16,7 @@ const CHAIN_KEY = 'mapHuntChain';
 // 跨區路線的試跑結果（執行狀態，不匯出）
 const CHAIN_TRIAL_KEY = 'mapHuntChainTrial';
 const OPPOSITE = { n: 's', s: 'n', e: 'w', w: 'e', ne: 'sw', sw: 'ne', nw: 'se', se: 'nw', u: 'd', d: 'u', eu: 'wd', wd: 'eu', ed: 'wu', wu: 'ed', nu: 'sd', sd: 'nu', nd: 'su', su: 'nd' };
+const splitPhrases = text => String(text ?? '').split('、').map(part => part.trim()).filter(Boolean); // 整句比對的關鍵句只用「、」分隔，句子本身可以有全形逗號
 const splitIds = text => String(text ?? '').split(/[、,，;；\s]+/).filter(Boolean);
 const TICK_MS = 200;
 const MOVE_TIMEOUT_TICKS = 25; // 5 秒
@@ -115,6 +116,9 @@ const FIELDS = [
   { key: 'specialIntervalSec', group: 'special', show: full, row: 'special', label: '最小間隔（秒）', type: 'number', default: 10, min: 1, max: 600 },
   { key: 'specialOnce', group: 'special', show: full, label: '每隻怪只放一次特攻', hint: '開＝每隻怪的一場戰鬥最多送一次特攻，下一隻再送一次；被圍攻（好幾隻在打你）不受這個限制，照最小間隔一直送。被拒或忙碌沒送出去不算，等到送得出去才送；關＝照最小間隔一直送', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'openerHasSpecial', group: 'special', show: full, label: '開打時一起放特攻', hint: '別名已含＝開打指令（例如別名裡帶 pf）本身會放特攻；自動包成 do＝開打時送「do 開打指令 順位,特攻指令」一次送出（逗號後面不能有空格），不用自己設別名（特攻冷卻條還在跑、或特攻指令含 ; 或 @等待 時不包，照一般開打，冷卻條跑完馬上補送特攻）。兩種都是：送出後 3 秒內看到特攻冷卻條在跑，就當這場特攻放過了；3 秒內沒跑，就補送一次上面的特攻指令（之後照「每場只放一次」或最小間隔）。補刀、拒戰改 kill、逾時重送、被圍攻都不包', type: 'select', options: [['off', '關'], ['on', '別名已含'], ['do', '自動包成 do']], default: 'off' },
+  { key: 'specialPauseWords', group: 'special', show: full, label: '暫停放招的描述', hint: '遊戲輸出含這句就停止送特攻（戰鬥照常打），直到出現下面的恢復描述；用、分隔多句；空白＝不看', type: 'text', default: '一時拿捏不住，鬆手放下' },
+  { key: 'specialResumeWords', group: 'special', show: s => full(s) && Boolean(s.specialPauseWords), row: 'specialResume', label: '恢復放招的描述', hint: '用、分隔；出現就恢復送特攻', type: 'text', default: '你從腰際抽出' },
+  { key: 'specialPauseMaxSec', group: 'special', show: s => full(s) && Boolean(s.specialPauseWords), row: 'specialResume', label: '暫停多久沒恢復就回城（秒）', hint: '0＝不限時', type: 'number', default: 60, min: 0, max: 3600 },
   { key: 'healMode', group: 'heal', label: '補氣方式', type: 'select', options: [['eat', '吃藥'], ['rest', '自己回']], default: 'eat' },
   { key: 'ginBelow', group: 'heal', row: 'gin', label: '精低於 %', hint: '0＝不看', type: 'number', default: 0, min: 0, max: 99 },
   { key: 'ginCommand', group: 'heal', row: 'gin', label: '精低時的指令', hint: '空白＝不看', type: 'text', default: '' },
@@ -1169,7 +1173,7 @@ function create(deps) {
       deps.notify();
       // 自動包成 do：開打和特攻一個指令送出，中間沒有時間差。特攻冷卻條還在跑（包進去會被拒）或特攻是巨集（; 或 @等待 塞不進 do）就不包，冷卻條跑完馬上補送（topUp）
       const special = state.settings.specialCommand;
-      const doMode = !finishing && state.settings.openerHasSpecial === 'do' && Boolean(special);
+      const doMode = !finishing && state.settings.openerHasSpecial === 'do' && Boolean(special) && !state.specialPaused;
       const wrap = doMode && !/[;；]|@等待/.test(special) && !deps.cooling?.('perform');
       const opener = aim(finishing ? finishCmd() : noFight ? killCmd() : fightCmd(), mob);
       if (!deps.send(wrap ? `do ${opener},${special}` : opener)) finish('指令送不出去，已停止', { alert: true });
@@ -1197,7 +1201,7 @@ function create(deps) {
       if (!command) return;
       // 開打指令照「開打時一起放特攻」：自動包成 do 的照樣包，別名已含的照樣看冷卻條
       const special = state.settings.specialCommand;
-      const wrap = !finishing && state.settings.openerHasSpecial === 'do' && Boolean(special) && !/[;；]|@等待/.test(special) && !deps.cooling?.('perform');
+      const wrap = !finishing && state.settings.openerHasSpecial === 'do' && Boolean(special) && !state.specialPaused && !/[;；]|@等待/.test(special) && !deps.cooling?.('perform');
       if (!deps.send(wrap ? `do ${command},${special}` : command)) { finish('指令送不出去，已停止', { alert: true }); return; }
       if (!finishing && special && (wrap || state.settings.openerHasSpecial === 'on')) { fight.openerAt = state.ticks; fight.openerPending = true; fight.openerBarRunning = Boolean(deps.cooling?.('perform')); }
     });
@@ -1234,8 +1238,22 @@ function create(deps) {
 
   // 遊戲新增的輸出（content.js 以 deps.watch 餵進來）：只在打的時候看。拒戰句→改送 kill；結束句（怪死、昏迷）→這一隻打完；
   // 「你要對誰施展這個招式」→這場不再送特攻。忙碌拒絕句不用處理：被拒的特攻不重排，等下一次間隔
+  // 武器被打掉（specialPauseWords）：看到暫停描述就停送特攻（含開打包 do 的特攻、補送），看到恢復描述才恢復；換怪、換房間不解除。暫停描述沒填就不看
+  function watchSpecialPause(text) {
+    const settings = state.settings;
+    const plain = text.normalize('NFKC');
+    const has = words => splitPhrases(words).some(word => plain.includes(word.normalize('NFKC')));
+    if (!state.specialPaused && has(settings.specialPauseWords)) {
+      state.specialPaused = { since: state.ticks };
+      record(deps.room() ?? '-', '放招', '武器被打掉，暫停放招');
+    } else if (state.specialPaused && has(settings.specialResumeWords)) {
+      state.specialPaused = null;
+      record(deps.room() ?? '-', '放招', '恢復放招');
+    }
+  }
   function onText(text) {
     if (state && LEAVE.test(text)) state.leftTick = state.ticks;
+    if (state) watchSpecialPause(text);
     if (state && ARRIVE.test(text)) state.arrivedTick = state.ticks;
     // 被怪主動攻擊：記下來，由 tick 在能停下來的時候反擊。正在打的那一隻也會印這句（自己下 kill 後對方回殺），名字相同的不算
     const plain = state ? text.normalize('NFKC') : '';
@@ -1645,7 +1663,7 @@ function create(deps) {
     // 特攻：怪還活著、這場沒被告知沒有目標、距離上次已過最小間隔、而且遊戲的特攻冷卻條（#perform）跑完了才送；
     // 每隻怪只放一次（specialOnce）開著時，這場送過就不再送；被圍攻不受限制（使用者要求：三隻一起打你只放一次不夠），照最小間隔送
     const onceDone = settings.specialOnce === 'on' && !fight.siege && fight.specialSent;
-    if (settings.specialCommand && !onceDone && !fight.finishing && !fight.noTarget && !fight.openerPending && (fight.topUp || state.ticks - fight.lastSpecial >= settings.specialIntervalSec * TICKS_PER_SEC) && !deps.cooling?.('perform')) {
+    if (settings.specialCommand && !onceDone && !fight.finishing && !fight.noTarget && !fight.openerPending && !state.specialPaused && (fight.topUp || state.ticks - fight.lastSpecial >= settings.specialIntervalSec * TICKS_PER_SEC) && !deps.cooling?.('perform')) {
       if (fight.topUp) { record(deps.room() ?? '-', '特攻補放', typeof fight.topUp === 'string' ? fight.topUp : '開打指令的特攻沒放出去'); fight.topUp = false; }
       fight.lastSpecial = state.ticks;
       state.lastSpecialTick = state.ticks;
@@ -2940,6 +2958,8 @@ function create(deps) {
     if (!state) return;
     state.ticks += 1;
     noteLocating();
+    const paused = state.specialPaused;
+    if (paused && state.settings.specialPauseMaxSec > 0 && state.ticks - paused.since >= state.settings.specialPauseMaxSec * TICKS_PER_SEC) { goHomeAndStop(`武器被打掉 ${state.settings.specialPauseMaxSec} 秒沒裝回`); return; }
     // 掃描的卡住偵測：房間沒換、也沒處理完或略過任何一間，超過 SCAN_STALL_TICKS 就停下來（不管卡在哪個階段，包括一直在休息）
     if (state.scan) {
       const room = deps.room();
@@ -3026,7 +3046,7 @@ function create(deps) {
     return {
       round: 1, after: deps.now() + offset, allTargets: new Set(), baseSkipped: [], waiting: null, calibrating: false,
       mobs: [], area: '', offset, scholar: null, scan: false, prescan: false, progressAt: 0, lastRoom: null, badEdges: new Set(), deferred: new Set(), retried: false, graph: { rooms: {} }, targets: new Set(), skipped: [], fixed: [],
-      baseSettings: fields.settings, chain: null, trialRun: false, resume: null, order: null, retreat: null, retreatPending: null, slotCmds: new Set(), lastAim: null, lootRefused: 0, buried: 0, loadDue: false, loadFought: false, loadRooms: 0, loadEvery: 1, load: null, assist: null, sorted: false, sortTimes: [], sortCount: 0, sortStage: null, checkingLoad: false, learn: false, learned: {}, dirty: new Set(), saving: Promise.resolve(), looked: new Set(), tried: {}, trial: null, cmd: null, learning: false, ticks: 0, moveText: '', moveTextTick: 0, walkedTo: null, passRoom: null, arriveWait: 0, lastEat: -Infinity, lastTopUp: {}, statusSend: { tries: {}, last: {}, given: new Set(), logged: new Set() }, statusHold: null, statusAbandons: 0, hurtRooms: new Set(), statusParsed: null, restSent: false, resting: false, restPercent: NaN, wake: null, gate: false, eating: null, fight: null, lastRoute: null, sinceRest: 0, restAfter: null, rest: null, restReturn: null, returnStage: null,
+      baseSettings: fields.settings, chain: null, trialRun: false, resume: null, order: null, retreat: null, retreatPending: null, slotCmds: new Set(), lastAim: null, lootRefused: 0, buried: 0, loadDue: false, loadFought: false, loadRooms: 0, loadEvery: 1, load: null, assist: null, sorted: false, sortTimes: [], sortCount: 0, sortStage: null, checkingLoad: false, learn: false, learned: {}, dirty: new Set(), saving: Promise.resolve(), looked: new Set(), tried: {}, trial: null, cmd: null, learning: false, ticks: 0, moveText: '', moveTextTick: 0, walkedTo: null, passRoom: null, arriveWait: 0, lastEat: -Infinity, lastTopUp: {}, statusSend: { tries: {}, last: {}, given: new Set(), logged: new Set() }, statusHold: null, specialPaused: null, statusAbandons: 0, hurtRooms: new Set(), statusParsed: null, restSent: false, resting: false, restPercent: NaN, wake: null, gate: false, eating: null, fight: null, lastRoute: null, sinceRest: 0, restAfter: null, rest: null, restReturn: null, returnStage: null,
       ...roundFields(offset), phase: 'plan', goal: null, expected: null, from: null, waited: 0,
       ...fields,
     };
@@ -3292,5 +3312,5 @@ function combatStart(text) {
   const match = ENGAGE.exec(text) || ATTACKED.exec(text);
   return match?.index === 0 ? match[1] : null;
 }
-globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, parseStatusRules, normalizeSettings, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
+globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, parseStatusRules, normalizeSettings, splitPhrases, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
 })();

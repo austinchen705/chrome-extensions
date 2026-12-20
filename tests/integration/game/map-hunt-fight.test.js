@@ -3194,3 +3194,84 @@ ui('siege: a special refused with 「招式」只能在戰鬥中使用 is not se
     page.close();
   }
 });
+
+// ---- 武器被打掉暫停放招（specialPauseWords／specialResumeWords／specialPauseMaxSec）----
+const PAUSE_LINE = '玄天宮女的劍平靠在你的兵器上，連轉幾個圈，龍泉劍一時拿捏不住，鬆手放下！';
+const RESUME_LINE = '你從腰際抽出一把寒光四射的龍泉劍，閃耀的光芒刺進眾人的眼裡';
+
+// 測試的時間是 SCALE 倍速（300 毫秒約 6 遊戲秒，要短於 8 秒沒回應的看門狗）
+// 兩隻怪、每場都不倒（等測試說「測試怪死了。」才結束）；特攻 pt 每秒可送
+const pausePage = async (extra = {}) => {
+  const page = await boot({ scale: SCALE });
+  page.store.mapMonsters = mobsAt('c');
+  page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 1, ...extra };
+  const script = command => {
+    if (command.startsWith('fight ')) return true;
+    if (command === 'pt') { say(page, '你揮拳打中測試怪。'); return true; }
+    return false;
+  };
+  const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script });
+  await pick(page, MOB);
+  click(page, '.hstart');
+  assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 4000), 'the special goes before the pause');
+  return { page, game };
+};
+
+ui('special pause: after the pause line no special is sent, the fight goes on, and the next fight sends none either', async () => {
+  const { page, game } = await pausePage();
+  try {
+    say(page, PAUSE_LINE);
+    await sleep(300);
+    const sent = countOf(game, 'pt');
+    await sleep(300);
+    assert.equal(countOf(game, 'pt'), sent, 'no special while paused');
+    assert.match(await huntLog(page), /放招 武器被打掉，暫停放招/);
+    say(page, '測試怪死了。');
+    assert.ok(await waitFor(() => countOf(game, 'fight 1') >= 2, 4000), 'the next fight starts');
+    await sleep(300);
+    assert.equal(countOf(game, 'pt'), sent, 'the next fight does not send the special either');
+    assert.equal(await hunting(page), true, huntText(page));
+  } finally {
+    page.close();
+  }
+});
+
+ui('special pause: the resume line brings the special back', async () => {
+  const { page, game } = await pausePage();
+  try {
+    say(page, PAUSE_LINE);
+    await sleep(300);
+    const sent = countOf(game, 'pt');
+    await sleep(300);
+    assert.equal(countOf(game, 'pt'), sent);
+    say(page, RESUME_LINE);
+    assert.ok(await waitFor(() => countOf(game, 'pt') > sent, 4000), 'the special resumes');
+    assert.match(await huntLog(page), /放招 恢復放招/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('special pause: paused longer than specialPauseMaxSec goes home, stops and raises an alert', async () => {
+  const { page, game } = await pausePage({ specialPauseMaxSec: 2, homeCommand: 'recall' });
+  try {
+    say(page, PAUSE_LINE);
+    assert.ok(await waitFor(() => game.log.includes('recall'), 8000), huntText(page));
+    assert.equal(await hunting(page), false);
+    assert.ok(alerts(page).some(message => /武器被打掉 2 秒沒裝回/.test(message.reason)), JSON.stringify(alerts(page)));
+  } finally {
+    page.close();
+  }
+});
+
+ui('special pause: with the pause words empty the line is ignored and the special keeps going', async () => {
+  const { page, game } = await pausePage({ specialPauseWords: '' });
+  try {
+    const sent = countOf(game, 'pt');
+    say(page, PAUSE_LINE);
+    assert.ok(await waitFor(() => countOf(game, 'pt') > sent, 4000), 'the special still goes');
+    assert.doesNotMatch(await huntLog(page), /暫停放招/);
+  } finally {
+    page.close();
+  }
+});
