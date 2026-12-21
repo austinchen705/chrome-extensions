@@ -110,6 +110,7 @@ const FIELDS = [
   { key: 'endKeywords', group: 'fight', label: '怪倒下的字', hint: '用、分隔', type: 'text', default: '一動也不動了、死了' },
   { key: 'knockoutKeywords', group: 'fight', label: '其中代表只是昏迷的字', hint: '用、分隔；昏迷的怪會再補打死', type: 'text', default: '一動也不動了' },
   { key: 'finishKnockedOut', group: 'fight', show: full, label: '怪昏迷了就補打死再撿屍', type: 'select', options: ON_OFF, default: 'on' },
+  { key: 'finishAfterAll', group: 'fight', show: full, label: '整間都打昏了再補刀', hint: '有些怪看到同伴被補刀會圍攻你。開＝一隻一隻開打，昏了先不補，這間要打的怪都昏了才一隻一隻補刀（k 順位，每補一隻重 l）。要「怪昏迷了就補打死再撿屍」開著、開打指令要帶順位；「開打指令會打全體」開著時沒作用（那個本來就是全部昏了才補）', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'counterAttack', group: 'fight', show: full, label: '被怪主動攻擊時反擊', hint: '看到「看起來X想殺死你」就停下來 l，房間裡標 <戰鬥中> 的怪（有沒有勾選都算）不送 fight／kill，只放特攻等牠們倒下，再補刀、撿屍，然後照原本的路線走；掃描不反擊', type: 'select', options: ON_OFF, default: 'on' },
   { key: 'refuseKeyword', group: 'fight', show: full, label: '怪不想打時遊戲回的字', hint: 'fight 被拒就改送「怪不想打時用的指令」', type: 'text', default: '並不想跟你較量' },
   { key: 'specialCommand', group: 'special', show: full, row: 'special', label: '特攻指令', hint: '可空，可以是你的別名；等特攻冷卻條跑完、角色不忙碌才送', type: 'text', default: '' },
@@ -802,6 +803,9 @@ function create(deps) {
     }).catch(() => { if (state === token) finish('看房間時出錯，已停止', { alert: true }); });
   }
 
+  // 整間都打昏了再補刀（finishAfterAll）生效：要補刀開著、開打指令不是打全體
+  const finishAfterAll = () => state.settings.finishAfterAll === 'on' && state.settings.finishKnockedOut === 'on' && state.settings.fightAll !== 'on';
+
   // 被圍攻＝l 看到醒著、標 <戰鬥中> 的怪（反擊開著時有沒有勾選都算，關著只算勾選的）：不對牠們送 fight／kill，由 siegeWait 等牠們倒下
   const besiegers = (info, token) => info.monsters.filter(mob => awake(mob) && (state.settings.counterAttack === 'on' || token.mobs.includes(mob.full)));
 
@@ -813,7 +817,7 @@ function create(deps) {
     const s = state.settings;
     const picked = info.monsters.filter(mob => mob.state !== KNOCKED_OUT && !awake(mob) && token.mobs.includes(mob.full));
     const out = s.finishKnockedOut === 'on' ? info.monsters.filter(mob => mob.state === KNOCKED_OUT && (seen.has(mob.full) || state.attackers.has(shortName(mob)))) : [];
-    return finishFirst ? [...out, ...picked] : [...picked, ...out];
+    return finishFirst && !finishAfterAll() ? [...out, ...picked] : [...picked, ...out]; // 整間都打昏了再補刀開著：圍攻之後也先打醒著要打的
   };
 
   // 把房間裡要打的怪（roomTargets）一隻一隻打完：開打（被拒就 kill；昏迷的直接補刀）→ 倒下就記一份撿屍。
@@ -1029,6 +1033,13 @@ function create(deps) {
         continue;
       }
       downs += 1;
+      // 整間都打昏了再補刀：自己 fight 打昏的先不補，l 重數回外圈；roomTargets 把醒著要打的排在昏迷的前面，下一隻是醒著的，都昏了才挑到昏迷的走補刀
+      if (outcome === 'knockedOut' && !knocked && finishAfterAll()) {
+        record(here, '先不補刀', `打昏 ${target.full}，這間要打的都昏了再補`);
+        info = await lookAgain();
+        if (!info) return;
+        continue;
+      }
       let downed = target;
       // 自己開打的這隻昏了、但聽到的「想殺死你」比倒下的多：l 確認還有醒著的在打你，就不補刀，改走圍攻的流程；
       // 沒有就用這份新 l 的順位補刀（打的途中有東西離開，順位可能變了），找不到昏迷的就回外圈重新挑

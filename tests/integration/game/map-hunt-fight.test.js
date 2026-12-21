@@ -3275,3 +3275,126 @@ ui('special pause: with the pause words empty the line is ignored and the specia
     page.close();
   }
 });
+
+// ---- 整間都打昏了再補刀（finishAfterAll）：一隻一隻開打，昏了先不補，這間要打的都昏了才一隻一隻補刀 ----
+const AFTER_ALL = { ...REQUIRED, finishAfterAll: 'on' };
+
+// fight n 把第 n 隻（只數 ※ 行）打昏；kill n 把第 n 隻打死、換成屍體；gc 不動房間
+const knockScript = (lines, onFight = () => {}) => (command, { say: tell }) => {
+  const [verb, nth] = command.split(' ');
+  if (verb !== 'fight' && verb !== 'kill') return command === 'gc';
+  let seen = 0;
+  const index = lines.findIndex(line => line.includes('※') && (seen += 1) === Number(nth));
+  if (verb === 'fight') {
+    lines[index] = KNOCKED_LINE;
+    onFight(Number(nth));
+    tell(KO_LINE);
+  } else {
+    lines[index] = CORPSE_LINE;
+    tell('測試怪死了。');
+  }
+  return true;
+};
+
+ui('finish after all: every monster is opened with fight first and none is finished until all three are knocked out, then k one by one and the corpses are looted', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = AFTER_ALL;
+    const lines = mobsLines(3);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: knockScript(lines) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    const sent = game.log.filter(item => /^(fight|kill|gc)/.test(item));
+    assert.deepEqual(sent.slice(0, 3), ['fight 1', 'fight 2', 'fight 3'], game.log.join(','));
+    assert.deepEqual(sent.filter(item => item.startsWith('kill')), ['kill 1', 'kill 1', 'kill 1'], 'finished one by one, always the first one lying there');
+    assert.ok(game.log.indexOf('kill 1') > game.log.lastIndexOf('fight 3'), 'no kill before the last fight');
+    assert.equal(countOf(game, 'gc'), 3, 'one gc per corpse');
+    assert.ok(game.log.indexOf('gc') > game.log.indexOf('kill 1'), 'looting after finishing starts');
+    assert.match(await huntLog(page), /先不補刀/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('finish after all: switched off (the default) a monster is finished right after it is knocked out', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = REQUIRED;
+    const lines = mobsLines(2);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: knockScript(lines) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    const sent = game.log.filter(item => /^(fight|kill)/.test(item));
+    assert.deepEqual(sent, ['fight 1', 'kill 1', 'fight 1', 'kill 1'], 'kill straight after each knockout (same as the test "a monster that is only knocked out is finished with kill…")');
+  } finally {
+    page.close();
+  }
+});
+
+ui('finish after all: a knocked-out monster that wakes up and attacks is waited for until it is down again, nothing is finished early', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...AFTER_ALL, specialCommand: 'sp', specialIntervalSec: 1 };
+    const lines = mobsLines(3);
+    const script = knockScript(lines, nth => { if (nth === 2) lines[0] = MOB_FIGHTING; });
+    const wrapped = (command, ctx) => {
+      if (command === 'sp') { lines[0] = KNOCKED_LINE; ctx.say(KO_LINE); return true; }
+      return script(command, ctx);
+    };
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: wrapped });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 12000), huntText(page));
+    const sent = game.log.filter(item => /^(fight|kill|sp)/.test(item));
+    assert.deepEqual(sent.slice(0, 4), ['fight 1', 'fight 2', 'sp', 'fight 3'], game.log.join(','));
+    assert.ok(game.log.indexOf('kill 1') > game.log.lastIndexOf('fight 3'), 'finishing only after the third is down');
+    assert.equal(countOf(game, 'kill 1'), 3);
+  } finally {
+    page.close();
+  }
+});
+
+ui('finish after all: with fightAll on it changes nothing (the opener still goes without a position and k * finishes them)', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...ALL_SETTINGS, finishAfterAll: 'on' };
+    const lines = [MOB_LINE, MOB_LINE];
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, { say: tell }) => {
+      if (command === 'fss') { lines.fill(KNOCKED_LINE); tell(KO_LINE); tell(KO_LINE); return true; }
+      if (command === 'k *') { lines.fill(CORPSE_LINE); tell('測試怪死了。'); tell('測試怪死了。'); return true; }
+      return command === 'gc';
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.equal(countOf(game, 'fss'), 1);
+    assert.equal(countOf(game, 'k *'), 1);
+    assert.doesNotMatch(await huntLog(page), /先不補刀/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('finish after all: with finishing knocked-out monsters turned off nothing is finished', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...AFTER_ALL, finishKnockedOut: 'off' };
+    const lines = mobsLines(2);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: knockScript(lines) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.equal(game.log.filter(item => item.startsWith('kill')).length, 0, game.log.join(','));
+    assert.doesNotMatch(await huntLog(page), /先不補刀/);
+  } finally {
+    page.close();
+  }
+});
+
