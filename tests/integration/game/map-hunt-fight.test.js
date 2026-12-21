@@ -3398,3 +3398,145 @@ ui('finish after all: with finishing knocked-out monsters turned off nothing is 
   }
 });
 
+// ---- 武器被打掉先離開這間（disarmLeave）：離開、手不麻送拿起武器的指令、恢復描述才回來接著打 ----
+const DISARM_LINE = '只聽見「鏗」地一聲，你只覺得手中的斬天鞭把持不定，放了下來！';
+const UNNUMB_LINE = '你把雙手甩了一甩，發現好像已經不會麻了。';
+
+// 兩隻怪、每場都不倒；ride 離開巡怪區（r1）、back 回到 b、wield 不動；起點可以改（at）
+const disarmPage = async (extra = {}, { at = 'a', outside = true } = {}) => {
+  const page = await boot({ scale: SCALE });
+  page.store.mapMonsters = mobsAt('c');
+  page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 1, disarmLeave: 'on', disarmLeaveCommand: 'ride', disarmWieldCommand: 'wield', restReturnCommand: 'back', ...extra };
+  const game = world(page, { at, looks: { c: { lines: mobsLines(2) } }, script: command => {
+    if (command.startsWith('fight ')) return true;
+    if (command === 'pt') { say(page, '你揮拳打中測試怪。'); return true; }
+    if (command === 'ride') { game.at = outside ? 'r1' : 'b'; say(page, '你騎上馬走了。'); return true; }
+    if (command === 'back') { game.at = 'b'; say(page, '你回來了。'); return true; }
+    return false;
+  } });
+  if (outside) addOtherArea(page, game);
+  await pick(page, MOB);
+  click(page, '.hstart');
+  assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 4000), 'the special goes before the disarm');
+  return { page, game };
+};
+
+ui('disarm leave: ride away, nothing is sent while away, the unnumb line sends the wield command, the resume line brings the hunt back to the room to fight on', async () => {
+  const { page, game } = await disarmPage();
+  try {
+    const fights = countOf(game, FIGHT);
+    say(page, DISARM_LINE);
+    assert.ok(await waitFor(() => countOf(game, 'ride') === 1, 4000), game.log.join(','));
+    const after = game.log.length;
+    await sleep(500);
+    assert.deepEqual(game.log.slice(after), [], 'no fight, special, look or step while away');
+    assert.equal(countOf(game, 'back'), 0);
+    say(page, UNNUMB_LINE);
+    assert.ok(await waitFor(() => countOf(game, 'wield') === 1, 4000), game.log.join(','));
+    await sleep(400);
+    assert.deepEqual(game.log.slice(after), ['wield'], 'only the wield command; the hunt still waits for the resume line');
+    say(page, RESUME_LINE);
+    assert.ok(await waitFor(() => countOf(game, FIGHT) > fights, 8000), `${game.log.join(',')} ${huntText(page)}`);
+    const log = game.log;
+    assert.ok(log.indexOf('ride') < log.indexOf('wield') && log.indexOf('wield') < log.indexOf('back'), log.join(','));
+    assert.ok(log.indexOf('e', log.indexOf('back')) > log.indexOf('back'), `walked back: ${log.join(',')}`);
+    assert.equal(countOf(game, 'wield'), 1, 'sent once');
+    assert.equal(await hunting(page), true, huntText(page));
+    const text = await huntLog(page);
+    assert.match(text, /武器被打掉 離開 t\/c，送 ride/);
+    assert.match(text, /手不麻了，送 wield/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('disarm leave: with an empty leave command it steps back to the room it came from, and walks back to the room after the resume line', async () => {
+  const { page, game } = await disarmPage({ disarmLeaveCommand: '' }, { outside: false });
+  try {
+    const fights = countOf(game, FIGHT);
+    const walked = game.log.length;
+    say(page, DISARM_LINE);
+    assert.ok(await waitFor(() => game.log.slice(walked).includes('w'), 4000), game.log.join(','));
+    const after = game.log.length;
+    await sleep(500);
+    assert.deepEqual(game.log.slice(after), [], 'nothing more while away');
+    say(page, UNNUMB_LINE);
+    assert.ok(await waitFor(() => countOf(game, 'wield') === 1, 4000), game.log.join(','));
+    say(page, RESUME_LINE);
+    assert.ok(await waitFor(() => countOf(game, FIGHT) > fights, 8000), `${game.log.join(',')} ${huntText(page)}`);
+    const log = game.log;
+    assert.ok(log.lastIndexOf('w') < log.indexOf('wield') && log.indexOf('wield') < log.lastIndexOf('e'), log.join(','));
+    assert.match(await huntLog(page), /武器被打掉 離開 t\/c，走回上一格 t\/b（送 w）/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('disarm leave: with no room before it (the hunt started in the room) it waits in place and fights on after the resume line', async () => {
+  const { page, game } = await disarmPage({ disarmLeaveCommand: '' }, { at: 'c', outside: false });
+  try {
+    say(page, DISARM_LINE);
+    await sleep(500);
+    assert.match(await huntLog(page), /武器被打掉 離開 t\/c，沒有上一格，原地等/);
+    const after = game.log.length;
+    await sleep(400);
+    assert.deepEqual(game.log.slice(after), [], 'nothing is sent while waiting');
+    say(page, UNNUMB_LINE);
+    say(page, RESUME_LINE);
+    const sent = countOf(game, 'pt');
+    assert.ok(await waitFor(() => countOf(game, 'pt') > sent, 4000), game.log.join(','));
+    assert.equal(game.log.includes('w'), false);
+    assert.match(await huntLog(page), /還在原房間，接著原本的事/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('disarm leave: an empty wield command sends nothing after the unnumb line', async () => {
+  const { page, game } = await disarmPage({ disarmWieldCommand: '' }, { outside: false });
+  try {
+    const fights = countOf(game, FIGHT);
+    say(page, DISARM_LINE);
+    assert.ok(await waitFor(() => countOf(game, 'ride') === 1, 4000), game.log.join(','));
+    const after = game.log.length;
+    say(page, UNNUMB_LINE);
+    await sleep(500);
+    assert.deepEqual(game.log.slice(after), [], 'no wield command');
+    assert.match(await huntLog(page), /手不麻了，沒填拿起武器的指令，不送/);
+    say(page, RESUME_LINE);
+    assert.ok(await waitFor(() => countOf(game, FIGHT) > fights, 8000), `${game.log.join(',')} ${huntText(page)}`);
+  } finally {
+    page.close();
+  }
+});
+
+ui('disarm leave: away longer than specialPauseMaxSec goes home, stops and raises an alert', async () => {
+  const { page, game } = await disarmPage({ specialPauseMaxSec: 2, homeCommand: 'recall' });
+  try {
+    say(page, DISARM_LINE);
+    assert.ok(await waitFor(() => game.log.includes('recall'), 8000), game.log.join(','));
+    assert.equal(await hunting(page), false);
+    assert.ok(alerts(page).some(message => /武器被打掉 2 秒沒裝回/.test(message.reason)), JSON.stringify(alerts(page)));
+  } finally {
+    page.close();
+  }
+});
+
+ui('disarm leave: off (default) behaves as before: the default pause words match the new line, no leave, the fight goes on', async () => {
+  const { page, game } = await disarmPage({ disarmLeave: 'off' }, { outside: false });
+  try {
+    say(page, DISARM_LINE);
+    await sleep(300);
+    assert.match(await huntLog(page), /放招 武器被打掉，暫停放招/);
+    const sent = countOf(game, 'pt');
+    await sleep(500);
+    assert.equal(countOf(game, 'pt'), sent, 'no special while paused');
+    say(page, '測試怪死了。');
+    assert.ok(await waitFor(() => countOf(game, FIGHT) >= 2, 4000), 'the fight goes on');
+    assert.equal(countOf(game, 'ride'), 0);
+    assert.equal(countOf(game, 'wield'), 0);
+    assert.doesNotMatch(await huntLog(page), /武器被打掉 離開/);
+  } finally {
+    page.close();
+  }
+});

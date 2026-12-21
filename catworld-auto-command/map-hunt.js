@@ -117,9 +117,13 @@ const FIELDS = [
   { key: 'specialIntervalSec', group: 'special', show: full, row: 'special', label: '最小間隔（秒）', type: 'number', default: 10, min: 1, max: 600 },
   { key: 'specialOnce', group: 'special', show: full, label: '每隻怪只放一次特攻', hint: '開＝每隻怪的一場戰鬥最多送一次特攻，下一隻再送一次；被圍攻（好幾隻在打你）不受這個限制，照最小間隔一直送。被拒或忙碌沒送出去不算，等到送得出去才送；關＝照最小間隔一直送', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'openerHasSpecial', group: 'special', show: full, label: '開打時一起放特攻', hint: '別名已含＝開打指令（例如別名裡帶 pf）本身會放特攻；自動包成 do＝開打時送「do 開打指令 順位,特攻指令」一次送出（逗號後面不能有空格），不用自己設別名（特攻冷卻條還在跑、或特攻指令含 ; 或 @等待 時不包，照一般開打，冷卻條跑完馬上補送特攻）。兩種都是：送出後 3 秒內看到特攻冷卻條在跑，就當這場特攻放過了；3 秒內沒跑，就補送一次上面的特攻指令（之後照「每場只放一次」或最小間隔）。補刀、拒戰改 kill、逾時重送、被圍攻都不包', type: 'select', options: [['off', '關'], ['on', '別名已含'], ['do', '自動包成 do']], default: 'off' },
-  { key: 'specialPauseWords', group: 'special', show: full, label: '暫停放招的描述', hint: '遊戲輸出含這句就停止送特攻（戰鬥照常打），直到出現下面的恢復描述；用、分隔多句；空白＝不看', type: 'text', default: '一時拿捏不住，鬆手放下' },
+  { key: 'specialPauseWords', group: 'special', show: full, label: '暫停放招的描述', hint: '遊戲輸出含這句就停止送特攻（戰鬥照常打），直到出現下面的恢復描述；用、分隔多句；空白＝不看', type: 'text', default: '一時拿捏不住，鬆手放下、把持不定，放了下來' },
   { key: 'specialResumeWords', group: 'special', show: s => full(s) && Boolean(s.specialPauseWords), row: 'specialResume', label: '恢復放招的描述', hint: '用、分隔；出現就恢復送特攻', type: 'text', default: '你從腰際抽出' },
   { key: 'specialPauseMaxSec', group: 'special', show: s => full(s) && Boolean(s.specialPauseWords), row: 'specialResume', label: '暫停多久沒恢復就回城（秒）', hint: '0＝不限時', type: 'number', default: 60, min: 0, max: 3600 },
+  { key: 'disarmLeave', group: 'special', show: full, label: '武器被打掉時先離開這間', hint: '開＝正在這間打的時候看到暫停描述，先離開這間到別格等，看到下面「手不麻的描述」送拿起武器的指令，看到「恢復放招的描述」才走回原房間接著打；超過「暫停多久沒恢復就回城」還沒恢復就回城停止。關＝只停止送特攻、原地照常打。不在打的時候（走路、掃描）被打掉只停止送特攻，不離開', type: 'select', options: ON_OFF, default: 'off' },
+  { key: 'disarmLeaveCommand', group: 'special', show: s => full(s) && s.disarmLeave === 'on', label: '離開用的指令', hint: '例如 ride。空白＝走回上一格，也就是巡怪走進這間之前站的那一格（巡怪紀錄的「走」那一行的出發點）；沒有上一格（例如巡怪開始的第一間）就原地等。指令把人帶出巡怪區時，恢復後會先送「回到巡怪區的指令」再走回原房間，沒填就停止並警報', type: 'text', default: '' },
+  { key: 'disarmUnnumbWords', group: 'special', show: s => full(s) && s.disarmLeave === 'on', label: '手不麻的描述', hint: '遊戲輸出含這句就送一次「拿起武器的指令」；用、分隔多句', type: 'text', default: '沒有像先前那麼麻、好像已經不會麻' },
+  { key: 'disarmWieldCommand', group: 'special', show: s => full(s) && s.disarmLeave === 'on', label: '拿起武器的指令', hint: '看到手不麻的描述送一次；空白＝不送（交給自己的觸發規則）', type: 'text', default: '' },
   { key: 'healMode', group: 'heal', label: '補氣方式', type: 'select', options: [['eat', '吃藥'], ['rest', '自己回']], default: 'eat' },
   { key: 'ginBelow', group: 'heal', row: 'gin', label: '精低於 %', hint: '0＝不看', type: 'number', default: 0, min: 0, max: 99 },
   { key: 'ginCommand', group: 'heal', row: 'gin', label: '精低時的指令', hint: '空白＝不看', type: 'text', default: '' },
@@ -1255,12 +1259,15 @@ function create(deps) {
     const plain = text.normalize('NFKC');
     const has = words => splitPhrases(words).some(word => plain.includes(word.normalize('NFKC')));
     if (!state.specialPaused && has(settings.specialPauseWords)) {
-      state.specialPaused = { since: state.ticks };
+      // 正在打的時候被打掉、又開了「先離開這間」：statusStep 會在下一個 tick 開始離開（leave）
+      state.specialPaused = { since: state.ticks, leave: settings.disarmLeave === 'on' && full(settings) && Boolean(state.fight) && !state.statusHold && !state.scan };
       record(deps.room() ?? '-', '放招', '武器被打掉，暫停放招');
     } else if (state.specialPaused && has(settings.specialResumeWords)) {
       state.specialPaused = null;
       record(deps.room() ?? '-', '放招', '恢復放招');
     }
+    const hold = state.statusHold;
+    if (hold?.kind === 'disarm' && !hold.unnumbed && has(settings.disarmUnnumbWords)) hold.unnumbed = true;
   }
   function onText(text) {
     if (state && LEAVE.test(text)) state.leftTick = state.ticks;
@@ -1497,6 +1504,8 @@ function create(deps) {
   // 每個 tick：打架中或只下 fight 時每秒看一次（決策點之外沒有別的機會看）；暫停中每秒送指令、看狀態解除了沒，補氣照常。
   // 回傳這個 tick 要不要就此結束：暫停中不在打架時結束（不走路、不看房間），打架中交給 fightTick（它看到 statusHold 不送特攻、不算逾時）
   function statusStep() {
+    if (state.statusHold?.kind === 'disarm') return disarmStep(state.statusHold);
+    if (state.specialPaused?.leave && !state.trial && !state.trialRun && state.phase !== 'area' && disarmBegin()) return true;
     const rules = statusRules();
     if (!rules.length || state.phase === 'area' || state.trial || state.trialRun) return false;
     const hold = state.statusHold;
@@ -1521,6 +1530,50 @@ function create(deps) {
     if (hold.resolved && !deps.macroRunning?.()) releaseHold(hold);
     return !state || !state.fight;
   }
+  // ---- 武器被打掉先離開這間（disarmLeave）：用狀態暫停的機制（state.statusHold，kind 'disarm'），不開打、不走路、不看房間、不送特攻，補氣照常 ----
+  // 開始：正在打（state.fight）時看到暫停描述（watchSpecialPause 設 specialPaused.leave）、下一個 tick 在這裡開始：記下原房間，
+  // 送離開用的指令；空白就走回上一格（state.from：走進這間之前站的那一格，一步走得到才走）；沒有上一格就原地等。
+  // 打到一半的戰鬥留著，人換了房間由 releaseHold 作廢（和狀態指令把人帶走一樣）。回傳是否開始了；打完了、撤退中、讀不到房間、角色忙碌時先不開始
+  function disarmBegin() {
+    const paused = state.specialPaused;
+    if (!state.fight || state.statusHold || state.retreat || state.retreatPending) { paused.leave = false; return false; }
+    const room = deps.room();
+    if (!room || deps.busy?.()) return false;
+    paused.leave = false;
+    const hold = { kind: 'disarm', room, keys: new Set(), resolved: false, blind: 0, unnumbed: false };
+    state.statusHold = hold;
+    let command = state.settings.disarmLeaveCommand;
+    let text = `送 ${command}`;
+    if (!command) {
+      const back = state.from;
+      const graph = state.learn ? buildGraph(true) : state.graph;
+      const way = back && back !== room && state.graph.rooms[back] ? Route.route(graph, room, back) ?? Route.route(state.graph, room, back) : null;
+      if (way?.length === 1) { command = way[0]; text = `走回上一格 ${back}（送 ${command}）`; } else text = '沒有上一格，原地等';
+    }
+    record(room, '武器被打掉', `離開 ${room}，${text}`);
+    if (command) sendOrStop(command);
+    if (state) deps.notify();
+    return true;
+  }
+  // 暫停中每個 tick：撤退（危險線、沒藥）優先放掉暫停；看到手不麻的描述送一次拿起武器的指令；
+  // 恢復描述清掉 specialPaused 之後交給 releaseHold。回傳這個 tick 要不要就此結束（打架中交給 fightTick，它看到 statusHold 不送特攻、不算逾時）
+  function disarmStep(hold) {
+    if (state.retreat || state.retreatPending) { state.statusHold = null; record(deps.room() ?? '-', '武器被打掉', '要撤退，不再等武器'); return false; }
+    if (state.scan) state.progressAt = state.ticks;
+    if (hold.unnumbed && !hold.wielded) {
+      hold.wielded = true;
+      const command = state.settings.disarmWieldCommand;
+      record(deps.room() ?? '-', '武器被打掉', command ? `手不麻了，送 ${command}` : '手不麻了，沒填拿起武器的指令，不送');
+      if (command) sendOrStop(command);
+      if (!state) return true;
+    }
+    if ((state.ticks - 1) % TICKS_PER_SEC === 0 && !state.fight) {
+      vitals();
+      if (!state || state.retreat || state.retreatPending) return true;
+    }
+    if (!state.specialPaused && !deps.macroRunning?.()) releaseHold(hold);
+    return !state || !state.fight;
+  }
   // 狀態消失：次數歸零，看人在哪。還在原房間就接著原本的事；在巡怪區的別格就走回原房間（撤退的走法，到了照一般流程看房間）；
   // 不在巡怪區送回到巡怪區的指令再走回去，沒填就停止並警報。人換了房間，這間打到一半的戰鬥、只下 fight 的等待作廢（statusAbandons 讓停在等待點的 fightRoom 直接結束）
   function releaseHold(hold) {
@@ -1530,6 +1583,7 @@ function create(deps) {
     Object.assign(state.statusSend, { tries: {}, last: {} });
     state.statusSend.given.clear();
     if (here && here === hold.room) { record(here, '狀態解除', '還在原房間，接著原本的事'); deps.notify(); return; }
+    const cause = hold.kind === 'disarm' ? '武器被打掉後的離開' : '狀態指令';
     state.statusAbandons += 1;
     if (state.fight || state.assist) deps.dropQueue();
     const fight = state.fight;
@@ -1540,10 +1594,10 @@ function create(deps) {
     state.assist = null;
     state.attacked = null;
     if (!here || awayFromHunt() || !state.graph.rooms[here]) {
-      if (!state.baseSettings.restReturnCommand) { finish('狀態指令讓人離開了巡怪區，沒填回到巡怪區的指令，已停止', { alert: true }); return; }
+      if (!state.baseSettings.restReturnCommand) { finish(`${cause}讓人離開了巡怪區，沒填回到巡怪區的指令，已停止`, { alert: true }); return; }
       record(here ?? '-', '狀態解除', '人不在巡怪區，送回到巡怪區的指令');
       const token = state;
-      returnFromScholar(token, { label: '狀態指令讓人離開巡怪區後', event: '狀態解除', room: hold.room }).catch(() => { if (state === token) finish('狀態指令讓人離開巡怪區後走回巡怪區時出錯，已停止', { alert: true }); });
+      returnFromScholar(token, { label: `${cause}讓人離開巡怪區後`, event: '狀態解除', room: hold.room }).catch(() => { if (state === token) finish(`${cause}讓人離開巡怪區後走回巡怪區時出錯，已停止`, { alert: true }); });
       return;
     }
     record(here, '狀態解除', `人在 ${here}，走回原房間 ${hold.room}`);
