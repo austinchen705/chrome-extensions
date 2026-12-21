@@ -82,7 +82,7 @@ function attach(root, deps) {
         const on = noFight.has(name);
         mark.textContent = on ? '直接 kill' : '可 fight';
         mark.classList.toggle('on', on);
-        mark.title = on ? '標成不能 fight：巡怪直接用「怪不想打時用的指令」開打。按一下取消' : '按一下標成不能 fight（巡怪被拒戰時也會自動標）';
+        mark.title = on ? '標成不能 fight：巡怪直接用「怪不想打時用的指令」開打。按一下取消' : '按一下標成不能 fight';
       };
       paint();
       mark.addEventListener('click', event => {

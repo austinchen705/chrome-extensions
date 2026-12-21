@@ -2142,8 +2142,7 @@ function watchManualOutdoor(text) {
 CatworldMapCollect.setSuspended(() => hunt?.on() ?? false);
 // 不能 fight 的怪：巡怪開打時同步查這份；儲存改了（選怪清單手動標、別的分頁）就換掉
 let huntNoFight = new Set();
-let huntNoFightSaving = Promise.resolve();
-// 選怪清單（CatworldMapHuntUI.attach 的回傳）：標記改了（巡怪自動記、別的分頁）要重畫，不然開著的清單還顯示舊的
+// 選怪清單（CatworldMapHuntUI.attach 的回傳）：標記改了（別的分頁）要重畫，不然開著的清單還顯示舊的
 let huntPicker = null;
 chrome.storage.local.get(CatworldMapHuntUI.NO_FIGHT_KEY).then(data => { huntNoFight = new Set(CatworldMapHuntUI.noFightList(data[CatworldMapHuntUI.NO_FIGHT_KEY])); }).catch(() => {});
 chrome.storage.onChanged?.addListener((changes, area) => {
@@ -2164,14 +2163,6 @@ hunt = CatworldMapHunt.create({
   room: () => CatworldMapCollect.currentRoom(document)?.key ?? null,
   // 不能 fight 的怪（mapHuntNoFight）：開打時同步查，所以讀記憶體裡的那份（huntNoFight，載入時讀、改了就更新）
   noFight: name => huntNoFight.has(name),
-  markNoFight: name => {
-    huntNoFight.add(name);
-    huntNoFightSaving = huntNoFightSaving.then(async () => {
-      const key = CatworldMapHuntUI.NO_FIGHT_KEY;
-      const saved = CatworldMapHuntUI.noFightList((await chrome.storage.local.get(key))[key]);
-      if (!saved.includes(name)) await chrome.storage.local.set({ [key]: [...saved, name] });
-    }).catch(error => console.error('[catworld] 不能 fight 的標記存不進去', error));
-  },
   locating: gmcpLocating,
   // 地圖視窗上那一格有玩家（B5 粉紅底、title 是玩家 ID 以逗號隔開）：回 ID 陣列（可能是空的）；沒有玩家、找不到那一格、那一區沒顯示都回 null（沒有資訊不算有人）
   mapPlayers,
