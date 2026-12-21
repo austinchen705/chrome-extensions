@@ -47,6 +47,16 @@
     .ritem input { padding:6px 8px; }
     .rhead { font-size:11px; color:#777; margin-top:2px; }
     .add-item { margin-top:8px; width:100%; background:#f4f4f4; }
+    #settingsSearch { margin-bottom:0; }
+    #settingsSearchResults { margin:2px 0 8px; border:1px solid #cfcfcf; border-radius:7px; background:#fff; max-height:260px; overflow-y:auto; }
+    #settingsSearchResults[hidden] { display:none; }
+    #settingsSearchResults .sres { padding:5px 8px; cursor:pointer; border-bottom:1px solid #eee; }
+    #settingsSearchResults .sres:last-child { border-bottom:0; }
+    #settingsSearchResults .sres:hover, #settingsSearchResults .sres.active { background:#eaf2fb; }
+    #settingsSearchResults .sname { display:block; font-size:13px; }
+    #settingsSearchResults .spath { display:block; font-size:11px; color:#888; }
+    #settingsSearchResults .snone, #settingsSearchResults .smore { padding:5px 8px; font-size:12px; color:#777; }
+    .search-hit { outline:2px solid #e0a100; outline-offset:2px; background:#fff6dd; border-radius:4px; }
     .tabs { display:flex; gap:4px; background:#f0f0f0; border-radius:9px; padding:3px; margin-bottom:10px; }
     .tabs button { padding:5px 0; background:transparent; color:#666; font-size:12px; white-space:nowrap; min-width:0; border:1px solid #cfcfcf; border-radius:7px; }
     .tabs button[aria-selected="true"] { background:#fff; color:#111; border-color:#222; box-shadow:0 1px 3px rgba(0,0,0,.18); }
@@ -190,6 +200,8 @@
     <button id="characterCopy" type="button">從別的角色複製</button>
     <div id="characterMsg" class="hint" hidden></div>
   </div>
+  <input id="settingsSearch" type="text" autocomplete="off" aria-label="搜尋設定" placeholder="搜尋設定，例如：吃藥、休息、密語">
+  <div id="settingsSearchResults" role="listbox" hidden></div>
   <div class="tabs" role="tablist">
     <button role="tab" id="tab-timer" data-tab="timer" aria-selected="true">定時送出</button>
     <button role="tab" id="tab-random" data-tab="random" aria-selected="false">隨機送出</button>
@@ -735,6 +747,7 @@
   <script src="force-cap.js"></script>
   <script src="update-check.js"></script>
   <script src="character-assets.js"></script>
+  <script src="settings-search.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

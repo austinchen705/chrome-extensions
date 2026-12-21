@@ -1028,6 +1028,128 @@ document.querySelector('.tabs').addEventListener('click', event => {
   if (tab) showTab(tab.dataset.tab);
 });
 
+// ---- 搜尋設定 ----
+// 索引每次搜尋時從畫面建（新增設定自動搜得到）：有文字的 label（名稱，說明取它後面最近的 .hint）與每個 details 的 summary；
+// 被功能邏輯藏起來的（祖先有 hidden，沒選到的分頁 [data-pane] 不算）、規則卡片與跨區路線卡片（使用者資料，不是設定）不收；
+// summary 若有 label 以它開頭（命中後隨機延遲）就只留 label，因為 label 能一併聚焦輸入元件
+const searchBox = document.getElementById('settingsSearch');
+const searchList = document.getElementById('settingsSearchResults');
+let searchShown = [];
+let searchActive = -1;
+let searchHitTimer = null;
+const searchLabelName = label => {
+  const copy = label.cloneNode(true);
+  copy.querySelectorAll('input, select, textarea, option, button').forEach(node => node.remove());
+  return copy.textContent.replace(/\s+/g, ' ').trim();
+};
+const searchSummaryName = summary => summary.textContent.split('　')[0].trim();
+const searchSummaryTitle = summary => searchSummaryName(summary).replace(/（[^）]*）/g, '').trim();
+const searchable = node => {
+  for (let n = node; n; n = n.parentElement) {
+    if (n.hidden && !n.hasAttribute('data-pane')) return false;
+    if (n.matches('[id^="rules-"], .hcard, #settingsSearchResults')) return false;
+  }
+  return true;
+};
+const searchHintAfter = node => {
+  for (let n = node.nextElementSibling; n; n = n.nextElementSibling) {
+    if (n.matches('label, details') || n.querySelector('label')) return '';
+    if (n.matches('.hint') && n.textContent.trim()) return n.textContent.trim();
+  }
+  return '';
+};
+const searchPath = (node, includeSelf) => {
+  const pane = node.closest('[data-pane]');
+  const parts = pane ? [document.querySelector(`.tabs [data-tab="${pane.dataset.pane}"]`)?.textContent.trim() || ''] : [];
+  const boxes = [];
+  for (let box = includeSelf ? node.closest('details') : node.parentElement?.closest('details'); box; box = box.parentElement?.closest('details')) boxes.unshift(box);
+  boxes.forEach(box => parts.push(searchSummaryTitle(box.querySelector(':scope > summary'))));
+  return parts.filter(Boolean).join(' › ');
+};
+function buildSearchIndex() {
+  const entries = [];
+  document.querySelectorAll('label, details > summary').forEach(node => {
+    if (!searchable(node)) return;
+    if (node.tagName === 'LABEL') {
+      const name = searchLabelName(node);
+      if (!name) return;
+      const next = node.nextElementSibling;
+      const control = node.control || (node.htmlFor ? document.getElementById(node.htmlFor) : null) || (next?.matches('input, select, textarea') ? next : null);
+      entries.push({ kind: 'label', name, hint: searchHintAfter(node), path: searchPath(node, true), pane: node.closest('[data-pane]')?.dataset.pane, box: node.closest('details'), cell: node.closest('.hfield') || node, control });
+    } else {
+      const box = node.parentElement;
+      const hint = box.querySelector(':scope > .hint');
+      entries.push({ kind: 'details', name: searchSummaryName(node), hint: hint ? hint.textContent.trim() : '', path: searchPath(box, false), pane: box.closest('[data-pane]')?.dataset.pane, box, cell: box, control: null });
+    }
+  });
+  const normalize = CatworldSettingsSearch.normalize;
+  return entries.filter(entry => entry.kind === 'label' || !entries.some(other => other.kind === 'label' && other.box === entry.box && normalize(other.name).startsWith(normalize(entry.name.replace(/（[^）]*）/g, '')))));
+}
+function jumpToSetting(entry) {
+  if (entry.pane) showTab(entry.pane);
+  for (let box = entry.box; box; box = box.parentElement?.closest('details')) box.open = true;
+  entry.cell.scrollIntoView?.({ block: 'center' });
+  entry.control?.focus();
+  document.querySelectorAll('.search-hit').forEach(node => node.classList.remove('search-hit'));
+  clearTimeout(searchHitTimer);
+  entry.cell.classList.add('search-hit');
+  searchHitTimer = setTimeout(() => entry.cell.classList.remove('search-hit'), 2000);
+  closeSearchList();
+}
+function closeSearchList() {
+  searchList.hidden = true;
+  searchList.replaceChildren();
+  searchShown = [];
+  searchActive = -1;
+}
+function markSearchActive(index) {
+  searchActive = index;
+  [...searchList.querySelectorAll('.sres')].forEach((row, i) => {
+    row.classList.toggle('active', i === index);
+    row.setAttribute('aria-selected', String(i === index));
+    if (i === index) row.scrollIntoView?.({ block: 'nearest' });
+  });
+}
+function runSettingsSearch() {
+  const query = searchBox.value;
+  if (!CatworldSettingsSearch.normalize(query)) { closeSearchList(); return; }
+  const { results, more } = CatworldSettingsSearch.search(buildSearchIndex(), query);
+  searchShown = results;
+  searchActive = -1;
+  searchList.replaceChildren();
+  results.forEach(entry => {
+    const row = document.createElement('div');
+    row.className = 'sres';
+    row.setAttribute('role', 'option');
+    const name = document.createElement('span');
+    name.className = 'sname';
+    name.textContent = entry.name;
+    const path = document.createElement('span');
+    path.className = 'spath';
+    path.textContent = entry.path;
+    row.append(name, path);
+    row.addEventListener('click', () => jumpToSetting(entry));
+    searchList.append(row);
+  });
+  const note = text => { const div = document.createElement('div'); div.className = text === '找不到' ? 'snone' : 'smore'; div.textContent = text; searchList.append(div); };
+  if (!results.length) note('找不到');
+  else if (more) note(`還有 ${more} 筆，請多打幾個字`);
+  searchList.hidden = false;
+}
+searchBox.addEventListener('input', runSettingsSearch);
+searchBox.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { searchBox.value = ''; closeSearchList(); return; }
+  if (!searchShown.length) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    markSearchActive(searchActive < 0 ? (step > 0 ? 0 : searchShown.length - 1) : (searchActive + step + searchShown.length) % searchShown.length);
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    jumpToSetting(searchShown[Math.max(searchActive, 0)]);
+  }
+});
+
 // ---- 觸發（戰鬥、練功兩組，各自獨立、功能完全一樣）----
 const STAT_NAMES = Object.keys(Engine.STATS);
 const D = Engine.DEFAULTS;
