@@ -96,6 +96,23 @@ ui('an edit is saved at once with the other fields, and a broken stored value fa
 
 const cellOf = (doc, key) => field(doc, key).closest('.hfield');
 
+ui('finish delay defaults to 1-3 seconds and saves a valid range', async () => {
+  const { dom, doc, store } = await boot();
+  try {
+    assert.equal(field(doc, 'finishDelayMinSec').value, '1');
+    assert.equal(field(doc, 'finishDelayMaxSec').value, '3');
+    assert.equal(field(doc, 'finishDelayMinSec').closest('.hrow'), field(doc, 'finishDelayMaxSec').closest('.hrow'));
+    change(dom, field(doc, 'finishDelayMinSec'), '5');
+    assert.ok(await waitFor(() => store.mapHuntSettings?.finishDelayMinSec === 5));
+    assert.equal(store.mapHuntSettings.finishDelayMaxSec, 5);
+    change(dom, field(doc, 'finishDelayMinSec'), '0');
+    change(dom, field(doc, 'finishDelayMaxSec'), '0');
+    assert.ok(await waitFor(() => store.mapHuntSettings?.finishDelayMaxSec === 0));
+  } finally {
+    dom.window.close();
+  }
+});
+
 ui('the reaction time before a fight sits in the fight fold on one row, defaults to 800-1500 ms, and a longest below the shortest is raised to it', async () => {
   const { dom, doc, store } = await boot();
   try {

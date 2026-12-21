@@ -3079,6 +3079,56 @@ ui('title: an engage line naming another monster (even with the same tail but an
 // ---- 打全體（fightAll）：開打指令一次打整間（例如別名 do fight *,pss），全部倒下前不補刀、不撿屍 ----
 const ALL_SETTINGS = { ...SIEGE_SETTINGS, fightAll: 'on', fightCommand: 'fss', finishCommand: 'k' };
 
+for (const all of [false, true]) {
+  for (const stop of [false, true]) {
+    ui(`finish delay: ${all ? 'all' : 'single'} waits a random duration${stop ? ' and cancels on stop' : ''}`, async () => {
+      const page = await boot({ scale: SCALE });
+      try {
+        pinRandom(page, 0.5);
+        page.store.mapMonsters = mobsAt('c');
+        page.store.mapHuntSettings = { ...REQUIRED, fightAll: all ? 'on' : 'off', finishCommand: 'k', finishDelayMinSec: 4, finishDelayMaxSec: 8 };
+        const lines = [MOB_LINE];
+        let looked = 0;
+        let knocked = false;
+        let finished = 0;
+        const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, { say: tell }) => {
+          if (command === 'l') looked = Date.now();
+          if (command === (all ? 'fight' : 'fight 1')) {
+            lines.fill(KNOCKED_LINE);
+            looked = Date.now();
+            knocked = true;
+            tell(KO_LINE);
+            return true;
+          }
+          if (command === (all ? 'k *' : 'k 1')) {
+            finished = Date.now();
+            lines.fill(CORPSE_LINE);
+            tell('測試怪死了。');
+            return true;
+          }
+          return false;
+        } });
+        await pick(page, MOB);
+        click(page, '.hstart');
+        assert.ok(await waitFor(() => knocked, 3000));
+        if (stop) {
+          click(page, '.hstop');
+          await sleep(8000 / SCALE);
+          assert.equal(finished, 0);
+          assert.ok(!game.log.some(command => command.startsWith('k ')));
+        } else {
+          assert.ok(await waitFor(() => finished > 0, 6000), huntText(page));
+          const elapsed = finished - looked;
+          assert.ok(elapsed >= 6000 / SCALE - 20, `waited ${elapsed} ms`);
+          assert.ok(elapsed < 8000 / SCALE, `used midpoint of random range (${elapsed} ms)`);
+        }
+      } finally {
+        page.close();
+      }
+    });
+  }
+}
+
 ui('fight all: the opener goes once without a position, the hunt waits until every monster is down, finishes them all with one k *, then loots once per corpse', async () => {
   const page = await boot({ scale: SCALE });
   try {

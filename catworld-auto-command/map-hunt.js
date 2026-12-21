@@ -103,6 +103,8 @@ const FIELDS = [
   { key: 'fightAll', group: 'fight', show: full, label: '開打指令會打全體', hint: '開＝開打用的指令本身就打整間的怪（例如別名 do fight *,pss）：開打只送一次、不接順位，之後等到每一隻都倒下（只照間隔放特攻，不補刀、不撿屍、不送打完一隻後的習慣指令），全部昏了送一次「補刀用的指令 *」，全死了才照屍體數撿屍。怪不想打時送一次「怪不想打時用的指令」，也不接順位', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'killCommand', group: 'fight', verify: 'kill', show: full, label: '怪不想打時用的指令', hint: '怪不想跟你打時改送「這個指令 順位」；可以填你的別名，例如 kx', type: 'text', default: 'kill' },
   { key: 'finishCommand', group: 'fight', verify: 'kill', show: full, label: '補刀用的指令', hint: '怪被打昏後送「這個指令 順位」把它殺掉；可以填你的別名，空白就用 k', type: 'text', default: 'k' },
+  { key: 'finishDelayMinSec', group: 'fight', row: 'finishDelay', show: full, label: '補刀前等待最短（秒）', hint: '每次補刀前隨機等待，單隻與全體補刀都適用', type: 'number', default: 1, min: 0, max: 60 },
+  { key: 'finishDelayMaxSec', group: 'fight', row: 'finishDelay', show: full, label: '最長（秒）', hint: '每次在最短與最長之間隨機；0～0＝不等', type: 'number', default: 3, min: 0, max: 60 },
   { key: 'afterKillCommand', group: 'fight', show: full, label: '怪倒下後送的指令', hint: '可多個，用 ; 分隔', type: 'text', default: 'gc' },
   { key: 'reactMinMs', group: 'fight', row: 'react', label: '看完房間到開打（毫秒）最短', hint: '看到房間裡有怪（l 或抵達描述）後，等這麼久才下開打的指令，像人的反應時間；完整與只下 fight 模式都用，走路、補刀不受影響', type: 'number', default: 800, min: 0, max: 5000 },
   { key: 'reactMaxMs', group: 'fight', row: 'react', label: '最長（毫秒）', hint: '每次在最短與最長之間隨機；0～0＝不等', type: 'number', default: 1500, min: 0, max: 5000 },
@@ -316,6 +318,7 @@ function normalizeSettings(rawSettings) {
   if (out.dangerBelow >= out.restBelow) out.dangerBelow = Math.min(FIELDS.find(field => field.key === 'dangerBelow').default, out.restBelow - 1);
   if (out.commandGapMaxMs < out.commandGapMinMs) out.commandGapMaxMs = out.commandGapMinMs;
   if (out.reactMaxMs < out.reactMinMs) out.reactMaxMs = out.reactMinMs;
+  if (out.finishDelayMaxSec < out.finishDelayMinSec) out.finishDelayMaxSec = out.finishDelayMinSec;
   if (out.sortLookMaxSec < out.sortLookMinSec) out.sortLookMaxSec = out.sortLookMinSec;
   out.giveItems = giveList(out).join('、');
   out.scholarBags = bagList(out).join('、');
@@ -1176,7 +1179,8 @@ function create(deps) {
   const aimText = (command, mob) => `${command} ${targetOf(mob, command)}`;
   const aim = (command, mob) => { state.lastAim = command; return aimText(command, mob); };
   // calm 為真＝補刀時房間裡沒有醒著的在打你：自己回模式戰鬥中不看危險線（補完才休息，回家會把昏迷的留在原地），補刀途中有別隻說要殺你（state.attacked，或同名的醒過來：state.hostile 比開始時多了不只 1 次——補的那隻自己會回一次）就照常看
-  function fightOne(token, mob, { finishing = false, calm = false } = {}) {
+  async function fightOne(token, mob, { finishing = false, calm = false } = {}) {
+    if (finishing && !(await finishWait(token))) return 'stopped';
     return new Promise(resolve => {
       const knockout = splitIds(state.settings.knockoutKeywords);
       // 標成不能 fight 的怪（拒戰過自動標、或在選怪清單手動標）直接用怪不想打時用的指令開打，省掉一次被拒
@@ -1200,7 +1204,8 @@ function create(deps) {
   // 回 l 的原文（逾時那次看的；沒有就由呼叫端重看）、被停止回 'stopped'。特攻的間隔接著上一次算（state.lastSpecialTick），不會每次重新等一個間隔
   // 打全體（fightAll）也用它：opener＝開打指令（不接順位，送出後才開始等，特攻從這時起算間隔）；finishing＝送「補刀用的指令 *」、只認死亡的字、不放特攻，
   // need＝要看到幾行死亡的字才結束（一次補刀殺好幾隻）
-  function siegeWait(token, attackers, { opener = null, finishing = false, need = 0 } = {}) {
+  async function siegeWait(token, attackers, { opener = null, finishing = false, need = 0 } = {}) {
+    if (finishing && !(await finishWait(token))) return 'stopped';
     return new Promise(resolve => {
       const knockout = splitIds(state.settings.knockoutKeywords);
       const fight = {
@@ -1234,6 +1239,14 @@ function create(deps) {
     const name = shortName(mob);
     const lines = buffer.normalize('NFKC').split(/\r?\n/);
     return words.find(word => lines.some(line => line.includes(word) && (!name || line.includes(name))));
+  };
+  // 每次補刀前等待隨機秒數；等待中停止或暫停換房間，就不再送補刀。
+  const finishWait = async token => {
+    const epoch = state.statusAbandons;
+    const { finishDelayMinSec: min, finishDelayMaxSec: max } = state.settings;
+    const ms = (min + random() * (max - min)) * 1000;
+    if (ms > 0) await new Promise(resolve => setTimeout(resolve, ms));
+    return state === token && await holdGate(token, epoch);
   };
   // 看完房間到開打的反應時間（reactMinMs～reactMaxMs 隨機，毫秒）；0 就不等
   const reactMs = () => {
