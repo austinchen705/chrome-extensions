@@ -96,6 +96,19 @@ ui('an edit is saved at once with the other fields, and a broken stored value fa
 
 const cellOf = (doc, key) => field(doc, key).closest('.hfield');
 
+ui('pre-fight buffs default to disabled and save multiple rules with a zero refresh threshold', async () => {
+  const { dom, doc, store } = await boot();
+  try {
+    assert.equal(field(doc, 'buffRules').value, '');
+    assert.equal(field(doc, 'buffRules').tagName, 'TEXTAREA');
+    assert.equal(field(doc, 'buffRefreshSec').value, '0');
+    change(dom, field(doc, 'buffRules'), '天邪心法 = ep\n寒冰真氣 = ec');
+    assert.ok(await waitFor(() => store.mapHuntSettings?.buffRules === '天邪心法 = ep\n寒冰真氣 = ec'));
+    change(dom, field(doc, 'buffRules'), '天邪心法 = ep;fight 1');
+    assert.ok(await waitFor(() => !cellOf(doc, 'buffRules').querySelector('.hproblems').hidden));
+  } finally { dom.window.close(); }
+});
+
 ui('finish delay defaults to 1-3 seconds and saves a valid range', async () => {
   const { dom, doc, store } = await boot();
   try {

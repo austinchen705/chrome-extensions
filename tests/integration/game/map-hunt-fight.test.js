@@ -3500,6 +3500,23 @@ ui('disarm leave: ride away, nothing is sent while away, the unnumb line sends t
   }
 });
 
+ui('disarm leave: the same unnumb and resume line sends wi whip before clearing the fight queue and returning', async () => {
+  const { page, game } = await disarmPage({
+    disarmWieldCommand: 'wi whip', specialResumeWords: UNNUMB_LINE,
+    commandGapMinMs: 2000, commandGapMaxMs: 2000,
+  });
+  try {
+    say(page, DISARM_LINE);
+    assert.ok(await waitFor(() => countOf(game, 'ride') === 1, 4000));
+    say(page, `你突然出現在這個地方。\n> ${UNNUMB_LINE}`);
+    assert.ok(await waitFor(() => countOf(game, 'back') === 1, 4000), game.log.join(','));
+    assert.equal(countOf(game, 'wi whip'), 1, game.log.join(','));
+    assert.ok(game.log.indexOf('wi whip') < game.log.indexOf('back'), game.log.join(','));
+  } finally {
+    page.close();
+  }
+});
+
 ui('disarm leave: with an empty leave command it steps back to the room it came from, and walks back to the room after the resume line', async () => {
   const { page, game } = await disarmPage({ disarmLeaveCommand: '' }, { outside: false });
   try {

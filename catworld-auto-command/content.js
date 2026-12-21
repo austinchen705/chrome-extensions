@@ -1177,8 +1177,8 @@ function clearTimers() {
 
 // 固定、隨機兩條循環與狀態觸發共用同一個送出佇列，任兩次送出至少間隔 commandDelayMs；
 // 每個項目記下來源，停掉定時時只丟掉定時的項目，不影響還在跑的觸發
-function enqueue(command, source = 'timer', run = null, onSent = null, quiet = false) {
-  queue.push({ command, source, run, onSent, quiet });
+function enqueue(command, source = 'timer', run = null, onSent = null, quiet = false, guard = null) {
+  queue.push({ command, source, run, onSent, quiet, guard });
   pumpQueue();
 }
 
@@ -1255,6 +1255,7 @@ function pumpQueue() {
     const at = nextQueued();
     if (at < 0) return;
     const [entry] = queue.splice(at, 1);
+    if (entry.guard && !entry.guard()) { entry.onSent?.(false); pumpQueue(); return; }
     const result = sendCommand(entry.command);
     if (!result.ok) { stopEverything(result.error); return; }
     lastSentAt = Date.now();
@@ -1789,6 +1790,7 @@ function refreshHuntChainNote() {
 // 送一個指令給遊戲並收它的回應文字（巡怪的 l 與 finger 用）：收集 #content 新增的文字，出現 ASK_PATTERN 的內容之後再安靜
 // ASK_QUIET_MS 就交出去；一直等不到就在 ASK_MAX_MS 後交出目前收到的（可能是空的）。指令走共用送出佇列（來源 hunt）
 const ASK = {
+  buffs: { pattern: /你目前的特殊狀態如下/, quietMs: 600 },
   look: { pattern: /出口是/, quietMs: 400, fallback: { pattern: CatworldHuntParse.ROOM_TITLE, quietMs: 1500 } }, // 沒有出口行的房間（祕洞）：有標題、安靜 1.5 秒就交出去，不等到 ASK_MAX_MS
   finger: { pattern: /權限等級|沒有這個玩家/, quietMs: 250 },
   time: { pattern: /台北時間為/, quietMs: 250 },
@@ -2220,6 +2222,7 @@ hunt = CatworldMapHunt.create({
     observer.observe(document.getElementById('content'), { subtree: true, childList: true, characterData: true });
     return () => observer.disconnect();
   },
+  sendBuff: (command, guard, done) => enqueue(command, 'hunt', null, done, false, guard),
   // 精、神這類讀數的百分比（和觸發規則讀同一份）；讀不到回 NaN
   percent: name => {
     const stat = readStat(name);

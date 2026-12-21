@@ -106,6 +106,8 @@ const FIELDS = [
   { key: 'finishDelayMinSec', group: 'fight', row: 'finishDelay', show: full, label: '補刀前等待最短（秒）', hint: '每次補刀前隨機等待，單隻與全體補刀都適用', type: 'number', default: 1, min: 0, max: 60 },
   { key: 'finishDelayMaxSec', group: 'fight', row: 'finishDelay', show: full, label: '最長（秒）', hint: '每次在最短與最長之間隨機；0～0＝不等', type: 'number', default: 3, min: 0, max: 60 },
   { key: 'afterKillCommand', group: 'fight', show: full, label: '怪倒下後送的指令', hint: '可多個，用 ; 分隔', type: 'text', default: 'gc' },
+  { key: 'buffRules', group: 'fight', label: '戰前加強技能', hint: '一行一組「狀態名稱 = 技能指令」，例如「天邪心法 = ep」。首次開打前用 stat 確認並記住剩餘秒數，有效期間不重查，到期或達補放門檻才再查；狀態消失才補放；戰鬥中、被怪攻擊時不施放。可填多行，每行一個技能指令或別名，不用 ; 或 @等待。留白＝關閉，完整與只下 fight 模式都適用', type: 'text', multiline: true, default: '', advise: s => parseBuffRules(s.buffRules).bad.length > 0, problems: s => parseBuffRules(s.buffRules).bad },
+  { key: 'buffRefreshSec', group: 'fight', label: '加強狀態剩幾秒就補放', hint: '0＝狀態消失才補放；只在開打前檢查，戰鬥中到期不補放', type: 'number', default: 0, min: 0, max: 600 },
   { key: 'reactMinMs', group: 'fight', row: 'react', label: '看完房間到開打（毫秒）最短', hint: '看到房間裡有怪（l 或抵達描述）後，等這麼久才下開打的指令，像人的反應時間；完整與只下 fight 模式都用，走路、補刀不受影響', type: 'number', default: 800, min: 0, max: 5000 },
   { key: 'reactMaxMs', group: 'fight', row: 'react', label: '最長（毫秒）', hint: '每次在最短與最長之間隨機；0～0＝不等', type: 'number', default: 1500, min: 0, max: 5000 },
   { key: 'fightTimeoutSec', group: 'fight', label: '等怪倒下最久（秒）', hint: '逾時就用 l 看一眼', type: 'number', default: 60, min: 5, max: 600 },
@@ -288,6 +290,16 @@ function parseStatusRules(text) {
     else rules.push({ names, command, fight, line: index + 1 });
   });
   return { rules, bad };
+}
+
+function parseBuffRules(text) {
+  const parsed = parseStatusRules(text);
+  const rules = parsed.rules.filter(rule => {
+    if (!rule.fight && !/[;；]|@/.test(rule.command)) return true;
+    parsed.bad.push(`第 ${rule.line} 行請填單一戰前技能指令，不加「戰鬥中」、; 或 @等待`);
+    return false;
+  });
+  return { rules, bad: parsed.bad };
 }
 
 function normalizeSettings(rawSettings) {
@@ -747,10 +759,12 @@ function create(deps) {
     if (spawnPause()) { trace('重生前停打'); return; }
     trace(`送 ${aimText(fightCmd(), target)}`);
     const token = state;
-    const send = () => {
+    const send = async () => {
       if (state === token && state.statusHold) { setTimeout(send, TICK_MS); return; } // 狀態暫停中：等解除再下 fight
-      a.reacting = false;
       if (state !== token || state.assist !== a || state.retreat || state.retreatPending) return;
+      if (state.settings.buffRules && !(await prepareBuffs(token, a.here, info))) return;
+      a.reacting = false;
+      if (state.assist !== a || state.retreat || state.retreatPending) return;
       a.sent = true;
       a.target = target;
       a.dead = false;
@@ -758,7 +772,8 @@ function create(deps) {
       if (!deps.send(aim(fightCmd(), target))) finish('指令送不出去，已停止', { alert: true });
     };
     const ms = reactMs();
-    if (ms > 0) { a.reacting = true; setTimeout(send, ms); } else send();
+    a.reacting = true;
+    if (ms > 0) setTimeout(send, ms); else send();
   }
   // 玩家的觸發送了 i 而且負重超標：結束這間的等待，下一次規劃時走既有的負重檢查與整理
   function assistOverweight(load) {
@@ -774,7 +789,7 @@ function create(deps) {
   function assistTick() {
     const a = state.assist;
     if (state.retreat || state.retreatPending) { state.assist = null; state.phase = 'plan'; return; } // 要撤退（含正在讀格子）：不再等這間
-    if (a.asking) return;
+    if (a.asking || a.reacting) return;
     const room = deps.room();
     if (room && room !== a.here) { state.assist = null; state.phase = 'plan'; return; } // 人已經不在這間（手動走掉了）：重新規劃
     if (a.restWait) return; // 休息中：回氣的判斷在 vitals（每秒），等回到繼續線才再看一次房間
@@ -983,6 +998,7 @@ function create(deps) {
       // 撿屍指令還沒送完（一段一段等不忙碌）就先不打，免得 fight 夾在 er 和 gc 中間、gc 變成戰鬥中被拒
       await lootChain;
       if (state !== token) return;
+      if (state.settings.buffRules && target.state !== KNOCKED_OUT && !(await prepareBuffs(token, here, info))) return;
       // 看完房間之後有東西離開或走進來（同一份輸出裡、或等反應時間的期間）、或停下來休息過：順位已經不準，先重看一次再下 fight／kill（最多連續 MAX_STUCK 次）
       const rested = state.restedTick >= state.readTick;
       const arrived = info.arrived || state.arrivedTick >= state.readTick;
@@ -1158,6 +1174,51 @@ function create(deps) {
       if (state !== token) return false;
     }
     return true;
+  }
+
+  // 戰前才讀 stat、補加強技能；送出佇列也要再確認，避免排隊期間被怪攻擊後仍施放。
+  async function prepareBuffs(token, here, info) {
+    const rules = parseBuffRules(state.settings.buffRules).rules;
+    if (!rules.length || info.monsters.some(awake)) return state === token;
+    const hostile = state.hostile;
+    const idle = () => state === token && deps.room() === here && !state.fight && !state.attacked
+      && state.hostile === hostile && !state.statusHold && !state.specialPaused
+      && !state.retreat && !state.retreatPending && !deps.busy?.() && !/戰鬥中/.test(deps.status?.() ?? '');
+    if (!idle()) return state === token;
+    const read = async () => {
+      const at = deps.now();
+      const buffs = Parse.parseBuffs(await deps.ask('stat', 'buffs'));
+      if (state === token) state.buffCache = buffs ? { at, buffs } : null;
+      return buffs;
+    };
+    const cache = state.buffCache;
+    const elapsed = cache ? (deps.now() - cache.at) / 1000 : 0;
+    let buffs = cache?.buffs.map(buff => ({ ...buff, seconds: buff.seconds === null ? null : buff.seconds - elapsed }));
+    // 只有每個設定的狀態都有尚未到期的秒數，才沿用這次巡怪讀到的資料。
+    const fresh = buffs && elapsed >= 0 && rules.every(rule => buffs.some(buff => rule.names.includes(buff.name)
+      && buff.seconds !== null && buff.seconds > state.settings.buffRefreshSec));
+    if (!fresh) buffs = await read();
+    if (state !== token) return false;
+    if (!buffs) { record(here, '戰前加強', '讀不到 stat，這次不施放'); return true; }
+    for (const rule of rules) {
+      if (!idle()) break;
+      const active = buffs.find(buff => rule.names.includes(buff.name));
+      if (active && (state.settings.buffRefreshSec === 0 || active.seconds === null || active.seconds > state.settings.buffRefreshSec)) {
+        record(here, '戰前加強', `${active.name} ${active.seconds === null ? '有效' : `剩 ${Math.ceil(active.seconds)} 秒`}，不補放`);
+        continue;
+      }
+      let sent = null;
+      deps.sendBuff(rule.command, idle, result => { sent = result !== false; });
+      while (sent === null && state === token) await sleepTick();
+      if (state !== token) return false;
+      if (!sent || !idle()) break;
+      record(here, '戰前加強', `送 ${rule.command}`);
+      buffs = await read();
+      if (state !== token) return false;
+      if (!buffs) { record(here, '戰前加強', '施放後讀不到 stat，停止這次補放'); break; }
+      if (!buffs.some(buff => rule.names.includes(buff.name))) record(here, '戰前加強', `${rule.names.join('、')} 尚未出現，這次不重試`);
+    }
+    return state === token;
   }
 
   // 打一隻：送 fight，之後由 onText（拒戰句、結束句）與 fightTick（特攻、補氣、逾時看 l）推進；結束時回 'ended'，被停止回 'stopped'，
@@ -1577,14 +1638,18 @@ function create(deps) {
       hold.wielded = true;
       const command = state.settings.disarmWieldCommand;
       record(deps.room() ?? '-', '武器被打掉', command ? `手不麻了，送 ${command}` : '手不麻了，沒填拿起武器的指令，不送');
-      if (command) sendOrStop(command);
+      if (command) {
+        hold.wieldPending = true;
+        sendOrStop(command, () => { hold.wieldPending = false; });
+      }
       if (!state) return true;
     }
     if ((state.ticks - 1) % TICKS_PER_SEC === 0 && !state.fight) {
       vitals();
       if (!state || state.retreat || state.retreatPending) return true;
     }
-    if (!state.specialPaused && !deps.macroRunning?.()) releaseHold(hold);
+    // 拿武器仍在佇列時不能解除，否則返回原房間會把這個指令一起清掉。
+    if (!state.specialPaused && !hold.wieldPending && !deps.macroRunning?.()) releaseHold(hold);
     return !state || !state.fight;
   }
   // 狀態消失：次數歸零，看人在哪。還在原房間就接著原本的事；在巡怪區的別格就走回原房間（撤退的走法，到了照一般流程看房間）；
@@ -3123,6 +3188,7 @@ function create(deps) {
     const offset = fields.offset ?? 0;
     return {
       round: 1, after: deps.now() + offset, allTargets: new Set(), baseSkipped: [], waiting: null, calibrating: false,
+      buffCache: null,
       mobs: [], area: '', offset, scholar: null, scan: false, prescan: false, progressAt: 0, lastRoom: null, badEdges: new Set(), deferred: new Set(), retried: false, graph: { rooms: {} }, targets: new Set(), skipped: [], fixed: [],
       baseSettings: fields.settings, chain: null, trialRun: false, resume: null, order: null, retreat: null, retreatPending: null, slotCmds: new Set(), lastAim: null, lootRefused: 0, buried: 0, loadDue: false, loadFought: false, loadRooms: 0, loadEvery: 1, load: null, assist: null, sorted: false, sortTimes: [], sortCount: 0, sortStage: null, checkingLoad: false, learn: false, learned: {}, dirty: new Set(), saving: Promise.resolve(), looked: new Set(), tried: {}, trial: null, cmd: null, learning: false, ticks: 0, moveText: '', moveTextTick: 0, walkedTo: null, passRoom: null, arriveWait: 0, lastEat: -Infinity, lastTopUp: {}, statusSend: { tries: {}, last: {}, given: new Set(), logged: new Set() }, statusHold: null, specialPaused: null, statusAbandons: 0, hurtRooms: new Set(), statusParsed: null, restSent: false, resting: false, restPercent: NaN, wake: null, gate: false, eating: null, fight: null, lastRoute: null, sinceRest: 0, restAfter: null, rest: null, restReturn: null, returnStage: null,
       ...roundFields(offset), phase: 'plan', goal: null, expected: null, from: null, waited: 0,
@@ -3390,5 +3456,5 @@ function combatStart(text) {
   const match = ENGAGE.exec(text) || ATTACKED.exec(text);
   return match?.index === 0 ? match[1] : null;
 }
-globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, parseStatusRules, normalizeSettings, splitPhrases, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
+globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, parseStatusRules, parseBuffRules, normalizeSettings, splitPhrases, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
 })();

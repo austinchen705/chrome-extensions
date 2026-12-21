@@ -222,5 +222,17 @@ function suggestAliases(aliases, verb) {
   return items.sort((a, b) => (a.rank === b.rank ? 0 : a.rank === 'best' ? -1 : 1) || a.name.length - b.name.length || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-globalThis.CatworldHuntParse = { ROOM_TITLE, parseTime, parseFinger, parseLook, parseLoad, parseInventory, quantityOf, parseAliases, judgeAlias, suggestAliases };
+// stat 的特殊狀態；沒有表頭代表尚未讀到回覆，回 null。沒有秒數的狀態視為持續有效。
+function parseBuffs(text) {
+  const plain = String(text ?? '').normalize('NFKC');
+  if (!plain.includes('你目前的特殊狀態如下')) return null;
+  return plain.split(/\r?\n/).flatMap(line => {
+    const match = /^\s*([^:]+?)\s*:\s*(.*)$/.exec(line);
+    if (!match || match[1].includes('你目前的特殊狀態如下')) return [];
+    const time = /\((\d+)\s*秒\)/.exec(match[2]);
+    return [{ name: match[1].trim(), seconds: time ? Number(time[1]) : null }];
+  });
+}
+
+globalThis.CatworldHuntParse = { ROOM_TITLE, parseTime, parseFinger, parseLook, parseLoad, parseInventory, quantityOf, parseAliases, judgeAlias, suggestAliases, parseBuffs };
 })();
