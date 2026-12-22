@@ -586,3 +586,35 @@ ui('hunt: a step that the trigger carries on past the next room learns no edge f
     page.close();
   }
 });
+
+// 觸發規則在巡怪沒走路時把人帶過單行道：一開始站在 b，l 印出大石塊，觸發移開石頭再 e 把人帶到 c（c 回不去）。
+// 從 c 要回 a 時，往回那一步記成走不通、這一輪結束，不是連續略過
+ui('hunt: a one-way passage crossed by a trigger while the hunt was not walking is still known as one-way on the way back', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('a', 'b', 'c'); // b 也是目標：一開始就在 b 看房間（l），觸發在這時接手
+    picks(page);
+    let stones = 0;
+    const game = gmcpWorld(page, {
+      at: 'b',
+      moves: { a: { e: 'b' }, b: { w: 'a' }, c: {} },
+      looks: { b: { lines: ['    前方有許多大石塊(stone) 擋在路中央。'] } },
+      script: (command, { game: g, say: tell }) => {
+        if (command === 'move stone out') { stones += 1; tell('你用力推動大石頭。'); return true; }
+        if (command === 'e' && g.at === 'b') {
+          if (stones >= 2) { g.at = 'c'; located(page, 'c'); page.output('<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 east。\n  ※測試怪(test mob) [fight][kill]\n</span>'); } else tell('大石塊擋住了你的去路。');
+          return true;
+        }
+        return false;
+      },
+    });
+    await page.ask({ type: 'START_TRIGGER', group: 'practice', config: { rules: [{ kind: 'keyword', enabled: true, pattern: '大石塊(stone)', commands: ['move stone out', 'move stone out', 'e'], cooldown: 30 }], delayMax: 0, requireNormal: false } });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了|已停止/.test(huntText(page)), 30000), `${game.log.join('|')} ${huntText(page)}`);
+    const log = await huntLog(page);
+    assert.match(log, /走不通.*w 走不過去/, log);
+    assert.doesNotMatch(log, /連續 3 次走不到/);
+  } finally {
+    page.close();
+  }
+});

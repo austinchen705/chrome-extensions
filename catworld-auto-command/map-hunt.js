@@ -3272,6 +3272,12 @@ function create(deps) {
     if (!state) return;
     state.ticks += 1;
     noteLocating();
+    // 不管在做什麼（剛開始、處理完一間、等觸發），人換了房間就記「從哪間走進哪間」：觸發規則在巡怪沒走路時把人帶過單行道，回頭走不了也認得出來
+    if (!state.scan) {
+      const seen = deps.room();
+      if (seen && state.seenRoom && seen !== state.seenRoom) noteArrival(state.seenRoom, seen);
+      if (seen) state.seenRoom = seen;
+    }
     const paused = state.specialPaused;
     if (paused && state.settings.specialPauseMaxSec > 0 && state.ticks - paused.since >= state.settings.specialPauseMaxSec * TICKS_PER_SEC) { goHomeAndStop(`武器被打掉 ${state.settings.specialPauseMaxSec} 秒沒裝回`); return; }
     // 掃描的卡住偵測：房間沒換、也沒處理完或略過任何一間，超過 SCAN_STALL_TICKS 就停下來（不管卡在哪個階段，包括一直在休息）
