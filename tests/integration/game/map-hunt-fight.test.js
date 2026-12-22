@@ -3776,3 +3776,71 @@ ui('status rules: 忙碌>N 戰鬥中 is sent while the character is busy (no sur
     page.close();
   }
 });
+
+// 撿屍時機選「每隻倒下就撿」：每隻死了馬上撿，撿完才打下一隻（整間打完才撿是預設）
+ui('loot timing each: every corpse is looted as soon as that monster dies, before the next one is opened', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, lootTiming: 'each' };
+    const lines = mobsLines(3);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: knockScript(lines) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    const sent = game.log.filter(item => /^(fight|kill|gc)/.test(item));
+    assert.equal(countOf(game, 'gc'), 3, sent.join(','));
+    assert.deepEqual(sent.slice(0, 4), ['fight 1', 'kill 1', 'gc', 'fight 1'], sent.join(','));
+  } finally {
+    page.close();
+  }
+});
+
+// 每隻倒下後送的指令：整間打完才撿屍時，每隻死了先送它，下一隻才開打；撿屍最後照屍體數送
+ui('per-kill command: sent once after each monster dies, before the next fight, while the corpses are still looted at the end', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, perKillCommand: 'exercise double' };
+    const lines = mobsLines(3);
+    const knock = knockScript(lines);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, ctx) => {
+      if (command === 'exercise double') { ctx.say('你坐下來運氣用功。'); return true; }
+      return knock(command, ctx);
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    const sent = game.log.filter(item => /^(fight|kill|gc|exercise)/.test(item));
+    assert.equal(countOf(game, 'exercise double'), 3, sent.join(','));
+    assert.deepEqual(sent.slice(0, 4), ['fight 1', 'kill 1', 'exercise double', 'fight 1'], sent.join(','));
+    assert.equal(countOf(game, 'gc'), 3, sent.join(','));
+    assert.ok(game.log.indexOf('gc') > game.log.lastIndexOf('exercise double'), 'looting at the end');
+  } finally {
+    page.close();
+  }
+});
+
+// 每隻倒下後送的指令引發觸發規則（例如回內力後氣掉、觸發等一下吃藥）：等觸發送完才開打下一隻
+ui('per-kill command: the next monster is opened only after the trigger it set off has sent its commands', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, perKillCommand: 'exercise double' };
+    const lines = mobsLines(2);
+    const knock = knockScript(lines);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, ctx) => {
+      if (command === 'exercise double') { ctx.say('你坐下來運氣用功。'); return true; }
+      if (command === 'drink tea') { ctx.say('你喝了一口茶。'); return true; }
+      return knock(command, ctx);
+    } });
+    await page.ask({ type: 'START_TRIGGER', group: 'combat', config: { rules: [{ kind: 'keyword', enabled: true, pattern: '運氣用功', commands: ['@等待 2', 'drink tea'], cooldown: 0 }], delayMax: 0, requireNormal: false } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 15000), huntText(page));
+    const sent = game.log.filter(item => /^(fight|kill|exercise|drink)/.test(item));
+    assert.deepEqual(sent.slice(0, 5), ['fight 1', 'kill 1', 'exercise double', 'drink tea', 'fight 1'], sent.join(','));
+  } finally {
+    page.close();
+  }
+});

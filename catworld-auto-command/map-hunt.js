@@ -47,6 +47,7 @@ const OPENER_SPECIAL_WINDOW_TICKS = 3 * TICKS_PER_SEC; // openerHasSpecial：開
 const LOOT_PART_TICKS = 2; // 撿屍指令送出一段後等遊戲回應（忙碌狀態跟著亮起來）這麼久，再看忙不忙、送下一段
 const LOOT_REPLY_TICKS = 3; // 好幾隻打你的房間，撿屍送出後再等這麼久看會不會被拒（「你還在戰鬥中」）才離開
 const CORPSE_WAIT_TICKS = 5 * TICKS_PER_SEC; // 打完最後一隻、不重數就離開時，最多等撿屍指令送完這麼久（巡怪結束會丟掉還沒送出的指令）
+const PER_KILL_SETTLE_TICKS = 2 * TICKS_PER_SEC; // 每隻倒下後送的指令送完，等遊戲回應（觸發規則看到輸出、狀態區的氣更新）這麼久，再看觸發忙不忙
 const EAT_GAP_TICKS = 5 * TICKS_PER_SEC; // 吃藥指令至少間隔 5 秒
 const SURRENDER_TRIES = 10; // 投降指令送幾次還沒看到「我投降」就不再送（原地等狀態消失）
 const SURRENDER_DONE = '我投降'; // 只認自己的（「你說道：…我投降」），同房別人投降不算
@@ -107,7 +108,9 @@ const FIELDS = [
   { key: 'finishCommand', group: 'fight', verify: 'kill', show: full, label: '補刀用的指令', hint: '怪被打昏後送「這個指令 順位」把它殺掉；可以填你的別名，空白就用 k', type: 'text', default: 'k' },
   { key: 'finishDelayMinSec', group: 'fight', row: 'finishDelay', show: full, label: '補刀前等待最短（秒）', hint: '每次補刀前隨機等待，單隻與全體補刀都適用', type: 'number', default: 1, min: 0, max: 60 },
   { key: 'finishDelayMaxSec', group: 'fight', row: 'finishDelay', show: full, label: '最長（秒）', hint: '每次在最短與最長之間隨機；0～0＝不等', type: 'number', default: 3, min: 0, max: 60 },
-  { key: 'afterKillCommand', group: 'fight', show: full, label: '怪倒下後送的指令', hint: '可多個，用 ; 分隔。這間要打的怪都死了才一起送，有幾具屍體送幾次', type: 'text', default: 'gc' },
+  { key: 'afterKillCommand', group: 'fight', show: full, label: '怪倒下後送的指令', hint: '可多個，用 ; 分隔。什麼時候送看下面的「撿屍時機」，有幾具屍體送幾次', type: 'text', default: 'gc' },
+  { key: 'lootTiming', group: 'fight', show: full, label: '撿屍時機', hint: '整間打完才撿＝這間要打的怪都死了才一起送「怪倒下後送的指令」；每隻倒下就撿＝每隻死了馬上送，送完才打下一隻。打全體一律整間打完才撿', type: 'select', options: [['room', '整間打完才撿'], ['each', '每隻倒下就撿']], default: 'room' },
+  { key: 'perKillCommand', group: 'fight', show: full, label: '每隻倒下後送的指令', hint: '例如 exercise double。每隻怪死了（或只打昏時昏了）馬上送一次，可用 ; 分隔；送完等觸發規則與巨集都送完、補氣看過一次，才打下一隻。還有別的怪在打你時不送；打全體時不送。空白＝不送', type: 'text', default: '' },
   { key: 'mobCommands', group: 'fight', show: full, label: '依怪指定指令', hint: '一行一隻「怪名 = 開打 指令；kill 指令；特攻 指令」，例如「幫眾 = 開打 fs；kill kss；特攻 pss」。怪名只要包含在怪的名字裡就算（中文或英文 ID 都可以，用、分隔可寫好幾隻），對到好幾行用最上面那行；只寫要換的項目，沒寫的照上面的設定；「特攻 -」＝這隻不放特攻。打全體時用這間第一隻要打的怪。留白＝都照上面的設定', type: 'text', multiline: true, default: '' },
   { key: 'buffRules', group: 'fight', label: '戰前加強技能', hint: '一行一組「狀態名稱 = 技能指令」，例如「天邪心法 = ep」。首次開打前用 stat 確認並記住剩餘秒數，有效期間不重查，到期或達補放門檻才再查；狀態消失才補放；戰鬥中、被怪攻擊時不施放。可填多行，每行一個技能指令或別名，不用 ; 或 @等待。留白＝關閉，完整與只下 fight 模式都適用', type: 'text', multiline: true, default: '', advise: s => parseBuffRules(s.buffRules).bad.length > 0, problems: s => parseBuffRules(s.buffRules).bad },
   { key: 'buffRefreshSec', group: 'fight', label: '加強狀態剩幾秒就補放', hint: '0＝狀態消失才補放；只在開打前檢查，戰鬥中到期不補放', type: 'number', default: 0, min: 0, max: 600 },
@@ -1014,6 +1017,25 @@ function create(deps) {
       return !state.lootRefused || lootRetries >= MAX_STUCK;
     };
     // 放棄這間（打不動、補刀打不死…）：先把攢著的屍體撿完再走（撿屍要等這間都死了才送，放棄時可能攢了好幾具）
+    // 每隻倒下後送的指令：撿屍送完才送，一段一段送（每段之前等不忙碌）；送完等遊戲回應，再等觸發規則與巨集都送完（每秒的補氣也在這段時間看過），才回去打下一隻
+    const afterEachKill = async () => {
+      const command = state.settings.perKillCommand;
+      record(here, '每隻倒下後', command);
+      await lootChain;
+      if (state !== token) return false;
+      const parts = command.includes('@') ? [command] : command.split(';').map(part => part.trim()).filter(Boolean);
+      for (const [i, part] of parts.entries()) {
+        if (i > 0) for (let t = 0; t < LOOT_PART_TICKS; t += 1) { await sleepTick(); if (state !== token) return false; }
+        if (deps.busy?.() && !(await notBusy(token))) return false;
+        await new Promise(resolve => { if (!deps.send(part, resolve)) resolve(); });
+        if (state !== token) return false;
+      }
+      for (let t = 0; t < PER_KILL_SETTLE_TICKS || deps.triggerBusy?.() || deps.macroRunning(); t += 1) {
+        await sleepTick();
+        if (state !== token) return false;
+      }
+      return true;
+    };
     const giveUp = async why => {
       sendLoot();
       if ((await lootSettled()) === null) return;
@@ -1031,7 +1053,7 @@ function create(deps) {
       }
       const owed = (info.corpses ?? 0) + state.buried - corpsesAtStart - looted - loot;
       if (owed > 0) loot += owed;
-      // 撿屍一律等這間要打的都死了才一起撿（沒有目標時、最後一隻打完、離開前），打不打全體都一樣；「怪倒下後送的指令」照屍體數送
+      // 撿屍時機是「整間打完才撿」（預設）時等這間要打的都死了才一起撿（沒有目標時、最後一隻打完、離開前），打全體一律這樣；「怪倒下後送的指令」照屍體數送
       const attackers = besiegers(info, token);
       if (attackers.length) {
         sieged = true;
@@ -1183,6 +1205,11 @@ function create(deps) {
       if (state.settings.loadMaxPercent > 0) state.loadFought = true;
       // 聽到的「想殺死你」比倒下的多（或有別的名字打你）＝可能還有別隻在打你：先 l 看，沒有 <戰鬥中> 的才撿屍；否則照舊馬上撿屍
       const attackedStill = state.hostile > downs || !!state.attacked;
+      // 撿屍時機選「每隻倒下就撿」就馬上撿；有「每隻倒下後送的指令」就送完、等觸發做完才打下一隻。還有別的怪在打你時都先不做（戰鬥中撿屍、回內力會被拒）
+      if (!attackedStill) {
+        if (state.settings.lootTiming === 'each') sendLoot();
+        if (state.settings.perKillCommand && !(await afterEachKill())) return;
+      }
       if (mine.length <= 1 && !attackedStill) {
         sendLoot();
         // 不重數就離開：撿屍指令（或巨集）還在排隊時先等它送完，不然這一輪剛好結束時會被一起丟掉；習慣指令排在撿屍全部送完之後
