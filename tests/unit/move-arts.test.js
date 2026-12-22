@@ -25,6 +25,7 @@ const KUANGFENG = fixture('learn-kuangfeng');
 const FEIYAN = fixture('learn-feiyan');
 const QUANZHEN = fixture('learn-quanzhen');
 const TAIJI = fixture('learn-taiji');
+const XIANGLONG = fixture('learn-xianglong');
 // 整條流程：整塊文字 → 招式比對 → 悟招圖（遊戲頁的做法）
 const learn = spans => {
   const text = A.blockText(spans);
@@ -112,6 +113,10 @@ test('buildArt replaces the name in 「X停下腳步」 (金烏刀法) and 「�
   assert.deepEqual({ skill: taiji.skill, move: taiji.move }, { skill: '太極劍法', move: '纏絲劍' });
   assert.ok(texts(taiji).some(text => text.includes('「你得我太極劍絕詣')));
   assert.ok(!JSON.stringify(taiji).includes('五滴'));
+  const xianglong = learn(XIANGLONG);
+  assert.deepEqual({ skill: xianglong.skill, move: xianglong.move }, { skill: '降龍十八掌', move: '九龍奪珠' });
+  assert.ok(texts(xianglong).some(text => text.includes('只見  你  狂聲大笑')));
+  assert.ok(!JSON.stringify(xianglong).includes('妮姬'));
 });
 
 test('buildArt with no recognised pattern: the own name is replaced and stored, no own name means null', () => {
@@ -129,7 +134,7 @@ test('buildArt gives null when it cannot be read safely', () => {
   assert.equal(A.buildArt(plain, '甲功', '不在其中'), null, 'the move is not in the block');
   assert.equal(A.buildArt([], '甲功', '天地同壽'), null);
   assert.equal(A.buildArt([{ text: '悟出了新牛蛇生死搏>\n之中的一招:『對牛彈琴』\n', classes: ['H5', 'X'] }], '牛蛇生死搏', '對牛彈琴'), null, 'a 悟出了新 line with no "<" before it: the learner cannot be replaced');
-  assert.equal(A.buildArt(Array.from({ length: 13 }, (_, i) => ({ text: `行${i}天地同壽\n`, classes: ['X'] })), '甲功', '天地同壽'), null, 'more than 12 lines');
+  assert.equal(A.buildArt(Array.from({ length: 17 }, (_, i) => ({ text: `行${i}天地同壽\n`, classes: ['X'] })), '甲功', '天地同壽'), null, 'more than 16 lines');
 });
 
 test('buildArt keeps going when the lines arrive with CRLF and a missing colour class', () => {
@@ -183,7 +188,7 @@ test('checkImport rejects the whole file on any bad part and says which', () => 
   bad(file({ '甲/乙/丙': entry({ skill: '甲/乙', move: '丙' }) }), /skill、move/);
   bad(file({ ['長'.repeat(31) + '/x']: entry({ skill: '長'.repeat(31), move: 'x', nameCodes: ['N7'] }) }), /skill、move/);
   bad(file({ [key]: entry({ lines: [] }) }), /lines/);
-  bad(file({ [key]: entry({ lines: Array(13).fill([['a', 'H1']]) }) }), /lines/);
+  bad(file({ [key]: entry({ lines: Array(17).fill([['a', 'H1']]) }) }), /lines/);
   bad(file({ [key]: entry({ lines: [Array(25).fill(['a', 'H1'])] }) }), /每一行/);
   bad(file({ [key]: entry({ lines: [[['a', 'H8']]] }) }), /顏色碼/);
   bad(file({ [key]: entry({ lines: [[['a', 'red']]] }) }), /顏色碼/);

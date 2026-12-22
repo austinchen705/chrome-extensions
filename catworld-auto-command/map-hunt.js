@@ -116,7 +116,7 @@ const FIELDS = [
   { key: 'fightTimeoutSec', group: 'fight', label: '等怪倒下最久（秒）', hint: '逾時就用 l 看一眼', type: 'number', default: 60, min: 5, max: 600 },
   { key: 'endKeywords', group: 'fight', label: '怪倒下的字', hint: '用、分隔', type: 'text', default: '一動也不動了、死了' },
   { key: 'knockoutKeywords', group: 'fight', label: '其中代表只是昏迷的字', hint: '用、分隔；昏迷的怪會再補打死', type: 'text', default: '一動也不動了' },
-  { key: 'finishKnockedOut', group: 'fight', show: full, label: '怪昏迷了就補打死再撿屍', type: 'select', options: ON_OFF, default: 'on' },
+  { key: 'finishKnockedOut', group: 'fight', show: full, label: '怪昏迷了就補打死再撿屍', hint: '用 fight 開打的怪打到昏倒就停，要再送「補刀用的指令」才會死、才有屍體。關＝只打昏、不補刀，怪會一直昏在地上，也沒有屍體可撿', type: 'select', options: ON_OFF, default: 'on' },
   { key: 'finishAfterAll', group: 'fight', show: full, label: '整間都打昏了再補刀', hint: '有些怪看到同伴被補刀會圍攻你。開＝一隻一隻開打，昏了先不補，這間要打的怪都昏了才一隻一隻補刀（k 順位，每補一隻重 l）。要「怪昏迷了就補打死再撿屍」開著、開打指令要帶順位；「開打指令會打全體」開著時沒作用（那個本來就是全部昏了才補）', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'counterAttack', group: 'fight', show: full, label: '被怪主動攻擊時反擊', hint: '看到「看起來X想殺死你」就停下來 l，房間裡標 <戰鬥中> 的怪（有沒有勾選都算）不送 fight／kill，只放特攻等牠們倒下，再補刀、撿屍，然後照原本的路線走；掃描不反擊', type: 'select', options: ON_OFF, default: 'on' },
   { key: 'refuseKeyword', group: 'fight', show: full, label: '怪不想打時遊戲回的字', hint: 'fight 被拒就改送「怪不想打時用的指令」', type: 'text', default: '並不想跟你較量' },
