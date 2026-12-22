@@ -171,7 +171,7 @@ const FIELDS = [
   { key: 'finishCommand', label: '補刀用的指令' },
   { key: 'specialCommand', label: '特攻指令' },
   { key: 'specialIntervalSec', label: '最小間隔（秒）', min: 1, max: 600 },
-  { key: 'afterKillCommand', label: '怪倒下後送的指令' },
+  { key: 'afterKillCommand', label: '撿屍的指令' },
   { key: 'typoPercent', label: '打錯字機率 %', min: 0, max: 20 },
   { key: 'habitAfterArrive', label: '到房間後的習慣指令' },
   { key: 'habitAfterKill', label: '打完一隻後的習慣指令' },

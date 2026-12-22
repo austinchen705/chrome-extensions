@@ -117,7 +117,7 @@
       body.page #huntFields > details { margin-top:0; margin-bottom:10px; }
       /* 群組內：短欄位並排（每格至少 190px，格數隨群組寬度變），長欄位與成對欄位（.hrow，自己內部兩欄）佔整列 */
       body.page #huntFields .hbody { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); column-gap:12px; align-items:start; }
-      body.page #huntFields .hbody > .hfield.hlong, body.page #huntFields .hbody > .hrow { grid-column:1 / -1; }
+      body.page #huntFields .hbody > .hfield.hlong, body.page #huntFields .hbody > .hrow, body.page #huntFields .hbody > .hflow { grid-column:1 / -1; }
       body.page #huntFields .hbody > .hrow { gap:12px; }
     }
     @media (min-width: 1400px) {
@@ -156,6 +156,10 @@
     /* 地圖巡怪的欄位：分組摺疊、成對的排一列、必填沒填的標琥珀色 */
     #huntFields .hrow { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:8px; }
     #huntFields .hfield { margin-top:6px; }
+    #huntFields .hflow { margin-top:6px; padding:8px 10px; background:#f7f9fb; border:1px solid #dde3ea; border-radius:8px; line-height:1.7; }
+    #huntFields .hflow-title { font-weight:600; margin-bottom:2px; }
+    #huntFields .hflow-label { display:inline-block; min-width:6.5em; color:#5d6570; }
+    #huntFields .hflow code { background:#eef2f6; padding:0 4px; border-radius:4px; }
     #huntFields .hfield[hidden], #huntFields .hrow[hidden], #huntFields details[hidden] { display:none; }
     #huntFields .hfield.hmissing input, #huntFields .hfield.hmissing textarea { border-color:#e0a100; background:#fdecc8; }
     #huntFields .hfield.hmissing label { color:#8a5a00; }

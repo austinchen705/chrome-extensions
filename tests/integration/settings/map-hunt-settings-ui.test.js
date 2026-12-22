@@ -893,3 +893,23 @@ ui('the waiter appraise option is off by default; on, it hides the keep-good-gea
     dom.window.close();
   }
 });
+
+// 「戰鬥」區塊最上面的流程示意：照目前設定畫，改了欄位馬上重畫；只下 fight 模式藏起來
+ui('the fight fold starts with the flow for a room of three, redrawn when a field changes', async () => {
+  const { dom, doc } = await boot();
+  try {
+    const flow = doc.querySelector('#fold-hunt-fight .hflow');
+    assert.ok(flow && !flow.hidden);
+    const rows = () => [...flow.querySelectorAll('.hflow-row')].map(row => row.textContent);
+    assert.equal(rows()[0], '第 1 隻fight 順位 → 昏倒 → 等 1～3 秒 → k 順位 → 死了');
+    assert.equal(rows().at(-1), '整間打完gc ×3');
+    change(dom, field(doc, 'perKillCommand'), 'exercise double');
+    assert.ok(await waitFor(() => rows()[0].endsWith('死了 → exercise double → 等觸發與補氣做完')), rows()[0]);
+    change(dom, field(doc, 'finishKnockedOut'), 'off');
+    assert.ok(await waitFor(() => /沒有屍體/.test(flow.querySelector('.msg-warn')?.textContent ?? '')));
+    change(dom, field(doc, 'fightMode'), 'assist');
+    assert.ok(await waitFor(() => flow.hidden));
+  } finally {
+    dom.window.close();
+  }
+});

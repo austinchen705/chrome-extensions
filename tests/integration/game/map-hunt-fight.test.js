@@ -3777,7 +3777,7 @@ ui('status rules: 忙碌>N 戰鬥中 is sent while the character is busy (no sur
   }
 });
 
-// 撿屍時機選「每隻倒下就撿」：每隻死了馬上撿，撿完才打下一隻（整間打完才撿是預設）
+// 撿屍時機選「每隻打死就撿」：每隻死了馬上撿，撿完才打下一隻（整間打完才撿是預設）
 ui('loot timing each: every corpse is looted as soon as that monster dies, before the next one is opened', async () => {
   const page = await boot({ scale: SCALE });
   try {
@@ -3796,7 +3796,7 @@ ui('loot timing each: every corpse is looted as soon as that monster dies, befor
   }
 });
 
-// 每隻倒下後送的指令：整間打完才撿屍時，每隻死了先送它，下一隻才開打；撿屍最後照屍體數送
+// 每隻打死後送的指令：整間打完才撿屍時，每隻死了先送它，下一隻才開打；撿屍最後照屍體數送
 ui('per-kill command: sent once after each monster dies, before the next fight, while the corpses are still looted at the end', async () => {
   const page = await boot({ scale: SCALE });
   try {
@@ -3821,7 +3821,7 @@ ui('per-kill command: sent once after each monster dies, before the next fight, 
   }
 });
 
-// 每隻倒下後送的指令引發觸發規則（例如回內力後氣掉、觸發等一下吃藥）：等觸發送完才開打下一隻
+// 每隻打死後送的指令引發觸發規則（例如回內力後氣掉、觸發等一下吃藥）：等觸發送完才開打下一隻
 ui('per-kill command: the next monster is opened only after the trigger it set off has sent its commands', async () => {
   const page = await boot({ scale: SCALE });
   try {

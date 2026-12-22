@@ -1610,6 +1610,7 @@ const showHuntSettings = () => {
     summary.textContent = `${group.title}　${lacking ? '⚠ 有必填的沒填　' : ''}${group.summary(huntSettings)}`;
     summary.classList.toggle('hlacking', lacking);
   });
+  renderHuntFlow();
   renderHuntTune();
 };
 CatworldMapHunt.GROUPS.forEach(group => {
@@ -1626,6 +1627,38 @@ CatworldMapHunt.GROUPS.forEach(group => {
 });
 // 「面板顯示書生助手」的勾選框（featureScholar，存在 zapFeatures，和輔助功能同一條存取路徑）寫在 popup.html 的輔助功能區，這裡搬進「六脈神劍」組的最上面
 huntGroups.scholar.fields.prepend($('featureScholar').closest('label'));
+// 「戰鬥」區塊最上面：照目前設定畫出打一間（3 隻為例）會依序送哪些指令（CatworldMapHunt.fightFlow），改了設定就重畫（showHuntSettings）
+const huntFlow = document.createElement('div');
+huntFlow.className = 'hflow';
+huntGroups.fight.fields.prepend(huntFlow);
+function renderHuntFlow() {
+  const flow = CatworldMapHunt.fightFlow(huntSettings);
+  huntFlow.hidden = !flow;
+  huntFlow.replaceChildren();
+  if (!flow) return;
+  const title = document.createElement('div');
+  title.className = 'hflow-title';
+  title.textContent = '打一間的流程（房間有 3 隻為例，照目前的設定）';
+  huntFlow.append(title);
+  flow.rows.forEach(row => {
+    const line = document.createElement('div');
+    line.className = 'hflow-row';
+    const label = document.createElement('span');
+    label.className = 'hflow-label';
+    label.textContent = row.label;
+    line.append(label);
+    row.steps.forEach((step, i) => {
+      if (i) line.append(' → ');
+      if (!step.cmd) { line.append(step.text); return; }
+      const code = document.createElement('code');
+      code.textContent = step.cmd;
+      line.append(code, step.times ? ` ×${step.times}` : '');
+    });
+    huntFlow.append(line);
+  });
+  flow.notes.forEach(text => { const note = document.createElement('div'); note.className = 'hint tight'; note.textContent = text; huntFlow.append(note); });
+  flow.warns.forEach(text => { const warn = document.createElement('div'); warn.className = 'msg-warn'; warn.textContent = text; huntFlow.append(warn); });
+}
 const huntRows = {};
 CatworldMapHunt.FIELDS.forEach(item => {
   const cell = document.createElement('div');
