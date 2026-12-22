@@ -702,18 +702,11 @@ ui('position: after a kill the recount gives the next monster its new position',
     page.store.mapMonsters = mobsAt('c');
     page.store.mapHuntSettings = { ...REQUIRED };
     const looks = { c: { lines: [MOB_LINE, OTHER_LINE, MOB_LINE] } };
-    const game = world(page, { at: 'a', looks, script: (command, { say: tell }) => {
-      if (/^fight \d$/.test(command)) {
-        looks.c.lines.splice(Number(command.slice(6)) - 1, 1); // 打的那一隻倒下、從房間消失
-        tell('測試怪死了。');
-        return true;
-      }
-      return command === 'gc';
-    } });
+    const game = world(page, { at: 'a', looks }); // 預設：打的那一隻變成屍體留在地上，gc 才撿走
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'l', 'fight 1', 'gc', 'l', 'fight 2', 'gc'], 'first at 1; after it is gone the other ticked one moved from 3 to 2');
+    assert.deepEqual(game.log, ['e', 'e', 'l', 'fight 1', 'l', 'fight 2', 'gc', 'gc'], 'first at 1; once it lies as a corpse (not counted) the other ticked one moved from 3 to 2; both corpses are taken only after the last kill');
   } finally {
     page.close();
   }

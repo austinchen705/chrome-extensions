@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { ui, boot: bootPage, sleep, waitFor } = require('../../helpers/game-page');
-const { SCALE, boot, MOB, mobsAt, world, huntText, click, huntLog, panelRoot, pickBoxes, openPicker } = require('../../helpers/map-hunt-world');
+const { SCALE, boot, MOB, mobsAt, world, huntText, click, huntLog, panelRoot, pickBoxes, openPicker, alerts } = require('../../helpers/map-hunt-world');
 
 const SOURCE = 'catworld-auto-command/gmcp';
 const gmcp = (page, type, data) => page.w.dispatchEvent(new page.w.MessageEvent('message', {
@@ -425,4 +425,128 @@ ui('gmcp: re-entering an area drops its old player table until a new map.sync ar
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 5000), huntText(page));
     assert.doesNotMatch(await huntLog(page), /地圖顯示有玩家/);
   } finally { page.close(); }
+});
+
+// 擋路的大石頭：走到 b 印出「大石塊」，觸發規則送幾次 move stone out 再 e；石頭沒移開前往 e 走不過去。
+// 觸發規則還在送的時候，巡怪不送下一步、走不過去的計時也不算，等觸發做完再接著走
+ui('hunt: while a trigger is still sending (moving a blocking stone), the hunt waits instead of giving up on the step', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    picks(page);
+    let stones = 0;
+    let arrived = false; // 已經站在 b（走進 b 的那個 e 不算被擋）
+    const game = gmcpWorld(page, {
+      at: 'a',
+      moves: { a: { e: 'b' }, b: { w: 'a' }, c: { w: 'b' } },
+      arrivals: { b: { lines: ['    前方有許多大石塊(stone) 擋在路中央。'] } },
+      looks: { c: { lines: [MOB_LINE] } },
+      script: (command, { game: g, say: tell }) => {
+        if (command === 'move stone out') { stones += 1; tell('你用力推動大石頭。'); return true; }
+        if (command === 'e' && g.at === 'b' && arrived) {
+          if (stones >= 5) { g.at = 'c'; located(page, 'c'); page.output('<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 west。\n  ※測試怪(test mob) [fight][kill]\n</span>'); } else tell('大石塊擋住了你的去路。');
+          return true;
+        }
+        arrived = g.at === 'b';
+        return false;
+      },
+    });
+    await page.ask({ type: 'START_TRIGGER', group: 'practice', config: { rules: [{ kind: 'keyword', enabled: true, pattern: '大石塊(stone)', commands: ['move stone out', 'move stone out', 'move stone out', 'move stone out', 'move stone out', 'e'], cooldown: 30 }], delayMax: 0, requireNormal: false } });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes('fight 1'), 20000), `${game.log.join('|')} ${huntText(page)}`);
+    assert.doesNotMatch(await huntLog(page), /走不過去/);
+  } finally {
+    page.close();
+  }
+});
+
+// 移開石頭前出口裡沒有往前的方向（只有 west）：路線要往 e，巡怪改成試出口；觸發規則在送的時候先不試、不算逾時，
+// 觸發送 @等待 再 e 把人帶到 c，就從 c 接著做（不是「試不出路」）
+ui('hunt: the blocked way is missing from the exits; while the trigger (with an @等待) moves the stone, the exit trial waits instead of giving up', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntExits = { 't/b': { exits: ['w'], to: { w: 't/a' } } };
+    picks(page);
+    let stones = 0;
+    let arrived = false;
+    const game = gmcpWorld(page, {
+      at: 'a',
+      moves: { a: { e: 'b' }, b: { w: 'a' }, c: { w: 'b' } },
+      arrivals: { b: { exits: 'west', lines: ['    前方有許多大石塊(stone) 擋在路中央。'] } },
+      looks: { b: { exits: 'west' }, c: { exits: 'west', lines: [MOB_LINE] } },
+      script: (command, { game: g, say: tell }) => {
+        if (command === 'move stone out') { stones += 1; tell('你用力推動大石頭。'); return true; }
+        if (command === 'e' && g.at === 'b' && arrived) {
+          if (stones >= 2) { g.at = 'c'; located(page, 'c'); page.output('<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 west。\n  ※測試怪(test mob) [fight][kill]\n</span>'); } else tell('大石塊擋住了你的去路。');
+          return true;
+        }
+        arrived = g.at === 'b';
+        return false;
+      },
+    });
+    await page.ask({ type: 'START_TRIGGER', group: 'practice', config: { rules: [{ kind: 'keyword', enabled: true, pattern: '大石塊(stone)', commands: ['move stone out;move stone out;@等待 3;e'], cooldown: 30 }], delayMax: 0, requireNormal: false } });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes('fight 1'), 20000), `${game.log.join('|')} ${huntText(page)}`);
+    assert.doesNotMatch(await huntLog(page), /試不出路/);
+    const fought = game.log.indexOf('fight 1');
+    assert.deepEqual(game.log.slice(0, fought).filter(command => command === 'w'), [], `it waits at b instead of trying other exits: ${game.log.join('|')}`);
+  } finally {
+    page.close();
+  }
+});
+
+// 觸發規則命中後先隨機延遲才送（延遲中佇列還是空的）：巡怪也要等，不能在延遲期間判定走不過去
+ui('hunt: while a matched trigger is still in its random delay, the hunt waits instead of giving up on the step', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.w.Math.random = () => 0.99; // 觸發的延遲取到接近上限
+    page.store.mapMonsters = mobsAt('c');
+    picks(page);
+    let stones = 0;
+    let arrived = false; // 已經站在 b（走進 b 的那個 e 不算被擋）
+    const game = gmcpWorld(page, {
+      at: 'a',
+      moves: { a: { e: 'b' }, b: { w: 'a' }, c: { w: 'b' } },
+      arrivals: { b: { lines: ['    前方有許多大石塊(stone) 擋在路中央。'] } },
+      looks: { c: { lines: [MOB_LINE] } },
+      script: (command, { game: g, say: tell }) => {
+        if (command === 'move stone out') { stones += 1; tell('你用力推動大石頭。'); return true; }
+        if (command === 'e' && g.at === 'b' && arrived) {
+          if (stones >= 5) { g.at = 'c'; located(page, 'c'); page.output('<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 west。\n  ※測試怪(test mob) [fight][kill]\n</span>'); } else tell('大石塊擋住了你的去路。');
+          return true;
+        }
+        arrived = g.at === 'b';
+        return false;
+      },
+    });
+    await page.ask({ type: 'START_TRIGGER', group: 'practice', config: { rules: [{ kind: 'keyword', enabled: true, pattern: '大石塊(stone)', commands: ['move stone out', 'move stone out', 'move stone out', 'move stone out', 'move stone out', 'e'], cooldown: 30 }], delayMax: 4, requireNormal: false } });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes('fight 1'), 20000), `${game.log.join('|')} ${huntText(page)}`);
+    assert.doesNotMatch(await huntLog(page), /走不過去/);
+  } finally {
+    page.close();
+  }
+});
+
+// 單行道：c→d 走得過去、d 往回走不了（石頭擋住回不來）。先打近的 d，從 d 要回 a 打時，往回那一步重送一次還是不行，
+// 走過的 c 那一頭就記成這次巡怪走不通，a 判定走不到、這一輪結束；不算連續略過，不停止、不警報
+ui('hunt: a one-way passage (no way back after crossing) marks the way back as blocked for this hunt and ends the round instead of stopping with an alert', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('a', 'd');
+    picks(page);
+    const game = gmcpWorld(page, { at: 'c', moves: { a: { e: 'b' }, b: { w: 'a', e: 'c' }, c: { w: 'b', e: 'd' }, d: {} } });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 20000), `${game.log.join('|')} ${huntText(page)}`);
+    const log = await huntLog(page);
+    assert.equal(game.log[0], 'e', `it crossed to d first: ${game.log.join('|')}`);
+    assert.equal(game.log.filter(command => command === 'w').length, 2, `the way back is sent, retried once, then given up: ${game.log.join('|')} ${log}`);
+    assert.match(log, /走不通.*w 走不過去/);
+    assert.match(log, /t\/a.*略過.*走不到/);
+    assert.doesNotMatch(log, /連續 3 次走不到/);
+    assert.equal(alerts(page).length, 0);
+  } finally {
+    page.close();
+  }
 });

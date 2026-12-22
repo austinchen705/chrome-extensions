@@ -298,15 +298,15 @@ ui('humanize pauses: a drawn pause comes right after arriving (before the look) 
   // 0.01 < 5%：每個可以停的點都停。f 放兩隻怪：打完第一隻還有第二隻，才會重數（只有一隻時打完不重數）
   const { times, text } = await huntOnce({ map: lineWorld(LINE), at: 'a', targets: ['f'], r: 0.01, timed: true, worldOptions: { looks: { f: { lines: [MOB_LINE, MOB_LINE] } } } });
   const commands = times.map(([command]) => command);
-  assert.deepEqual(commands, ['e', 'e', 'e', 'e', 'e', 'l', FIGHT, 'gc', 'l', FIGHT, 'gc'], 'the same commands as without pauses');
+  assert.deepEqual(commands, ['e', 'e', 'e', 'e', 'e', 'l', FIGHT, 'l', FIGHT, 'gc', 'gc'], 'the same commands as without pauses');
   for (let i = 1; i <= 4; i += 1) assert.ok(gapBefore(times, i) < NO_PAUSE_MS, `walking step ${i} was not paused (${gapBefore(times, i)} ms)`);
   const look = firstIndex(times, 'l');
   assert.ok(gapBefore(times, look) >= PAUSE_MIN_MS, `the look after arriving waited for the pause (${gapBefore(times, look)} ms)`);
   const recount = firstIndex(times, 'l', look + 1);
-  // 停頓和撿屍指令排進佇列同時開始，gc 實際送出還要等一個指令間隔，所以從「怪死前最後一個指令」量起才包含整個停頓
+  // 第一隻打完不送撿屍，直接停頓再重數，所以從 fight 送出量起就包含整個停頓
   const killedAt = times[firstIndex(times, FIGHT)][1];
   assert.ok(times[recount][1] - killedAt >= PAUSE_MIN_MS, `the recount after the kill waited for the pause (${times[recount][1] - killedAt} ms after the fight)`);
-  assert.ok(gapBefore(times, firstIndex(times, 'gc')) < PAUSE_MIN_MS, 'the corpse command right after the kill is not delayed');
+  assert.ok(gapBefore(times, firstIndex(times, 'gc')) < PAUSE_MIN_MS, 'the corpse commands right after the last kill are not delayed');
   assert.match(text, /t\/f 停頓 \d\.\d 秒（到房間後）/);
   assert.match(text, /t\/f 停頓 \d\.\d 秒（打完一隻後）/);
   const max = Number(text.match(/間隔 最短 [\d.]+／平均 [\d.]+／最長 ([\d.]+) 秒/)[1]);
@@ -609,14 +609,14 @@ ui('habit: the command is picked by the percents, and a habit l after arriving d
 ui('habit: a habit l right before a recount is merged into the recount look, the last monster still sends it', async () => {
   const { commands, text } = await huntOnce({ map: lineWorld(LINE), at: 'a', targets: ['f'], r: 0.5, settings: { habitAfterKill: 'l 100' }, worldOptions: { looks: { f: { lines: [MOB_LINE, MOB_LINE] } } } });
   // 第一隻打完後還要重數：習慣的 l 不送，重數的 l 就是那一個；最後一隻不重數，習慣的 l 照送
-  assert.deepEqual(commands, ['e', 'e', 'e', 'e', 'e', 'l', FIGHT, 'gc', 'l', FIGHT, 'gc', 'l'], commands.join());
+  assert.deepEqual(commands, ['e', 'e', 'e', 'e', 'e', 'l', FIGHT, 'l', FIGHT, 'gc', 'gc', 'l'], commands.join());
   assert.match(text, /習慣指令 l 併入重數（打完一隻後）/);
   assert.match(text, /習慣指令 l（打完一隻後）/);
 });
 
-ui('habit: after a kill the command goes after the corpse command, once per monster', async () => {
+ui('habit: after a kill the command goes once per monster; after the last one it goes after all the corpse commands', async () => {
   const { commands, text } = await huntOnce({ map: lineWorld(LINE), at: 'a', targets: ['f'], r: 0.5, settings: { habitAfterKill: 'edf 100' }, worldOptions: { looks: { f: { lines: [MOB_LINE, MOB_LINE] } } } });
-  assert.deepEqual(commands, ['e', 'e', 'e', 'e', 'e', 'l', FIGHT, 'gc', 'edf', 'l', FIGHT, 'gc', 'edf'], commands.join());
+  assert.deepEqual(commands, ['e', 'e', 'e', 'e', 'e', 'l', FIGHT, 'edf', 'l', FIGHT, 'gc', 'gc', 'edf'], commands.join());
   assert.equal(text.match(/習慣指令 edf（打完一隻後）/g).length, 2);
 });
 

@@ -65,10 +65,17 @@ function world(page, { at, moves = MOVES, reply = true, stuck = false, looks = {
     } else if (command.startsWith('finger ')) {
       if (fingers[command.slice(7)] !== undefined) page.output(`<span>${fingers[command.slice(7)]}\n</span>`);
     } else if (command.startsWith('fight ') || command.startsWith('kill ')) {
+      // 和遊戲一樣：怪死了那一行變成屍體留在地上，gc 才撿走（順位＝第幾個 ※ 怪物行）
+      const lines = looks[state.at]?.lines;
+      const mobs = lines ? lines.map((line, index) => (line.includes('※') ? index : -1)).filter(index => index >= 0) : [];
+      const at = mobs[(Number(command.split(' ')[1]) || 1) - 1] ?? mobs[0];
+      if (at !== undefined) lines[at] = CORPSE_LINE;
       tell('測試怪死了。');
     } else if (command === 'gc') {
+      // 先撿屍體；沒有屍體時拿掉一行 ※ 怪物行（自己用 script 回死亡句、沒改房間內容的測試）
       const lines = looks[state.at]?.lines;
-      const index = lines ? lines.findIndex(line => line.includes('※')) : -1;
+      const corpse = lines ? lines.indexOf(CORPSE_LINE) : -1;
+      const index = corpse >= 0 ? corpse : lines ? lines.findIndex(line => line.includes('※')) : -1;
       if (index >= 0) lines.splice(index, 1);
       if (reply) tell('…');
     } else if (next && arrivals[state.at]) {

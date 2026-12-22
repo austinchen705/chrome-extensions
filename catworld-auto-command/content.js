@@ -1240,6 +1240,10 @@ const switchGapMs = () => Math.round(SWITCH_GAP_MS[0] + (SWITCH_GAP_MS[1] - SWIT
 let huntSettings = CatworldMapHunt.normalizeSettings(undefined);
 // 巡怪紀錄「送出」行的來源；對不到的照原字串
 const SOURCE_LABELS = { hunt: '巡怪', 'hunt-home': '巡怪回家', timer: '定時', random: '隨機', macro: '巨集', user: '巨集', manual: '手動', chat: '聊天回覆', script: '劇本', emote: '表情', alias: '別名', shop: '商人', scholar: '書生', appraise: '去鑑定' };
+// 觸發規則送的指令（佇列裡的單一指令或觸發巨集拆出來的）；巡怪看 triggerBusy 決定要不要先等觸發做完再走
+const isTriggerEntry = entry => String(entry.run?.owner ?? entry.source).startsWith('trigger:');
+const TRIGGER_SETTLE_MS = 2000; // 觸發最後一個指令送出後，遊戲的結果（像房間換了）還要一點時間才回來
+let lastTriggerSentAt = 0;
 const sourceLabel = source => (String(source).startsWith('trigger:') ? '觸發' : SOURCE_LABELS[source] ?? source);
 const isHuntEntry = entry => entry.source === 'hunt' || entry.run?.owner === 'hunt';
 function pumpQueue() {
@@ -1260,6 +1264,7 @@ function pumpQueue() {
     if (!result.ok) { stopEverything(result.error); return; }
     lastSentAt = Date.now();
     lastSentChat = isChatEntry(entry);
+    if (isTriggerEntry(entry)) lastTriggerSentAt = Date.now();
     if (isHuntEntry(entry)) hunt?.noteSent(entry.command);
     equipmentUI?.noteSent(entry.command);
     gmcpNoteSent(entry.command);
@@ -2203,6 +2208,8 @@ hunt = CatworldMapHunt.create({
   now: () => Date.now(),
   uptimePhase: readUptimePhase,
   macroRunning: () => [...macroRuns].some(run => run.owner === 'hunt'),
+  // 觸發規則命中後先隨機延遲才送（延遲中佇列還是空的）、指令在佇列或巨集裡、或最後一個觸發指令剛送出：巡怪先在原地等
+  triggerBusy: () => Object.values(triggerGroups).some(group => group.on && group.engine?.snapshot().rules.some(rule => rule.pendingSeconds !== null)) || queue.some(isTriggerEntry) || [...macroRuns].some(run => String(run.owner).startsWith('trigger:')) || Date.now() - lastTriggerSentAt < TRIGGER_SETTLE_MS,
   exits: async () => (await chrome.storage.local.get(CatworldMapHunt.EXITS_KEY))[CatworldMapHunt.EXITS_KEY] ?? {},
   saveExits: learned => chrome.storage.local.set({ [CatworldMapHunt.EXITS_KEY]: learned }),
   // 巡怪開始時讀的設定，間隔也在這時更新（送出佇列用 huntSettings）

@@ -59,3 +59,12 @@ test('normalizeSettings: an existing statusRules wins over the old keys, an empt
 test('normalizeSettings: statusRules keeps its line breaks', () => {
   assert.equal(normalizeSettings({ statusRules: '  封招 = a\n定身 = b  ' }).statusRules, '封招 = a\n定身 = b');
 });
+
+test('parseStatusRules: a name with >N only counts when the number after it in the status bar is larger; 忙碌 needs a number', () => {
+  const { rules, bad } = parseStatusRules('忙碌>5 = 戰鬥中 ride 3\n忙碌 = x\n龍涎毒＞10、蛇毒 = epp');
+  assert.deepEqual(rules.map(rule => rule.conds), [[{ name: '忙碌', over: 5 }], [{ name: '龍涎毒', over: 10 }, { name: '蛇毒', over: null }]]);
+  assert.deepEqual(rules.map(rule => rule.names), [['忙碌'], ['龍涎毒', '蛇毒']]);
+  assert.equal(rules[0].fight, true);
+  assert.equal(bad.length, 1);
+  assert.match(bad[0], /第 2 行.*忙碌>5/);
+});

@@ -22,6 +22,8 @@ const {
   standbyRun,
   screenClock,
   huntLog,
+  mobsAt,
+  MOB_LINE,
 } = require('../../helpers/map-hunt-world');
 
 ui('rounds: it reads the server time at the start, sends the standby command after a round, and starts the next round at the respawn', async () => {
@@ -358,6 +360,81 @@ ui('rounds: a captcha while it waits stops the hunt like everything else', async
     page.output(fixture('sprite-62044.html'));
     assert.ok(await waitFor(() => alerts(page).length >= 1, 8000), 'three unanswered tries stop everything');
     assert.equal(await hunting(page), false);
+  } finally {
+    page.close();
+  }
+});
+
+// 單行道（c→d 走得過去、d 往回走不了）：第一輪從 c 先打 d，回頭打 a 時記成這次巡怪走不通、a 走不到，這一輪結束；
+// 可 ride 的格子在回不去的那一邊，就在原地送待命指令（不停止、不警報）；第二輪從 c 開始，要經過單行道的 d 排到最後：先回頭打 a，最後才過去打 d（沒排的話 d 比 a 近，會先過去打 d、a 又打不到）
+ui('rounds: once a passage is known to be one-way, the next round fights the near side first and crosses it last', async () => {
+  const page = await roundPage({ standbyCommand: 'ride', restReturnCommand: 'back' });
+  try {
+    page.store.mapMonsters = mobsAt('a', 'd');
+    page.store.mapHuntRideRooms = { t: ['t/a'] }; // 可 ride 的格子在回不去的那一邊：巡完一輪就在 d 直接送待命指令
+    const clock = fakeClock(page, '2026-11-04T10:00:00+08:00');
+    const game = world(page, {
+      at: 'c',
+      moves: { a: { e: 'b' }, b: { w: 'a', e: 'c' }, c: { w: 'b', e: 'd' }, d: {} },
+      script: timeScript(page, clock, (command, { game: state }) => {
+        if (command === 'ride') state.at = 'town';
+        if (command === 'back') state.at = 'c';
+        return false;
+      }),
+    });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.filter(command => command === 'back').length === 1 && game.log.slice(game.log.indexOf('back')).filter(command => command === 'l').length >= 2, 40000), `${game.log.join('|')} ${huntText(page)}`);
+    const first = game.log.slice(0, game.log.indexOf('ride'));
+    assert.equal(first.filter(command => command === 'w').length, 2, `round 1 crossed to d first and gave up on going back: ${first.join('|')}`);
+    const second = game.log.slice(game.log.indexOf('back') + 1).filter(command => command !== 'time');
+    assert.deepEqual(second.slice(0, 3), ['w', 'w', 'l'], `round 2 walks back to a first: ${second.join('|')}`);
+    assert.equal(alerts(page).length, 0);
+    await page.ask({ type: 'STOP' });
+  } finally {
+    page.close();
+  }
+});
+
+// 石頭擋住的路（移開石頭前出口只有 west，往前要試出口；觸發移開石頭再 e 過去）：試出口時等觸發做完，不判定試不出路，
+// 觸發把人帶過去的那一步記成走得通；之後每一輪都一樣過去，也不會把往前那一步記成走不通
+ui('rounds: a stone the trigger moves is crossed again in the next round; the forward step is learned, never marked blocked', async () => {
+  const page = await roundPage({ standbyCommand: 'ride', restReturnCommand: 'back', learnExits: 'on' });
+  try {
+    page.store.mapMonsters = mobsAt('a', 'c');
+    // 學到的出口裡 b 沒有 e（石頭擋住時遊戲不列），往 c 要試出口；w 已經知道通到 a，沒有別的出口可試
+    page.store.mapHuntExits = { 't/b': { exits: ['w'], to: { w: 't/a' } } };
+    const clock = fakeClock(page, '2026-11-04T10:00:00+08:00');
+    let stones = 0;
+    let atB = false; // 移動在 script 之前就套用：從 a 走 e 進 b 的那一下不是推石頭後的 e
+    const game = world(page, {
+      at: 'a',
+      moves: { a: { e: 'b' }, b: { w: 'a' }, c: { e: 'd' }, d: { w: 'c' } },
+      arrivals: { b: { exits: 'west', lines: ['    前方有許多大石塊(stone) 擋在路中央。'] } },
+      looks: { a: { exits: 'east', lines: [MOB_LINE] }, b: { exits: 'west' }, c: { exits: 'east', lines: [MOB_LINE] } },
+      script: timeScript(page, clock, (command, { game: state }) => {
+        if (command === 'ride') state.at = 'town';
+        if (command === 'back') { state.at = 'a'; stones = 0; }
+        if (command === 'move stone out') { stones += 1; say(page, '你用力推動大石頭。'); return true; }
+        if (command === 'e' && state.at === 'b' && atB) {
+          if (stones >= 2) { state.at = 'c'; atB = false; page.output(`<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 east。\n${MOB_LINE}\n</span>`); } else say(page, '大石塊擋住了你的去路。');
+          return true;
+        }
+        atB = state.at === 'b';
+        return false;
+      }),
+    });
+    await page.ask({ type: 'START_TRIGGER', group: 'practice', config: { rules: [{ kind: 'keyword', enabled: true, pattern: '大石塊(stone)', commands: ['move stone out', 'move stone out', 'e'], cooldown: 1 }], delayMax: 0, requireNormal: false } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    // 第一輪打 a 與 c，之後每一輪都再過石頭打 c
+    const fights = () => game.log.filter(command => command === 'fight 1').length;
+    assert.ok(await waitFor(() => fights() >= 3, 30000), `${game.log.join('|')} ${huntText(page)}`);
+    const log = await huntLog(page);
+    assert.doesNotMatch(log, /t\/b 走不通/);
+    assert.doesNotMatch(log, /試不出路/);
+    assert.equal(alerts(page).length, 0);
+    await page.ask({ type: 'STOP' });
   } finally {
     page.close();
   }

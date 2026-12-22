@@ -11,6 +11,7 @@ const {
   pickBoxes,
   mobsAt,
   mobsIn,
+  MOB_B,
   world,
   tick,
   pick,
@@ -66,7 +67,7 @@ const killNth = (lines, command) => {
 };
 
 
-ui('fight: three monsters with the same name are fought one at a time, each followed by gc, with a fresh l only before the next one', async () => {
+ui('fight: three monsters with the same name are fought one at a time with a fresh l before the next one, and the three gc are sent only after the last one is down', async () => {
   const page = await boot({ scale: SCALE });
   try {
     page.store.mapMonsters = mobsAt('c');
@@ -74,7 +75,7 @@ ui('fight: three monsters with the same name are fought one at a time, each foll
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'gc', 'l', FIGHT, 'gc', 'l', FIGHT, 'gc']);
+    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'l', FIGHT, 'l', FIGHT, 'gc', 'gc', 'gc']);
     assert.equal(await hunting(page), false);
   } finally {
     page.close();
@@ -387,11 +388,12 @@ ui('fight: a monster still in <戰鬥中> after the wait keeps the fight going',
   }
 });
 
-ui('fight: when gc does not make a monster go away three times in a row the room is given up (a recount happens only while a second monster is left to fight)', async () => {
+ui('fight: when the recount still shows the same monsters after three kills in a row (each one respawns at once) the room is given up, and the gc of every kill is sent before leaving', async () => {
   const page = await boot({ scale: SCALE });
   try {
     page.store.mapMonsters = mobsAt('c');
-    const script = command => {
+    const script = (command, { say: tell }) => {
+      if (command === FIGHT) { tell('測試怪死了。'); return true; } // 死了馬上又刷一隻：房間裡的怪數不變
       if (command === 'gc') { return true; }
       return false;
     };
@@ -399,7 +401,7 @@ ui('fight: when gc does not make a monster go away three times in a row the room
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(async () => !(await hunting(page)), 8000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'gc', 'l', FIGHT, 'gc', 'l', FIGHT, 'gc', 'l']);
+    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'l', FIGHT, 'l', FIGHT, 'l', 'gc', 'gc', 'gc']);
     assert.match(huntText(page), /略過 1 間.*t\/c 打不動/);
   } finally {
     page.close();
@@ -451,6 +453,20 @@ ui('status rules: a listed status sends its command and holds the hunt (no step,
     const log = await huntLog(page);
     assert.match(log, /狀態 龍涎毒，送 ep（第 1 次），暫停巡怪/);
     assert.match(log, /狀態解除 還在原房間/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: a listed status is sent while the hunt rests at a decision point, not only after the rest', async () => {
+  const page = await statusPage(POISONED, { healMode: 'rest', restBelow: 50, restResume: 80 });
+  try {
+    setKee(page, 30);
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
+    assert.equal(game.log.some(command => command === 'e'), false, 'still resting, no step');
   } finally {
     page.close();
   }
@@ -1446,23 +1462,21 @@ ui('heal: a danger line at or above the rest line is brought below it', async ()
   assert.equal(globalThis.CatworldMapHunt.normalizeSettings({ restBelow: 2, dangerBelow: 50 }).dangerBelow, 1);
 });
 
-ui('fight: a monster that is only knocked out is finished with kill before the corpse is taken; a monster that dies straight away gets no extra kill', async () => {
+ui('fight: a monster that is only knocked out is finished with kill; a monster that dies straight away gets no extra kill; both corpses are taken after the last one', async () => {
   const page = await boot({ scale: SCALE });
   try {
     page.store.mapMonsters = mobsAt('c');
     const room = { lines: mobsLines(2) };
     let knocked = false;
     const script = command => {
-      if (command === FIGHT) { say(page, knocked ? '測試怪死了。' : KO_LINE); knocked = true; return true; }
-      if (command === 'kill 1') { say(page, '測試怪死了。'); return true; }
-      if (command === 'gc') { room.lines.shift(); return true; }
+      if (command === FIGHT && !knocked) { say(page, KO_LINE); knocked = true; return true; } // 昏了還躺在原處；補刀（預設的 kill）才變屍體
       return false;
     };
     const game = world(page, { at: 'a', looks: { c: room }, script });
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'kill 1', 'gc', 'l', FIGHT, 'gc'], 'knocked out: kill, then gc; the second one died at once: no kill');
+    assert.deepEqual(game.log, ['e', 'e', 'l', FIGHT, 'kill 1', 'l', FIGHT, 'gc', 'gc'], 'knocked out: kill; the second one died at once: no kill; one gc per corpse after the last one');
   } finally {
     page.close();
   }
@@ -1871,7 +1885,7 @@ ui('counter: a monster that attacks on the way is waited for without kill, then 
   }
 });
 
-ui('counter: when several monsters attack in a target room, nothing is sent but the special until l shows none in <戰鬥中>; gc then waits for it and the one knocked out meanwhile is finished', async () => {
+ui('counter: when several monsters attack in a target room, nothing is sent but the special until l shows none in <戰鬥中>; the one knocked out meanwhile is finished, and only then are all three corpses taken', async () => {
   const page = await boot({ scale: SCALE });
   try {
     page.store.mapMonsters = mobsAt('c');
@@ -1893,7 +1907,7 @@ ui('counter: when several monsters attack in a target room, nothing is sent but 
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), huntText(page));
     assert.equal(fights, 1, 'only the first one is opened with fight');
-    assert.deepEqual(game.log.slice(2), ['l', FIGHT, 'l', 'sp', 'l', 'gc', 'gc', 'kill 1', 'gc'], 'the attack lines after the arrival description make it look first; no fight or kill while one is still fighting; both corpses taken once l shows nobody fighting; the knocked-out one finished with kill');
+    assert.deepEqual(game.log.slice(2), ['l', FIGHT, 'l', 'sp', 'l', 'kill 1', 'gc', 'gc', 'gc'], 'the attack lines after the arrival description make it look first; no fight or kill while one is still fighting; the knocked-out one finished with kill once l shows nobody fighting; one gc per corpse after the last kill');
   } finally {
     page.close();
   }
@@ -1918,7 +1932,7 @@ ui('siege: two monsters fighting you get no fight or kill, the special is sent, 
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'sp', 'l', 'sp', 'l', 'kill 1', 'gc', 'l', 'kill 1', 'gc'], 'l after each knockout; no kill while one still fights; the siege falls are counted, so the first corpse is looted at once (no extra l before the gc) and l comes only before the next kill; one gc per corpse');
+    assert.deepEqual(game.log, ['e', 'e', 'sp', 'l', 'sp', 'l', 'kill 1', 'l', 'kill 1', 'gc', 'gc'], 'l after each knockout; no kill while one still fights; l between the two kills; one gc per corpse, both after the last kill');
     assert.equal(countOf(game, FIGHT), 0);
     const log = await huntLog(page);
     assert.match(log, /t\/c 被圍攻 測試怪、測試怪，等全部打昏/);
@@ -1956,7 +1970,7 @@ ui('siege: a monster that wakes up while the others are being finished sends the
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
-    assert.deepEqual(game.log, ['e', 'e', 'sp', 'l', 'kill 1', 'gc', 'l', 'sp', 'l', 'kill 1', 'gc'], 'the second one woke after the first kill: no more kill until it is down again; the first corpse is looted before the l that spots the woken monster (an early gc refused in the real game is given back by the refused-loot rule)');
+    assert.deepEqual(game.log, ['e', 'e', 'sp', 'l', 'kill 1', 'l', 'sp', 'l', 'kill 1', 'gc', 'gc'], 'the second one woke after the first kill: no more kill until it is down again; no gc while the hunt waits again, both corpses are taken after the last kill');
     const log = await huntLog(page);
     assert.equal(log.match(/被圍攻/g).length, 2, 'besieged again after waking');
     assert.equal(log.match(/全部打昏 開始補刀/g).length, 2);
@@ -2003,7 +2017,7 @@ ui('siege: the monsters fighting you are dealt with before a ticked monster that
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
-    assert.deepEqual(game.log.slice(2, 7), ['l', 'sp', 'l', 'gc', FIGHT], 'special only while besieged; the corpse is looted; only then fight');
+    assert.deepEqual(game.log.slice(2), ['l', 'sp', 'l', FIGHT, 'gc', 'gc'], 'special only while besieged; then fight without looting the zombie first; both corpses are taken after the last kill');
   } finally {
     page.close();
   }
@@ -2024,7 +2038,7 @@ ui('siege: the monster opened with fight is not finished when another one joins 
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
-    assert.deepEqual(game.log.slice(2), ['l', FIGHT, 'l', 'sp', 'l', 'kill 1', 'gc', 'l', 'kill 1', 'gc'], 'looks first because of the attack lines; no kill right after the first one fell; l confirmed the other one is fighting');
+    assert.deepEqual(game.log.slice(2), ['l', FIGHT, 'l', 'sp', 'l', 'kill 1', 'l', 'kill 1', 'gc', 'gc'], 'looks first because of the attack lines; no kill right after the first one fell; l confirmed the other one is fighting; both corpses are taken after the last kill');
   } finally {
     page.close();
   }
@@ -2067,7 +2081,7 @@ ui('siege: the monsters that fell during the siege are counted, so a later fight
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
-    assert.deepEqual(game.log.slice(2), ['sp', 'l', 'gc', FIGHT, 'kill 1', 'gc'], 'no l between the knockout and the kill: the zombie that fell in the siege is already counted');
+    assert.deepEqual(game.log.slice(2), ['sp', 'l', FIGHT, 'kill 1', 'gc', 'gc'], 'no l between the knockout and the kill: the zombie that fell in the siege is already counted; its corpse and the monster\'s are taken after the last kill');
   } finally {
     page.close();
   }
@@ -2115,8 +2129,8 @@ ui('corpse: when the position hits a corpse, the hunt counts the corpses from th
     await pick(page, MOB);
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), huntText(page));
-    assert.deepEqual(game.log.slice(2), ['l', FIGHT, 'l', 'gc', FIGHT, 'l', 'fight 2', 'l', 'kill 1', 'l', 'fight 3', 'gc', 'l', 'kill 2', 'gc'],
-      'fight 1 on the corpse → looks again and fights 2 (knocked out); kill 1 on the corpse → looks again, fights 3, then kill 2 by the counted position; three corpses, three gc');
+    assert.deepEqual(game.log.slice(2), ['l', FIGHT, 'l', FIGHT, 'l', 'fight 2', 'l', 'kill 1', 'l', 'fight 3', 'l', 'kill 2', 'gc', 'gc', 'gc'],
+      'fight 1 on the corpse → looks again and fights 2 (knocked out); kill 1 on the corpse → looks again, fights 3, then kill 2 by the counted position; three corpses, three gc, all after the last kill');
     const { text } = await page.ask({ type: 'HUNT_LOG' });
     assert.match(text, /順位數到屍體 fight 之後連屍體一起數/);
     assert.match(text, /順位數到屍體 kill 之後連屍體一起數/);
@@ -3579,6 +3593,185 @@ ui('disarm leave: off (default) behaves as before: the default pause words match
     assert.equal(countOf(game, 'ride'), 0);
     assert.equal(countOf(game, 'wield'), 0);
     assert.doesNotMatch(await huntLog(page), /武器被打掉 離開/);
+  } finally {
+    page.close();
+  }
+});
+
+// 依怪指定指令：這隻怪有對到的那一行就用它的開打指令、特攻「-」不放特攻；別的怪照一般設定
+ui('fight: mob commands give a matched monster its own opener and no special attack, while other monsters keep the general commands', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = { ...mobsAt('b'), ...mobsIn(MOB_B, 'c') };
+    page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 1, mobCommands: 'test mob = 開打 fs；特攻 -' };
+    const script = command => {
+      if (['fs 1', FIGHT, 'pt'].includes(command)) { say(page, '你揮拳打中對手。'); return true; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { b: { lines: mobsLines(1) }, c: { lines: ['  ※另一隻怪(other mob) [fight][kill]'] } }, script });
+    await pick(page, MOB, MOB_B);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 1') >= 1, 4000), `the matched monster gets fs: ${game.log.join('|')}`);
+    await sleep(1500);
+    assert.equal(countOf(game, 'pt'), 0, 'no special attack on the matched monster');
+    assert.equal(countOf(game, FIGHT), 0);
+    say(page, '測試怪死了。');
+    assert.ok(await waitFor(() => countOf(game, FIGHT) >= 1, 6000), `the other monster gets the general opener: ${game.log.join('|')}`);
+    assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 4000), 'and the general special attack');
+    assert.match(await huntLog(page), /依怪指令 測試怪 用第 1 行：開打 fs；特攻 -/);
+  } finally {
+    page.close();
+  }
+});
+
+// 打全體時依怪指定指令用這間第一隻要打的怪那一行（開打指令不接順位）
+ui('fight all: mob commands use the line of the first monster to fight in the room, and the opener goes without a position', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...ALL_SETTINGS, mobCommands: '測試怪 = 開打 fs' };
+    const game = world(page, { at: 'a', looks: { c: { lines: [MOB_LINE] } }, script: command => {
+      if (command === 'fs') { say(page, '測試怪死了。'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs') >= 1, 4000), game.log.join('|'));
+    assert.equal(countOf(game, 'fss'), 0);
+  } finally {
+    page.close();
+  }
+});
+
+const fights = game => game.log.filter(command => /^fight /.test(command)).length;
+
+ui('status rules: a line without 戰鬥中 is sent between two monsters of the same room, and the next monster waits until the status is gone', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = ep' });
+  try {
+    let poisoned = false;
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script: command => {
+      if (/^fight /.test(command) && !poisoned) { poisoned = true; setStatus(page, POISONED); }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
+    assert.equal(fights(game), 1, 'ep goes out before the second monster');
+    await sleep(300);
+    assert.equal(fights(game), 1, 'the second monster waits while the status stays');
+    setStatus(page, '正常');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), `${huntText(page)} ${game.log.join()}`);
+    assert.equal(fights(game), 2);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: with a surrender command a 戰鬥中 line first surrenders (sent again while busy), sends its command only after 我投降, then looks again and fights the same monster', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = 戰鬥中 ep', surrenderCommand: 'sr', specialCommand: 'sp', specialIntervalSec: 1 });
+  try {
+    let poisoned = false;
+    let surrenders = 0;
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (/^fight /.test(command) && !poisoned) { poisoned = true; setStatus(page, POISONED); tell(ENGAGE_LINE); return true; }
+      if (command === 'sr') { surrenders += 1; tell(surrenders === 1 ? '你正忙著，沒空投降' : '你說道：「不打了，不打了，我投降....。」'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 6000), game.log.join('|'));
+    assert.equal(countOf(game, 'sr'), 2, 'sr again after 沒空投降, then stops');
+    assert.ok(game.log.lastIndexOf('sr') < game.log.indexOf('ep'), 'ep only after the surrender went through');
+    const sent = game.log.length;
+    await sleep(300);
+    assert.deepEqual(game.log.slice(sent).filter(command => command !== 'ep'), [], 'no special, look or fight while the status stays');
+    setStatus(page, '正常');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), `${huntText(page)} ${game.log.join()}`);
+    assert.equal(fights(game), 2, 'the same monster is fought again after the cure');
+    assert.match(await huntLog(page), /投降 投降成功，接著送狀態指令/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: without a surrender command a 戰鬥中 line still sends its command mid-fight (no surrender)', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = 戰鬥中 ep' });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (/^fight /.test(command)) { setStatus(page, POISONED); tell(ENGAGE_LINE); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
+    assert.equal(countOf(game, 'sr'), 0);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: when the fight ends on its own while the surrender is still pending, the surrender stops and the command goes out', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = 戰鬥中 ep', surrenderCommand: 'sr' });
+  try {
+    let poisoned = false;
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (/^fight /.test(command) && !poisoned) { poisoned = true; setStatus(page, POISONED); tell(ENGAGE_LINE); return true; }
+      if (command === 'sr') { tell('你正忙著，沒空投降'); tell('測試怪死了。'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 6000), game.log.join('|'));
+    assert.equal(countOf(game, 'sr'), 1, 'no more sr once the monster is dead');
+    assert.doesNotMatch(await huntLog(page), /投降失敗/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: a status that shows while the hunt rests between two monsters of the same room is sent during the rest, not after it', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = ep', healMode: 'rest', restBelow: 50, restResume: 80 });
+  try {
+    let poisoned = false;
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script: command => {
+      if (/^fight /.test(command) && !poisoned) { poisoned = true; setKee(page, 30); setTimeout(() => setStatus(page, POISONED), 100); }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 4000), game.log.join('|'));
+    assert.equal(fights(game), 1, 'still resting: the cure goes out during the rest');
+    setStatus(page, '正常');
+    setKee(page, 100);
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), `${huntText(page)} ${game.log.join()}`);
+    assert.equal(fights(game), 2);
+  } finally {
+    page.close();
+  }
+});
+
+ui('status rules: 忙碌>N 戰鬥中 is sent while the character is busy (no surrender first), only once the number is above N, and the fight goes on once it drops', async () => {
+  const page = await statusPage('正常', { statusRules: '忙碌>5 = 戰鬥中 esc', surrenderCommand: 'sr', fightTimeoutSec: 5, specialCommand: 'sp', specialIntervalSec: 1 });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (/^fight /.test(command)) { setStatus(page, '忙碌:3'); tell(ENGAGE_LINE); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, FIGHT) === 1, 4000), game.log.join('|'));
+    await sleep(300);
+    assert.equal(countOf(game, 'esc'), 0, '忙碌 3 is not above 5');
+    setStatus(page, '忙碌:8');
+    assert.ok(await waitFor(() => countOf(game, 'esc') === 1, 4000), game.log.join('|'));
+    assert.equal(countOf(game, 'sr'), 0, 'no surrender for a busy line');
+    assert.match(await huntLog(page), /狀態 忙碌>5，送 esc（第 1 次）/);
+    setStatus(page, '忙碌:2');
+    assert.ok(await waitFor(async () => /狀態解除/.test(await huntLog(page)), 4000), 'the hold ends once the number is not above 5');
+    setStatus(page, '正常');
+    say(page, '測試怪死了。');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), `${huntText(page)} ${game.log.join()}`);
+    assert.equal(countOf(game, FIGHT), 1);
   } finally {
     page.close();
   }
