@@ -202,12 +202,12 @@ ui('chain: starting in the second area hunts it, goes back to the first area to 
   }
 });
 
-ui('chain: it does not start when the character is in no area of the route, and says why', async () => {
+ui('chain: it does not start when the character is in no area of the route and no return command is filled, and says which field to fill', async () => {
   const page = await chainPage({ chain: { areas: [{ area: 'u' }, { area: 'x' }], moves: ['go-x'], back: 'go-u' } });
   try {
     const game = chainWorld(page);
     click(page, '.hstart');
-    assert.ok(await waitFor(() => /目前所在的區域（t）不在跨區路線裡/.test(huntText(page)), 3000), huntText(page));
+    assert.ok(await waitFor(() => /目前在 t\/a，不在跨區路線裡.*「回到巡怪區的指令」.*第一區（u）/.test(huntText(page)), 3000), huntText(page));
     assert.ok(panelRoot(page).querySelector('.hunt-text').classList.contains('alert'));
     await sleep(200);
     assert.deepEqual(game.log, [], 'nothing is sent');
@@ -388,6 +388,7 @@ ui('chain: the round-end sort leaves from the last area (no trip back to the fir
     assert.ok(trip > game.log.indexOf('go-u'), game.log.join(','));
     assert.ok(!game.log.includes('go-t'), `no walk back to the first area before sorting (${game.log.join(',')})`);
     assert.equal(game.area, 'w', 'it waits at the sort place');
+    assert.match(await huntLog(page), /待命 等 10:15 的重生，之後回第一區 t/, 'the log says what it waits for');
     assert.ok(await waitFor(() => game.log.includes('come-t') && game.log.lastIndexOf('l') > game.log.indexOf('come-t'), 9000), game.log.join(','));
     assert.equal(game.area, 't', 'the next round is in the first area');
     assert.equal(alerts(page).length, 0, JSON.stringify(alerts(page)));
@@ -563,3 +564,47 @@ ui('chain: while idle with the switch on, the panel hunt line shows the route, o
     page.close();
   }
 });
+
+ui('chain: a return command that takes the character to another area of the route stops with an alert that says where the character is', async () => {
+  const page = await chainPage({ settings: { sortAfterRound: 'on', tripCommand: 'trip', returnCommand: 'back', sortKeep: 'none', loadMaxPercent: 0, restReturnCommand: 'come-t' } });
+  try {
+    const clock = fakeClock(page, '2026-11-04T10:00:00+08:00');
+    const bag = { load: 50 };
+    const sort = chainSortScript(page, bag);
+    chainWorld(page, { move: { 'go-u': ['u', 'p'], 'go-t': ['t', 'a'], trip: ['w', 'x'], 'come-t': ['u', 'p'] }, script: timeScript(page, clock, sort) });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => alerts(page).some(message => /沒有回到巡怪區/.test(message.reason)), 25000), JSON.stringify(alerts(page)));
+    assert.match(alerts(page).at(-1).reason, /人在 u\/p，不是 t，請檢查這個指令會不會走到 t/);
+  } finally {
+    page.close();
+  }
+});
+
+// 第三個地方 w（不在路線裡，例如 waiter）：角色從 w/x 開始，地圖只顯示 w；回到第一區 t 時把 w 藏起來
+const startAtWaiter = (page, move) => {
+  const doc = page.w.document;
+  const game = chainWorld(page, { move });
+  doc.getElementById('map_wrapper').insertAdjacentHTML('beforeend', '<div id="m-w"><a class="H7" id="m-w-x">□</a></div>');
+  const node = doc.getElementById('m-w-x');
+  node.getBoundingClientRect = () => (game.area === 'w' ? { left: 100, top: 100, width: 20, height: 20, right: 120, bottom: 120 } : { left: -1000, top: -1000, width: 20, height: 20, right: -980, bottom: -980 });
+  doc.getElementById('m-t').classList.add('invisible');
+  game.area = 'w';
+  game.at = 'x';
+  new page.w.MutationObserver(() => doc.getElementById('m-w').classList.add('invisible')).observe(doc.getElementById('m-t'), { attributes: true });
+  return game;
+};
+
+ui('chain: started outside the route (at the waiter), it first walks to the first area with the return command, then hunts there', async () => {
+  const page = await chainPage({ settings: { loopRounds: 'off', restReturnCommand: 'come-t' } });
+  try {
+    const game = startAtWaiter(page, { 'go-u': ['u', 'p'], 'go-t': ['t', 'a'], 'come-t': ['t', 'a'] });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes(FIGHT), 12000), `${huntText(page)} | ${game.log.join(',')}`);
+    assert.equal(game.log[0], 'come-t', 'the first thing sent is the return command');
+    assert.equal(alerts(page).length, 0, JSON.stringify(alerts(page)));
+    await page.ask({ type: 'STOP' });
+  } finally {
+    page.close();
+  }
+});
+

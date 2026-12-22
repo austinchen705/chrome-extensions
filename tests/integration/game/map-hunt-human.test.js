@@ -255,6 +255,11 @@ ui('humanize: each round the stop-before-respawn seconds and the line the heal m
   assert.equal(await jitterOf('off', 0, eat, EAT_LOG), null, 'with the switch off nothing is shifted or logged');
 });
 
+ui('humanize: a rest line set equal to the resume line is never shifted above it, so resting and going on do not flip back and forth', async () => {
+  const [, line] = await jitterOf('on', 0.99, { healMode: 'rest', restBelow: 80, restResume: 80, dangerBelow: 25 }, REST_LOG);
+  assert.equal(line, 80);
+});
+
 ui('humanize: the eat line never drops to the danger line, and a stop time under ten seconds is left alone', async () => {
   const close = { healMode: 'eat', eatBelow: 22, dangerBelow: 20, stopBeforeSpawnSec: 5 };
   assert.deepEqual(await jitterOf('on', 0, close, EAT_LOG), [5, 21, 20], 'the lowest draw would give 19, but the eat line stays above the danger line; 5 seconds is not shifted');

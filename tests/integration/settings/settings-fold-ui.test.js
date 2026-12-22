@@ -317,3 +317,23 @@ ui('the inlay list comes from the background, all ticked by default, and unticki
     none.close();
   }
 });
+
+ui('choosing an injury condition in a rule card fixes the unit to percent; other stats leave it free', async () => {
+  const page = await boot({ triggerGroupSettings: { combat: { rules: [STAT_RULE] } } });
+  try {
+    const card = page.doc.querySelector('#rules-combat > .rule');
+    const stat = card.querySelector('[data-f="stat"]');
+    const unit = card.querySelector('[data-f="unit"]');
+    unit.value = 'abs';
+    stat.value = '氣內傷';
+    stat.dispatchEvent(new page.dom.window.Event('change', { bubbles: true }));
+    assert.equal(unit.value, 'pct');
+    assert.equal(unit.disabled, true);
+    stat.value = '氣';
+    stat.dispatchEvent(new page.dom.window.Event('change', { bubbles: true }));
+    assert.equal(unit.disabled, false);
+    await sleep(300); // 改了會存設定，等存完再關頁
+  } finally {
+    page.close();
+  }
+});

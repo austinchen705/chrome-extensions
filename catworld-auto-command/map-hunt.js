@@ -172,7 +172,7 @@ const FIELDS = [
   { key: 'sortPerHour', group: 'sort', show: sorting, label: '每小時最多整理幾次', hint: '超過就停止並警報', type: 'number', default: 6, min: 1, max: 60 },
   { key: 'loopRounds', group: 'rounds', label: '巡完一輪後等下一個重生', hint: '關＝巡完就停', type: 'select', options: ON_OFF, default: 'on' },
   { key: 'standbyCommand', group: 'rounds', show: s => s.loopRounds === 'on', label: '巡完一輪後的待命指令', hint: '可空；這一區有記可 ride 的格子時，會先走到最近的一格才送。把你帶離巡怪地圖的（例如 ride 回城），要填下面的「回到巡怪區的指令」', type: 'text', default: '' },
-  { key: 'restReturnCommand', group: 'rounds', show: s => s.loopRounds === 'on', advise: s => s.humanize === 'on' && !s.restReturnCommand, label: '回到巡怪區的指令／巨集', hint: '等完重生、人不在巡怪地圖上時（待命指令帶你離開、巡完一輪整理完、或掛機休息回家）先送它走回巡怪區再開始下一輪；開跨區時要走到第一區；可用 ; 與 @巨集 N。擬人化的掛機休息沒填就不會休息', type: 'text', default: '' },
+  { key: 'restReturnCommand', group: 'rounds', show: s => s.loopRounds === 'on', advise: s => s.humanize === 'on' && !s.restReturnCommand, label: '回到巡怪區的指令／巨集', hint: '等完重生、人不在巡怪地圖上時（待命指令帶你離開、巡完一輪整理完、或掛機休息回家）先送它走回巡怪區再開始下一輪；開跨區時要走到第一區，人在路線外（例如 waiter）按開始也會先送它走到第一區；可用 ; 與 @巨集 N。擬人化的掛機休息沒填就不會休息', type: 'text', default: '' },
   { key: 'chain', group: 'rounds', label: '跨區巡怪', hint: '照「跨區路線」的順序巡好幾區，最後一區巡完回到第一區等重生；要有兩區以上、每段換區指令都有填；從角色所在的那一區開始；關＝只巡地圖顯示的這一區', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'timeSource', group: 'rounds', show: s => s.loopRounds === 'on' || s.stopBeforeSpawnSec > 0, label: '重生時間從哪裡讀', wide: true, hint: '讀畫面左下角的時間：不送任何指令（遊戲自己跟伺服器對時，一般模式與倒數模式都行）；讀不到才退回送 time。送 time 指令：每次校準都會送一次', type: 'select', options: [['screen', '畫面左下角的時間（不送指令）'], ['command', '送 time 指令']], default: 'screen' },
   { key: 'timeKeepMin', group: 'rounds', show: s => (s.loopRounds === 'on' || s.stopBeforeSpawnSec > 0) && s.timeSource === 'command', label: '伺服器時間沿用幾分鐘', hint: '量到伺服器時間後，這麼久之內不再送 time（實際在這個數字的 2/3～4/3 之間隨機）；0＝每次都送 time（較準，但每輪都會送）；電腦時鐘被調過就改成 0', type: 'number', default: 60, min: 0, max: 240 },
@@ -2462,7 +2462,8 @@ function create(deps) {
       out.eatBelow = jitterLine('eatBelow', base.eatBelow, base.eatBelow > base.dangerBelow ? base.dangerBelow + 1 : 0);
     } else {
       out.restBelow = jitterLine('restBelow', base.restBelow);
-      if (base.restBelow < base.restResume) out.restBelow = Math.min(out.restBelow, base.restResume - 1); // 不能高過「回到 %」，不然休息與繼續會來回跳
+      // 不能高過「回到 %」（設定的休息線已經等於或高過它時不往上抖），不然休息與繼續會來回跳
+      out.restBelow = Math.min(out.restBelow, base.restBelow < base.restResume ? base.restResume - 1 : base.restBelow);
       if (out.dangerBelow >= out.restBelow) out.dangerBelow = out.restBelow - 1; // 危險線一定低於休息線
     }
     return out;
@@ -2690,7 +2691,14 @@ function create(deps) {
       if (!sent) unsent += 1;
       else if (!deps.macroRunning()) waited += 1;
       const reason = unsent >= RETURN_WALK_TICKS ? texts.unsent : waited >= RETURN_WALK_TICKS ? texts.missed : null;
-      if (reason) { texts.failed?.(reason); finish(reason, { alert: true }); return null; }
+      if (reason) {
+        // 沒走到：寫出人在哪一格，指令把人帶到別的地方（例如跨區時回到巡怪區的指令帶到別區）一看就知道
+        const where = reason === texts.missed ? deps.room() : null;
+        const text = where && !where.startsWith(`${area}/`) ? `${reason}（人在 ${where}，不是 ${area}，請檢查這個指令會不會走到 ${area}）` : reason;
+        texts.failed?.(text);
+        finish(text, { alert: true });
+        return null;
+      }
       await sleepTick();
       if (state !== token) return null;
     }
@@ -2978,6 +2986,7 @@ function create(deps) {
       const spawn = nextSpawn(state.rest ? Math.max(state.after, now) : state.after) + (state.rest ? state.rest.skip * RESPAWN_MS : 0);
       if (now >= spawn) { startRound(now, offset); return; }
       if (state.rest) record('-', '休息', `約 ${hhmm(spawn)} 回來`);
+      else record('-', '待命', `等 ${hhmm(spawn)} 的重生${state.chain?.toFirst ? `，之後回第一區 ${state.chain.areas[0].area}` : ''}`);
       state.waiting = { startAt: spawn, spawn, offset, calibratedAt: deps.now(), asking: false, rounds: state.round, visited: state.visited.length };
       deps.notify();
     }).catch(() => { if (state === token) finish('讀取伺服器時間時出錯，已停止', { alert: true }); });
@@ -3141,6 +3150,8 @@ function create(deps) {
     state.cmd = cmd;
     state.phase = 'move';
     state.from = here;
+    state.stepSeen = here;
+    state.stepPrev = here;
     state.waited = 0;
     deps.notify();
   }
@@ -3297,6 +3308,11 @@ function create(deps) {
     if (state.trial) { trialTick(); return; }
     if (state.phase === 'pass') { passTick(); return; }
     if (state.phase === 'look') return;
+    // 這一步途中看到的房間（觸發規則接手時人可能先到中間那間、再被觸發帶到別間）：stepPrev 是抵達那間之前最後看到的房間
+    if (state.phase === 'move') {
+      const seen = deps.room();
+      if (seen && seen !== state.stepSeen) { state.stepPrev = state.stepSeen; state.stepSeen = seen; }
+    }
     // 觸發規則還在送指令（像移開擋路的大石頭再走過去）：先不看走到沒、不送下一步，走不過去的計時也不算，等觸發做完再接著走
     if (deps.triggerBusy?.()) return;
     const here = deps.room();
@@ -3307,14 +3323,17 @@ function create(deps) {
         arrived = true;
         state.walkedTo = here;
         record(here, '走到', here === state.expected ? '' : `不是預期的 ${state.expected ?? '?'}`);
-        noteArrival(state.from, here);
+        // 單行道用「真的從哪間走進來」記：途中經過別間（觸發帶過去的）就是那間，不是送出這一步時的那間
+        const via = state.stepSeen === here ? state.stepPrev : state.from;
+        noteArrival(via, here);
         state.stats.path.push(here);
         state.phase = 'plan';
         if (state.learn) {
           // 走到地圖上沒有的區域：記下來、走回來；走到地圖上的房間：記下實測的連線
           if (!state.graph.rooms[here]) { backOut(state.from, state.cmd, { exploring: false }); return; }
           // 重送過的移動，第一次可能只是慢到：到的房間不一定是這一步的結果，不記
-          if (state.tries === 0) learnEdge(state.from, state.cmd, here);
+          // 途中經過別間（觸發規則接手）時到的不是這個指令的結果，也不記
+          if (state.tries === 0 && via === state.from) learnEdge(state.from, state.cmd, here);
         }
         if (here === state.expected) { state.skips = 0; state.tries = 0; }
         // 走到的不是路線上的下一間：重算；同一個目標一直走錯（門把人送回去）就略過它，不然會在兩間之間來回
@@ -3449,10 +3468,24 @@ function create(deps) {
     deps.notify();
     try {
       if (deps.character && !deps.character()) return fail('讀不到角色名');
-      const target = await deps.target();
+      let target = await deps.target();
       if (scan && !target?.area) return fail('讀不到地圖目前顯示的區域（地圖視窗沒有開？）');
-      const here = deps.room();
+      let here = deps.room();
       if (!here) return fail('讀不到目前所在的房間（地圖視窗沒開，或房間不在地圖上）');
+      // 跨區巡怪、人不在路線上的任何一區（例如在 waiter）：先送「回到巡怪區的指令」走到第一區，到了再照常開始
+      if (!scan && !scholar) {
+        const early = await deps.settings();
+        const route = early.chain === 'on' ? normalizeChain(await deps.chain?.()) : null;
+        if (cancelled) return fail('已取消', false);
+        if (route?.areas.length >= 2 && !route.areas.some(item => here.startsWith(`${item.area}/`))) {
+          const first = route.areas[0].area;
+          if (!early.restReturnCommand) return fail(`目前在 ${here}，不在跨區路線裡；在「輪與重生」填「回到巡怪區的指令」，按開始就會先走到第一區（${first}）`);
+          const problem = await walkToFirst(early.restReturnCommand, first);
+          if (problem) return fail(problem, problem !== '已取消');
+          target = await deps.target();
+          here = deps.room();
+        }
+      }
       if (!here.startsWith(`${target.area}/`)) return fail('目前所在的房間不在地圖顯示的區域，請先把地圖切到你所在的區域');
       const graph = Route.parseArea(deps.areaHtml(target.area));
       if (!Object.keys(graph.rooms).length) return fail('讀不到這個區域的地圖');
@@ -3466,7 +3499,6 @@ function create(deps) {
       if (cancelled) return fail('已取消', false);
       const chain = route?.areas.length >= 2 ? route : null;
       if (chain) {
-        if (!chain.areas.some(item => item.area === target.area)) return fail(`目前所在的區域（${target.area}）不在跨區路線裡，請先走到路線裡的某一區`);
         const problem = chainProblem(chain);
         if (problem) return fail(problem);
       }
@@ -3555,6 +3587,28 @@ function create(deps) {
     noteAlert = alert;
     deps.notify();
     return { ok: false, error };
+  }
+
+  // 開始前走到跨區路線的第一區（start 用，這時還沒有 state）：等指令送出、巨集跑完、房間在第一區，再等地圖穩定；回傳問題文字，成功回 null
+  async function walkToFirst(command, area) {
+    note = `走到第一區 ${area}…`;
+    deps.notify();
+    let sent = false;
+    deps.send(command, () => { sent = true; });
+    const inArea = () => !!deps.room()?.startsWith(`${area}/`);
+    for (let unsent = 0, waited = 0; !(sent && !deps.macroRunning() && inArea()); ) {
+      if (cancelled) { deps.dropQueue(); return '已取消'; }
+      if (!sent) unsent += 1;
+      else if (!deps.macroRunning()) waited += 1;
+      if (unsent >= RETURN_WALK_TICKS) return `回到巡怪區的指令 ${RETURN_WALK_TICKS / TICKS_PER_SEC} 秒內沒有送出（指令被擋住，或 @巨集 讀不到），沒有開始`;
+      if (waited >= RETURN_WALK_TICKS) return `送出回到巡怪區的指令，${RETURN_WALK_TICKS / TICKS_PER_SEC} 秒內沒有走到第一區（${area}；人在 ${deps.room() ?? '讀不到房間'}），沒有開始`;
+      await sleepTick();
+    }
+    for (let i = 0; i < RETURN_SETTLE_TICKS; i += 1) {
+      await sleepTick();
+      if (cancelled) return '已取消';
+    }
+    return null;
   }
 
   function stop(reason = '已停止') {

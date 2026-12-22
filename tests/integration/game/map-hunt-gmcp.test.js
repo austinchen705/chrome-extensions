@@ -550,3 +550,39 @@ ui('hunt: a one-way passage (no way back after crossing) marks the way back as b
     page.close();
   }
 });
+
+// 觸發規則把人帶走：從 b 往 e 走（要到 d 打），一到 c 印出大石塊，觸發馬上接手、移開石頭再 e 把人帶到 d；巡怪在觸發做完才看到人在 d。
+// 真的是從 c 走進 d（單行道記 c>d），b 送的 e 到的不是 d，不能記成「b 往 e 是 d」
+ui('hunt: a step that the trigger carries on past the next room learns no edge from the room it was sent in', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('d');
+    picks(page);
+    page.store.mapHuntSettings = { ...page.store.mapHuntSettings, learnExits: 'on' };
+    let stones = 0;
+    let atC = false; // 已經站在 c（走進 c 的那個 e 不算被擋）
+    const game = gmcpWorld(page, {
+      at: 'b',
+      moves: { a: { e: 'b' }, b: { w: 'a', e: 'c' }, c: { w: 'b' }, d: {} },
+      arrivals: { c: { lines: ['    前方有許多大石塊(stone) 擋在路中央。'] } },
+      looks: { d: { lines: [MOB_LINE] } },
+      script: (command, { game: g, say: tell }) => {
+        if (command === 'move stone out') { stones += 1; tell('你用力推動大石頭。'); return true; }
+        if (command === 'e' && g.at === 'c' && atC) {
+          if (stones >= 2) { g.at = 'd'; located(page, 'd'); page.output('<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 west。\n  ※測試怪(test mob) [fight][kill]\n</span>'); } else tell('大石塊擋住了你的去路。');
+          return true;
+        }
+        atC = g.at === 'c';
+        return false;
+      },
+    });
+    await page.ask({ type: 'START_TRIGGER', group: 'practice', config: { rules: [{ kind: 'keyword', enabled: true, pattern: '大石塊(stone)', commands: ['move stone out', 'move stone out', 'e'], cooldown: 30 }], delayMax: 0, requireNormal: false } });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes('fight 1'), 20000), `${game.log.join('|')} ${huntText(page)} ${await huntLog(page)}`);
+    const log = await huntLog(page);
+    assert.match(log, /t\/d 走到 不是預期的 t\/c/, `the hunt only saw d after the trigger: ${log}`);
+    assert.notEqual(page.store.mapHuntExits?.['t/b']?.to?.e, 't/d', JSON.stringify(page.store.mapHuntExits));
+  } finally {
+    page.close();
+  }
+});

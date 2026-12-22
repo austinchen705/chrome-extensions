@@ -44,6 +44,10 @@ const STATS = {
   '法力': { cur: 'mana', max: 'max_mana' },
   '食物': { cur: 'food', max: 'max_food' },
   '飲水': { cur: 'water', max: 'max_water' },
+  // 內傷：遊戲狀態區 #max_gin 等那格顯示的傷勢百分比（有效值÷最大值，100 是沒有內傷），只能用 ％
+  '精內傷': { injury: 'max_gin' },
+  '氣內傷': { injury: 'max_kee' },
+  '神內傷': { injury: 'max_sen' },
 };
 const MIN_COOLDOWN_SEC = 1;
 const DEFAULTS = { cooldown: 10, buffer: 10, maxFires: 5, windowMinutes: 5, maxIneffective: 3, globalPerMinute: 6, delayMax: 5 };
@@ -111,7 +115,7 @@ function normalizeRule(raw = {}) {
     enabled: raw.enabled !== false && valid,
     stat: raw.stat,
     op: raw.op === 'ge' ? 'ge' : 'le',
-    unit: raw.unit === 'pct' ? 'pct' : 'abs',
+    unit: raw.unit === 'pct' || STATS[raw.stat]?.injury ? 'pct' : 'abs',
     value,
     commands,
     ...(number ? { number } : {}),

@@ -1296,6 +1296,10 @@ function createTriggerPane(group) {
       element('option', { value: 'abs', textContent: '數值', selected: rule.unit !== 'pct' }),
       element('option', { value: 'pct', textContent: '％', selected: rule.unit === 'pct' })));
     const commands = field('commands', element('textarea', { value: (rule.commands || []).join('\n'), placeholder: '例：drink（要跑巨集視窗第 3 列的內容就寫 @巨集 3）' }));
+    // 內傷只能用 ％：選到內傷就把單位固定成 ％
+    const lockUnit = () => { const injury = Boolean(Engine.STATS[stat.value]?.injury); if (injury) unit.value = 'pct'; unit.disabled = injury; };
+    lockUnit();
+    stat.addEventListener('change', lockUnit);
     const cooldown = field('cooldown', element('input', { type: 'number', min: Engine.MIN_COOLDOWN_SEC, value: rule.cooldown }));
     const buffer = field('buffer', element('input', { type: 'number', min: 0, value: rule.buffer }));
     const enabled = field('enabled', element('input', { type: 'checkbox', checked: rule.enabled !== false, title: '啟用這條規則' }));

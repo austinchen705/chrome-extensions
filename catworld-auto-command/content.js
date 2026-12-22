@@ -1439,6 +1439,10 @@ function cancelIdle({ resume = true } = {}) {
 function readStat(name) {
   const ids = CatworldTriggerEngine.STATS[name];
   if (!ids) return null;
+  if (ids.injury) {
+    const value = readGameNumber(ids.injury);
+    return Number.isFinite(value) ? { value, max: 100 } : null;
+  }
   const read = id => {
     const element = document.getElementById(id);
     return element ? Number(element.textContent.replace(/[,\s]/g, '')) : NaN;
