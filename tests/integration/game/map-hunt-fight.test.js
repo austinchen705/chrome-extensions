@@ -3358,6 +3358,49 @@ ui('finish after all: every monster is opened with fight first and none is finis
   }
 });
 
+ui('finish after all: the finish delay is skipped, the knocked-out monsters are finished one after another and the waits are in the hunt log', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...AFTER_ALL, finishCommand: 'kill', finishDelayMinSec: 4, finishDelayMaxSec: 8 };
+    const lines = mobsLines(3);
+    let firstKill = 0;
+    let lastKill = 0;
+    const script = knockScript(lines);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: (command, ctx) => {
+      if (command.startsWith('kill')) { firstKill ||= Date.now(); lastKill = Date.now(); }
+      return script(command, ctx);
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.equal(countOf(game, 'kill 1'), 3, game.log.join(','));
+    assert.ok(lastKill - firstKill < 4000 / SCALE, `three finishes took ${lastKill - firstKill} ms, the 4～8 s delay was not skipped`);
+    const log = await huntLog(page);
+    assert.doesNotMatch(log, /補刀前等待/);
+    assert.match(log, /等待 \d+\.\d 秒（等撿屍指令送完）/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('finish delay: the random wait before finishing is written to the hunt log', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    pinRandom(page, 0.5);
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, finishCommand: 'kill', finishDelayMinSec: 2, finishDelayMaxSec: 4 };
+    const lines = mobsLines(1);
+    world(page, { at: 'a', looks: { c: { lines } }, script: knockScript(lines) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), huntText(page));
+    assert.match(await huntLog(page), /等待 3\.0 秒（補刀前等待）/);
+  } finally {
+    page.close();
+  }
+});
+
 ui('finish after all: switched off (the default) a monster is finished right after it is knocked out', async () => {
   const page = await boot({ scale: SCALE });
   try {

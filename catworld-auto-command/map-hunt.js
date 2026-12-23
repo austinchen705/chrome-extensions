@@ -109,7 +109,7 @@ const FIELDS = [
   { key: 'fightAll', group: 'fight', show: full, label: '開打指令會打全體', hint: '開＝開打用的指令本身就打整間的怪（例如別名 do fight *,pss）：開打只送一次、不接順位，之後等到每一隻都倒下（只照間隔放特攻，不補刀、不撿屍、不送打完一隻後的習慣指令），全部昏了送一次「補刀用的指令 *」，全死了才照屍體數撿屍。怪不想打時送一次「怪不想打時用的指令」，也不接順位', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'killCommand', group: 'fight', verify: 'kill', show: full, label: '怪不想打時用的指令', hint: '怪不想跟你打時改送「這個指令 順位」；可以填你的別名，例如 kx', type: 'text', default: 'kill' },
   { key: 'finishCommand', group: 'fight', verify: 'kill', show: full, label: '補刀用的指令', hint: '怪被打昏後送「這個指令 順位」把它殺掉；可以填你的別名，空白就用 k', type: 'text', default: 'k' },
-  { key: 'finishDelayMinSec', group: 'fight', row: 'finishDelay', show: full, label: '補刀前等待最短（秒）', hint: '每次補刀前隨機等待，單隻與全體補刀都適用', type: 'number', default: 1, min: 0, max: 60 },
+  { key: 'finishDelayMinSec', group: 'fight', row: 'finishDelay', show: full, label: '補刀前等待最短（秒）', hint: '每次補刀前隨機等待，單隻與全體補刀都適用；開了「整間都打昏了再補刀」時不等，一隻接一隻補', type: 'number', default: 1, min: 0, max: 60 },
   { key: 'finishDelayMaxSec', group: 'fight', row: 'finishDelay', show: full, label: '最長（秒）', hint: '每次在最短與最長之間隨機；0～0＝不等', type: 'number', default: 3, min: 0, max: 60 },
   { key: 'afterKillCommand', group: 'fight', show: full, label: '撿屍的指令', hint: '例如 gc，可多個，用 ; 分隔。每具屍體送一次（怪打死了才有屍體），什麼時候送看下面的「撿屍時機」。「怪昏迷了就補打死再撿屍」關掉時打昏也會送（沒有屍體，可以清空）', type: 'text', default: 'gc' },
   { key: 'lootTiming', group: 'fight', show: full, label: '撿屍時機', hint: '整間打完才撿＝這間要打的怪都死了才一起送「撿屍的指令」；每隻打死就撿＝每隻死了馬上送，送完才打下一隻。打全體一律整間打完才撿', type: 'select', options: [['room', '整間打完才撿'], ['each', '每隻打死就撿']], default: 'room' },
@@ -117,7 +117,7 @@ const FIELDS = [
   { key: 'mobCommands', group: 'fight', show: full, label: '依怪指定指令', hint: '一行一隻「怪名 = 開打 指令；kill 指令；特攻 指令」，例如「幫眾 = 開打 fs；kill kss；特攻 pss」。怪名只要包含在怪的名字裡就算（中文或英文 ID 都可以，用、分隔可寫好幾隻），對到好幾行用最上面那行；只寫要換的項目，沒寫的照上面的設定；「特攻 -」＝這隻不放特攻；行尾加「；連開」＝這間醒著要打的都是連開的怪時，開打一隻、定到（被你攻了個措手不及）或連擊放出來就開下一隻，全部開完等都昏了才補刀。打全體時用這間第一隻要打的怪。留白＝都照上面的設定', type: 'text', multiline: true, default: '' },
   { key: 'buffRules', group: 'fight', label: '戰前加強技能', hint: '一行一組「狀態名稱 = 技能指令」，例如「天邪心法 = ep」。首次開打前用 stat 確認並記住剩餘秒數，有效期間不重查，到期或達補放門檻才再查；狀態消失才補放；戰鬥中、被怪攻擊時不施放。可填多行，每行一個技能指令或別名，不用 ; 或 @等待。留白＝關閉，完整與只下 fight 模式都適用', type: 'text', multiline: true, default: '', advise: s => parseBuffRules(s.buffRules).bad.length > 0, problems: s => parseBuffRules(s.buffRules).bad },
   { key: 'buffRefreshSec', group: 'fight', label: '加強狀態剩幾秒就補放', hint: '0＝狀態消失才補放；只在開打前檢查，戰鬥中到期不補放', type: 'number', default: 0, min: 0, max: 600 },
-  { key: 'reactMinMs', group: 'fight', row: 'react', label: '看完房間到開打（毫秒）最短', hint: '看到房間裡有怪（l 或抵達描述）後，等這麼久才下開打的指令，像人的反應時間；完整與只下 fight 模式都用，走路、補刀不受影響', type: 'number', default: 800, min: 0, max: 5000 },
+  { key: 'reactMinMs', group: 'fight', row: 'react', label: '看完房間到開打（毫秒）最短', hint: '看到房間裡有怪（l 或抵達描述）後，等這麼久才下開打的指令，像人的反應時間；完整與只下 fight 模式都用，重看房間後的補刀也會等；走路不受影響', type: 'number', default: 800, min: 0, max: 5000 },
   { key: 'reactMaxMs', group: 'fight', row: 'react', label: '最長（毫秒）', hint: '每次在最短與最長之間隨機；0～0＝不等', type: 'number', default: 1500, min: 0, max: 5000 },
   { key: 'fightTimeoutSec', group: 'fight', label: '等怪倒下最久（秒）', hint: '逾時就用 l 看一眼', type: 'number', default: 60, min: 5, max: 600 },
   { key: 'endKeywords', group: 'fight', label: '怪倒下的字', hint: '用、分隔', type: 'text', default: '一動也不動了、死了' },
@@ -261,7 +261,7 @@ function fightFlow(s) {
     if (loot) warns.push('「怪昏迷了就補打死再撿屍」關掉時怪不會死、沒有屍體，「撿屍的指令」只會白送，可以清空');
   } else if (s.finishAfterAll === 'on') {
     mobs.forEach(n => rows.push({ label: label(n), steps: [open, { text: '昏倒，先不補刀' }] }));
-    mobs.forEach(n => rows.push({ label: `補刀 ${label(n)}`, steps: [...wait, { cmd: `${finisher} 順位` }, { text: '死了' }, ...afterKill] }));
+    mobs.forEach(n => rows.push({ label: `補刀 ${label(n)}`, steps: [{ cmd: `${finisher} 順位` }, { text: '死了' }, ...afterKill] }));
   } else {
     mobs.forEach(n => rows.push({ label: label(n), steps: [open, { text: '昏倒' }, ...wait, { cmd: `${finisher} 順位` }, { text: '死了' }, ...afterKill] }));
   }
@@ -639,6 +639,8 @@ function create(deps) {
     logLines.push(`${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())} ${where || '-'} ${event}${text ? ' ' + text : ''}`);
     if (logLines.length > LOG_MAX) logLines.shift();
   };
+  // 巡怪自己停下來等的時間：超過 0 才記一行「等待 X 秒（為什麼）」
+  const recordWait = (ms, why) => { if (ms > 0) record(deps.room?.() ?? '-', '等待', `${(ms / 1000).toFixed(1)} 秒（${why}）`); };
   const lookText = info => `看到 ${info.monsters.length ? info.monsters.map(mob => `${mob.full}${mob.state ? `<${mob.state}>` : ''}${state.mobs.includes(mob.full) ? '✓' : ''}`).join('、') : '沒有怪'}；別人 ${info.people.length} 位；出口 ${info.exits.length}`;
 
   const skippedNote = list => {
@@ -1032,8 +1034,9 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
         lootChain = (async () => {
           if (previous) await previous;
           for (const [i, part] of all.entries()) {
-            if (i > 0) for (let t = 0; t < LOOT_PART_TICKS; t += 1) { await sleepTick(); if (state !== token) return; }
-            if (deps.busy?.() && !(await notBusy(token))) return;
+            // 整間都打昏了再補刀：同一個指令連送（gc;gc;gc）不另外等，前一段不一樣（例如 edf 運氣會讓角色忙碌）才等忙碌亮起來
+            if (i > 0 && !(finishAfterAll() && part === all[i - 1])) for (let t = 0; t < LOOT_PART_TICKS; t += 1) { await sleepTick(); if (state !== token) return; }
+            if (deps.busy?.() && !(await notBusy(token, undefined, `撿屍 ${part} 前等不忙碌`))) return;
             if (i === all.length - 1) { if (!deps.send(part, () => { sent.done = true; })) sent.done = true; break; }
             await new Promise(resolve => { if (!deps.send(part, resolve)) resolve(); });
             if (state !== token) return;
@@ -1063,13 +1066,18 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     // 撿屍送完再離開：等指令（或巨集）送完；好幾隻打你的房間再等一下遊戲的回應。被拒（還在打）回 false，由呼叫端重看房間再撿
     const lootSettled = async () => {
       const sent = lastLoot;
-      for (let waited = 0; !(sent.done && !deps.macroRunning()) && waited < CORPSE_WAIT_TICKS; waited += 1) {
+      let waited = 0;
+      for (; !(sent.done && !deps.macroRunning()) && waited < CORPSE_WAIT_TICKS; waited += 1) {
         await sleepTick();
         if (state !== token) return null;
       }
-      if (sent.any && state.hostile > 1) for (let i = 0; i < LOOT_REPLY_TICKS; i += 1) {
-        await sleepTick();
-        if (state !== token) return null;
+      recordWait(waited * TICK_MS, '等撿屍指令送完');
+      if (sent.any && state.hostile > 1) {
+        for (let i = 0; i < LOOT_REPLY_TICKS; i += 1) {
+          await sleepTick();
+          if (state !== token) return null;
+        }
+        recordWait(LOOT_REPLY_TICKS * TICK_MS, '好幾隻打你，看撿屍會不會被拒');
       }
       return !state.lootRefused || lootRetries >= MAX_STUCK;
     };
@@ -1087,10 +1095,12 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
         await new Promise(resolve => { if (!deps.send(part, resolve)) resolve(); });
         if (state !== token) return false;
       }
-      for (let t = 0; t < PER_KILL_SETTLE_TICKS || deps.triggerBusy?.() || deps.macroRunning(); t += 1) {
+      let settled = 0;
+      for (; settled < PER_KILL_SETTLE_TICKS || deps.triggerBusy?.() || deps.macroRunning(); settled += 1) {
         await sleepTick();
         if (state !== token) return false;
       }
+      recordWait(settled * TICK_MS, '每隻打死後的指令送完，等遊戲回應和觸發');
       return true;
     };
     const giveUp = async why => {
@@ -1281,7 +1291,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
         }
         downs += 1;
       }
-      if (!(await notBusy(token, epoch))) return;
+      if (!(await notBusy(token, epoch, '怪倒下後等不忙碌'))) return;
       loot += 1;
       if (state.settings.loadMaxPercent > 0) state.loadFought = true;
       // 聽到的「想殺死你」比倒下的多（或有別的名字打你）＝可能還有別隻在打你：先 l 看，沒有 <戰鬥中> 的才撿屍；否則照舊馬上撿屍
@@ -1361,12 +1371,16 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     return state.statusAbandons === epoch;
   }
   // 角色忙碌（狀態欄「忙碌」或忙碌冷卻條在跑）就等到不忙；巡怪停了或換了一次回 false
-  async function notBusy(token, epoch) {
+  // why：有填就把等了多久記進巡怪紀錄（沒等就不記）
+  async function notBusy(token, epoch, why) {
     if (!(await holdGate(token, epoch))) return false;
+    let ticks = 0;
     while (deps.busy?.()) {
       await sleepTick();
+      ticks += 1;
       if (state !== token) return false;
     }
+    if (why) recordWait(ticks * TICK_MS, why);
     return true;
   }
 
@@ -1521,8 +1535,9 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
   const finishWait = async token => {
     const epoch = state.statusAbandons;
     const { finishDelayMinSec: min, finishDelayMaxSec: max } = state.settings;
-    const ms = (min + random() * (max - min)) * 1000;
-    if (ms > 0) await new Promise(resolve => setTimeout(resolve, ms));
+    // 整間都打昏了再補刀：昏的一隻接一隻補，不等
+    const ms = finishAfterAll() ? 0 : (min + random() * (max - min)) * 1000;
+    if (ms > 0) { recordWait(ms, '補刀前等待'); await new Promise(resolve => setTimeout(resolve, ms)); }
     return state === token && await holdGate(token, epoch);
   };
   // 看完房間到開打的反應時間（reactMinMs～reactMaxMs 隨機，毫秒）；0 就不等
@@ -1532,7 +1547,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
   };
   const reactWait = async token => {
     const ms = reactMs();
-    if (ms > 0) await new Promise(resolve => setTimeout(resolve, ms));
+    if (ms > 0) { recordWait(ms, '看完房間到開打'); await new Promise(resolve => setTimeout(resolve, ms)); }
     return state === token;
   };
   const endFight = fight => {
@@ -2711,14 +2726,16 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     const sent = { done: false };
     if (!deps.send(hit.command, () => { sent.done = true; })) return;
     record(here, '習慣指令', `${hit.command}（${when}）`);
-    for (let waited = 0; !sent.done && waited < CORPSE_WAIT_TICKS; waited += 1) {
+    let waited = 0;
+    for (; !sent.done && waited < CORPSE_WAIT_TICKS; waited += 1) {
       await sleepTick();
       if (state !== token) return;
     }
-    for (let waited = 0; waited < ARRIVAL_QUIET_TICKS; waited += 1) {
+    for (let quiet = 0; quiet < ARRIVAL_QUIET_TICKS; quiet += 1) {
       await sleepTick();
       if (state !== token) return;
     }
+    recordWait((waited + ARRIVAL_QUIET_TICKS) * TICK_MS, `送出習慣的 ${hit.command} 後等回應`);
   }
   // ---- 擬人化的失誤：打錯字、故意走錯路（humanize 開著、不是掃描才作用；機率 0＝不作用）----
   // 打錯字：把指令最後一個字母重複一次（ee、ll、fingerr：不是任何方向或常用指令，遊戲回「什麼﹖」）；只用在走路、l、finger，戰鬥與補氣的指令不打錯
