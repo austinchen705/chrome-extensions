@@ -2132,21 +2132,39 @@ function updateHints() {
 document.addEventListener('change', updateHints);
 document.addEventListener('input', updateHints);
 
-// 悟招圖（move-arts.js 抓的、存在 moveArts）：列表、刪除、匯出成檔、匯入合併（已有的招跳過）
+// 悟招圖：列表是自己的（move-arts.js 抓的或匯入的，存在 moveArts）加上內建的（move-arts-data.js，同一招以自己的為準）；
+// 自己的可以刪，內建的不行；點招名展開那張圖。匯出、匯入只處理自己的。
 function moveArtMessage(text, level) { $('moveArtMsg').textContent = text; markLevel($('moveArtMsg'), level); }
+function moveArtPicture(entry) {
+  const colors = globalThis.CatworldMoveFx?.ART_COLOR ?? {};
+  return element('pre', { className: 'move-art-pic' }, ...entry.lines.map(line =>
+    element('div', {}, ...line.map(([text, code]) => element('span', { textContent: text, style: `color:${colors[code] ?? '#e5e5e5'}` })))));
+}
 async function showMoveArts() {
   const { moveArts } = await chrome.storage.local.get('moveArts');
-  const entries = Object.entries(moveArts ?? {});
-  $('moveArtCount').textContent = `已存 ${entries.length} 招`;
-  $('moveArtExport').disabled = !entries.length;
-  $('moveArtList').replaceChildren(...entries.map(([key, entry]) => element('div', { className: 'row-line', style: 'display:flex;gap:6px;align-items:center' },
-    element('span', { textContent: `${entry.skill}／${entry.move}`, style: 'flex:1' }),
-    element('button', { type: 'button', textContent: '刪除', onclick: async () => {
-      const current = (await chrome.storage.local.get('moveArts')).moveArts ?? {};
-      delete current[key];
-      await chrome.storage.local.set({ moveArts: current });
-      showMoveArts();
-    } }))));
+  const own = Object.entries(moveArts ?? {});
+  const builtin = Object.entries(globalThis.CatworldMoveArtsData ?? {}).filter(([key]) => !moveArts?.[key]);
+  $('moveArtCount').textContent = `共 ${own.length + builtin.length} 招（內建 ${builtin.length}、自己的 ${own.length}）`;
+  $('moveArtExport').disabled = !own.length;
+  const row = (key, entry, mine) => {
+    const name = element('span', { textContent: `${entry.skill}／${entry.move}`, title: '點一下看圖', style: 'flex:1;cursor:pointer;text-decoration:underline dotted' });
+    const head = element('div', { style: 'display:flex;gap:6px;align-items:center' }, name,
+      mine
+        ? element('button', { type: 'button', textContent: '刪除', onclick: async () => {
+          const current = (await chrome.storage.local.get('moveArts')).moveArts ?? {};
+          delete current[key];
+          await chrome.storage.local.set({ moveArts: current });
+          showMoveArts();
+        } })
+        : element('span', { className: 'hint tight', textContent: '內建' }));
+    const box = element('div', { className: 'row-line' }, head);
+    name.addEventListener('click', () => {
+      const open = box.querySelector('.move-art-pic');
+      if (open) open.remove(); else box.append(moveArtPicture(entry));
+    });
+    return box;
+  };
+  $('moveArtList').replaceChildren(...own.map(([key, entry]) => row(key, entry, true)), ...builtin.map(([key, entry]) => row(key, entry, false)));
 }
 $('moveArtExport').addEventListener('click', async () => {
   try {
