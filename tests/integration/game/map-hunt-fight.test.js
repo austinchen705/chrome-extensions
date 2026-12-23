@@ -3844,3 +3844,218 @@ ui('per-kill command: the next monster is opened only after the trigger it set o
     page.close();
   }
 });
+
+// 連開（依怪指定指令那一行寫「連開」）：同一間要打的都是連開的怪時，開打一隻、定到（「被你攻了個措手不及」）或連擊放出來（冷卻條重新跑）就開下一隻，
+// 全部開完等都昏了才一隻一隻補刀；沒寫連開照舊一隻打到昏再打下一隻
+const STUN = '結果他被你攻了個措手不及！(75.51%)';
+const chainPage = async (mobCommands, extra = {}) => {
+  const page = await boot({ scale: SCALE });
+  page.store.mapMonsters = mobsAt('c');
+  page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 60, mobCommands, ...extra };
+  return page;
+};
+
+ui('chain open: a stun on the first opens the second, then the third; no finishing kill until all are down', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；連開');
+  try {
+    const looks = { c: { lines: mobsLines(3) } };
+    const game = world(page, { at: 'a', looks, script: command => {
+      if (command === 'fs 1' || command === 'fs 2') { say(page, '你使出白蓮鞭法「封蓮訣」，連遞數個虛招企圖擾亂測試怪的攻勢，'); say(page, STUN); return true; }
+      if (command === 'fs 3') { say(page, '你對著測試怪說道：領教高招！'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 3') === 1, 6000), game.log.join('|'));
+    assert.equal(countOf(game, 'fs 2'), 1);
+    assert.equal(game.log.filter(command => /^kill/.test(command)).length, 0, 'no finishing kill while they are still up');
+    assert.match(await huntLog(page), /連開 定到，開下一隻/);
+    looks.c.lines = [KNOCKED_LINE, KNOCKED_LINE, KNOCKED_LINE];
+    say(page, '測試怪腳下一個不穩，跌在地上一動也不動了。');
+    assert.ok(await waitFor(() => game.log.some(command => /^kill \d/.test(command)), 8000), `finishing starts once all are down: ${game.log.join('|')}`);
+    assert.ok(game.log.indexOf('fs 3') < game.log.findIndex(command => /^kill \d/.test(command)));
+  } finally {
+    page.close();
+  }
+});
+
+ui('chain open: the monster stunning you (你被他攻了…) does not open the next one', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；連開');
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script: command => {
+      if (command === 'fs 1') { say(page, '測試怪使出白蓮鞭法「封蓮訣」，連遞數個虛招企圖擾亂你的攻勢，'); say(page, '結果你被他攻了個措手不及！(20.77%)'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 1') === 1, 4000), game.log.join('|'));
+    await sleep(1500);
+    assert.equal(countOf(game, 'fs 2'), 0, game.log.join('|'));
+  } finally {
+    page.close();
+  }
+});
+
+ui('chain open: the combo firing (the #perform bar starts after it was stopped) opens the next one; a bar already running does not', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；連開', { specialIntervalSec: 1 });
+  try {
+    const bar = performBar(page);
+    bar.running = true;
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script: command => {
+      if (command === 'fs 1') { say(page, '你對著測試怪說道：領教高招！'); return true; }
+      if (command === 'pt') { bar.running = true; return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 1') === 1, 4000), game.log.join('|'));
+    await sleep(800);
+    assert.equal(countOf(game, 'fs 2'), 0, 'the bar was already running when fs 1 went out');
+    bar.running = false;
+    assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 4000), `the special goes out once the bar stops: ${game.log.join('|')}`);
+    assert.ok(await waitFor(() => countOf(game, 'fs 2') === 1, 3000), `the bar starting again opens the next one: ${game.log.join('|')}`);
+    assert.match(await huntLog(page), /連開 連擊放出來，開下一隻/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('chain open: without 連開 a stun does not open the next monster (one at a time as before)', async () => {
+  const page = await chainPage('測試怪 = 開打 fs');
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script: command => {
+      if (command === 'fs 1') { say(page, STUN); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 1') === 1, 4000), game.log.join('|'));
+    await sleep(1500);
+    assert.equal(countOf(game, 'fs 2'), 0);
+    assert.doesNotMatch(await huntLog(page), /連開/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('chain open: when a chained opener hits nothing (你想攻擊誰) the chain stops, the room is looked at again and fought normally, no endless wait', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；連開');
+  try {
+    const looks = { c: { lines: mobsLines(2) } };
+    let looksAfter = 0;
+    const game = world(page, { at: 'a', looks, script: command => {
+      if (command === 'fs 1') { say(page, STUN); return true; }
+      if (command === 'fs 2') { say(page, '你想攻擊誰？'); looks.c.lines = mobsLines(1); return true; }
+      if (command === 'l' && game.log.includes('fs 2')) looksAfter += 1;
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 2') === 1, 6000), game.log.join('|'));
+    assert.ok(await waitFor(() => looksAfter >= 1, 4000), `it looks again after the miss: ${game.log.join('|')}`);
+    assert.match(await huntLog(page), /連開 順位沒有東西/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('chain open: after a stun the bar of that same combo starting late does not open the third monster at once', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；連開');
+  try {
+    const bar = performBar(page);
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(3) } }, script: command => {
+      if (command === 'fs 1') { say(page, STUN); setTimeout(() => { bar.running = true; }, 150); return true; }
+      if (command === 'fs 2') { say(page, '你對著測試怪說道：領教高招！'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 2') === 1, 6000), game.log.join('|'));
+    await sleep(1200);
+    assert.equal(countOf(game, "fs 3"), 0, game.log.join("|") + await huntLog(page));
+  } finally {
+    page.close();
+  }
+});
+
+// 投降、解毒之後被定住的怪標 <忙碌中>，但已經沒在打你：特攻回「只能在戰鬥中使用」就不再當成被圍攻，改開打牠（使用者貼的真實輸出）
+ui('siege: a <忙碌中> monster that is not fighting you (the special says 只能在戰鬥中使用) is fought instead of waited on forever', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 1 };
+    const game = world(page, { at: 'a', looks: { c: { lines: ['  ※測試怪(test mob) <忙碌中> [fight][kill]', MOB_LINE] } }, script: command => {
+      if (command === 'pt') { say(page, '「飛燕十八擊」只能在戰鬥中使用。'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 6000), game.log.join('|'));
+    assert.ok(await waitFor(() => game.log.some(command => /^fight \d/.test(command)), 8000), `it fights instead of waiting: ${game.log.join('|')}`);
+  } finally {
+    page.close();
+  }
+});
+
+// 連開開過怪之後（兩次開打之間沒有正在打的那一場）中毒：還是算在戰鬥中，先投降、投降成功才送狀態指令，之後重看房間，不再接著開下一隻
+ui('chain open: poison between two chained openers still surrenders first, then cures, and the chain does not go on', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = 戰鬥中 ep', surrenderCommand: 'sr', specialCommand: 'pt', specialIntervalSec: 60, mobCommands: '測試怪 = 開打 fs；連開' });
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(3) } }, script: (command, { say: tell }) => {
+      if (command === 'fs 1') { setStatus(page, POISONED); tell(STUN); return true; }
+      if (command === 'sr') { tell('你說道：「不打了，不打了，我投降....。」'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 1, 6000), game.log.join('|'));
+    assert.ok(game.log.indexOf('sr') >= 0 && game.log.indexOf('sr') < game.log.indexOf('ep'), `surrender before the cure: ${game.log.join('|')}`);
+    assert.ok(game.log.indexOf('fs 2') === -1 || game.log.indexOf('fs 2') > game.log.indexOf('ep'), `no next opener while poisoned: ${game.log.join('|')}`);
+  } finally {
+    page.close();
+  }
+});
+
+// 投降解毒後重看房間，看到的還是投降前的 <戰鬥中>（l 在投降前就送出）：特攻回「只能在戰鬥中使用」就重看房間，不等到逾時
+ui('siege: right after a surrender, a stale <戰鬥中> look whose special says 只能在戰鬥中使用 is looked at again at once', async () => {
+  const page = await statusPage('正常', { statusRules: '龍涎毒 = 戰鬥中 ep', surrenderCommand: 'sr', specialCommand: 'pt', specialIntervalSec: 1, fightTimeoutSec: 60 });
+  try {
+    let stale = 0;
+    const lines = { c: { lines: mobsLines(1) } };
+    const game = world(page, { at: 'a', looks: lines, script: (command, { say: tell }) => {
+      if (/^fight /.test(command) && !stale) { setStatus(page, POISONED); tell(ENGAGE_LINE); return true; }
+      if (command === 'sr') { stale = 1; lines.c.lines = ['  ※測試怪(test mob) <戰鬥中> [fight][kill]']; tell('你說道：「不打了，不打了，我投降....。」'); return true; }
+      if (command === 'ep') { setStatus(page, '正常'); return true; }
+      if (command === 'pt' && stale) { stale = 2; lines.c.lines = ['  ※測試怪(test mob) <忙碌中> [fight][kill]']; tell('「飛燕十八擊」只能在戰鬥中使用。'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => stale === 2, 8000), game.log.join('|'));
+    const at = game.log.length;
+    assert.ok(await waitFor(() => game.log.slice(at).some(command => /^fight \d/.test(command)), 2000), `fights again soon after the refused special: ${game.log.join('|')}`);
+  } finally {
+    page.close();
+  }
+});
+
+// 巡怪以為沒在打（兩場之間）就送了解毒，遊戲回「戰鬥中運功驅毒？找死嗎？」：其實還在打，改成先投降、投降成功再送一次
+ui('status rules: a cure refused with 戰鬥中…找死嗎 surrenders first, then sends the cure again', async () => {
+  const page = await statusPage(POISONED, { statusRules: '龍涎毒 = 戰鬥中 ep', surrenderCommand: 'sr' });
+  try {
+    let refused = 0;
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(1) } }, script: (command, { say: tell }) => {
+      if (command === 'ep' && !refused) { refused = 1; tell('戰鬥中運功驅毒？找死嗎？'); return true; }
+      if (command === 'sr') { tell('你說道：「不打了，不打了，我投降....。」'); return true; }
+      if (command === 'ep') { setStatus(page, '正常'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'ep') === 2, 6000), game.log.join('|'));
+    const sr = game.log.indexOf('sr');
+    assert.ok(sr > game.log.indexOf('ep') && sr < game.log.lastIndexOf('ep'), `surrender between the refused cure and the retry: ${game.log.join('|')}`);
+  } finally {
+    page.close();
+  }
+});

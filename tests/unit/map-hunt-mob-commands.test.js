@@ -29,3 +29,13 @@ test('mobCommandsFor: a name contained in the full name matches (Chinese or the 
   assert.equal(mobCommandsFor(rules, '丐幫 幫眾(beggar)').fight, 'b');
   assert.equal(mobCommandsFor(rules, '測試怪(test mob)'), null);
 });
+
+test('parseMobCommands: 連開 at the end of a line is a flag, not part of the special; a line with only 連開 is fine', () => {
+  const { rules, bad } = parseMobCommands('幫眾 = 開打 fp；kill kp；特攻 pss；連開\n嘍囉 = 連開\n老頭 = 開打 fs');
+  assert.deepEqual(bad, []);
+  assert.deepEqual(rules.map(({ names, fight, special, chain }) => ({ names, fight, special, chain })), [
+    { names: ['幫眾'], fight: 'fp', special: 'pss', chain: true },
+    { names: ['嘍囉'], fight: undefined, special: undefined, chain: true },
+    { names: ['老頭'], fight: 'fs', special: undefined, chain: undefined },
+  ]);
+});
