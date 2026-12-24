@@ -900,6 +900,7 @@ const APPRAISE_FIELDS = {
   oldmanTrip: 'appraiseOldmanTrip', oldmanBack: 'appraiseOldmanBack',
   barleyTrip: 'appraiseBarleyTrip', barleyBack: 'appraiseBarleyBack',
   identifyTrip: 'appraiseIdentifyTrip', identifyBack: 'appraiseIdentifyBack',
+  repairTrip: 'appraiseRepairTrip', repairCommand: 'appraiseRepairCommand', repairBack: 'appraiseRepairBack',
   altTrip: 'appraiseAltTrip', altBack: 'appraiseAltBack',
   sellTrip: 'appraiseSellTrip', sellBack: 'appraiseSellBack',
 };

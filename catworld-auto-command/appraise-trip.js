@@ -17,6 +17,9 @@ const DEFAULTS = {
   altBack: '',
   sellTrip: 'run 2e',
   sellBack: 'run 2w',
+  repairTrip: '', // 修理：waiter 走到修理師；三欄都空白＝不修理
+  repairCommand: '', // 修理的指令（可以用 ; 寫好幾個）
+  repairBack: '', // 修理師走回 waiter
 };
 const BARLEY_ID = 'roasted barley';
 const BARLEY_ROOM = '龍門客棧'; // 去程走到後房名行是「龍門客棧 - 」
@@ -50,6 +53,9 @@ function normalizeSettings(raw) {
   }));
 }
 
+// 修理：修理的三欄有任何一欄有填才去
+const repairOn = settings => Boolean(settings.repairTrip || settings.repairCommand || settings.repairBack);
+
 // 一段路線（用 ; 分段）要走幾步：只算以 run 開頭的段落，後面每個空白分開的 token 是一步，開頭的數字是步數（5n＝5，沒數字＝1）；push、identify 等不算
 function routeSteps(command) {
   return String(command ?? '').split(';').map(segment => segment.trim()).filter(segment => /^run\s/.test(segment))
@@ -76,6 +82,11 @@ function helpSteps(rawSettings, context = {}) {
   walk('有無名裝備：走到高級鑑定師', settings.identifyTrip);
   say('路線最後鑑定身上全部無名裝備', 'identify all');
   walk('走回 waiter', settings.identifyBack);
+  if (repairOn(settings)) {
+    walk('修理裝備（每趟都修，沒有無名裝備也修）：走到修理師', settings.repairTrip);
+    say('修理（不判斷成不成功，遊戲回應寫進紀錄）', settings.repairCommand || '（沒填修理的指令）');
+    walk('走回 waiter', settings.repairBack);
+  }
   walk('有無名物品、身上沒有糌粑：走到龍門客棧', settings.barleyTrip);
   say('買糌粑', 'buy 6');
   walk('走回 waiter', settings.barleyBack);
@@ -402,6 +413,7 @@ function create(deps) {
     const equipment = unknownEquipment(inventory).length;
     let identified = 0;
     if (equipment) identified = await identifyEquipment(settings, origin, token);
+    const repaired = repairOn(settings) ? await repairGear(settings, origin, token) : null;
     if (count) {
       if (!hasBarley(inventory)) await buyBarley(settings, origin, token);
       await appraiseObjects(settings, origin, count, token);
@@ -410,6 +422,7 @@ function create(deps) {
     state = null;
     const parts = [];
     if (equipment) parts.push(`鑑定出 ${identified} 件裝備`);
+    if (repaired !== null) parts.push(`修理：${repaired || '沒有回應'}`);
     if (count) parts.push(`鑑定了 ${results.length} 件：${results.map(result => result.name).join('、')}`);
     if (done.stashed) parts.push(`放進袋子 ${done.stashed} 件`);
     if (done.given) parts.push(`給小號 ${done.given} 件`);
@@ -429,6 +442,20 @@ function create(deps) {
     await route(settings.identifyBack, token);
     await checkOrigin(origin, token);
     return found;
+  }
+
+  // 修理：waiter 走到修理師 → 送修理的指令（沒看過失敗的樣子，只等輸出靜止，不判斷成不成功）→ 走回 waiter；回傳遊戲回應的第一行
+  async function repairGear(settings, origin, token) {
+    if (settings.repairTrip) { say('走到修理師'); await route(settings.repairTrip, token); }
+    let reply = '';
+    if (settings.repairCommand) {
+      say('修理');
+      reply = firstLine(await route(settings.repairCommand, token));
+      say(`修理：${reply || '沒有回應'}`);
+    }
+    if (settings.repairBack) { say('回 waiter'); await route(settings.repairBack, token); }
+    if (settings.repairTrip || settings.repairBack) await checkOrigin(origin, token);
+    return reply;
   }
 
   // 龍門客棧：去程後房名要出現「龍門客棧」才送 buy 6，等「你買下一份糌粑」；回程

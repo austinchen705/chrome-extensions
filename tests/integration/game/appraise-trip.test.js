@@ -32,7 +32,11 @@ const ALT_TRIP = 'run 3n';
 const ALT_BACK = 'run 3s';
 const SELL_TRIP = 'run 2e';
 const SELL_BACK = 'run 2w';
-const SELL_ALL = [SELL_TRIP, 'sell all', SELL_BACK]; // 走到商人、送一次 sell all、走回 waiter
+const SELL_ALL = [SELL_TRIP, 'sell all', SELL_BACK];
+const REPAIR_TRIP = 'run 4n';
+const REPAIR_BACK = 'run 4s';
+const REPAIR = 'repair all';
+const REPAIR_SETTINGS = { 'appraiseSettings@小明': { repairTrip: REPAIR_TRIP, repairCommand: REPAIR, repairBack: REPAIR_BACK } }; // 走到商人、送一次 sell all、走回 waiter
 const NUM = ['', '一', '二', '三', '四', '五'];
 const PRIZES = ['奶茶兔吊飾', '黃銅鑄模', '惡龍筋', '照妖鏡', '海龍皮'];
 
@@ -128,6 +132,14 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
       hit.n -= 1;
       if (!hit.n) game.bag.splice(game.bag.indexOf(hit), 1);
       say(verb === 'give' ? `你給小號一件${hit.name}。` : `你把${hit.name}賣掉，獲得了三十五兩銀子。`);
+    } else if (command === REPAIR_TRIP) {
+      game.at = 'smith';
+      say('你走到鐵匠旁邊。');
+    } else if (command === REPAIR) {
+      say('鐵匠幫你把身上的裝備都修好了。');
+    } else if (command === REPAIR_BACK) {
+      game.at = returnTo;
+      say('你回到了 waiter。');
     } else if (command === PUSH) {
       say('你推了推牆壁。');
     } else if (command === BACK) {
@@ -170,6 +182,30 @@ ui('appraise: with nothing unknown in the bag it skips the appraisal and goes st
     assert.ok(await waitFor(() => /賣 1 件/.test(text(page))), text(page));
     assert.deepEqual(game.log, ['i', 'i', ...SELL_ALL]);
     assert.equal(alerts(page).length, 0);
+  } finally { page.close(); }
+});
+
+ui('appraise: with the repair fields set it walks to the repairer after the identifier, repairs, walks back to waiter, even with no unknown equipment', async () => {
+  for (const equip of [1, 0]) {
+    const { page, game } = await appraisePage({ count: 0, equip, map: true }, REPAIR_SETTINGS);
+    try {
+      press(page);
+      assert.ok(await waitFor(() => /修理：鐵匠幫你把身上的裝備都修好了/.test(text(page)), 6000), text(page));
+      const repairAt = game.log.indexOf(REPAIR_TRIP);
+      assert.deepEqual(game.log.slice(repairAt, repairAt + 3), [REPAIR_TRIP, REPAIR, REPAIR_BACK], game.log.join(','));
+      if (equip) assert.ok(game.log.indexOf(IDENTIFY_BACK) < repairAt, 'after the identifier is back at waiter');
+      else assert.ok(!game.log.includes(IDENTIFY_ALL), 'no identify without unknown equipment');
+      assert.equal(alerts(page).length, 0);
+    } finally { page.close(); }
+  }
+});
+
+ui('appraise: with the repair fields empty (the default) nothing is repaired', async () => {
+  const { page, game } = await appraisePage({ count: 0 });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page))), text(page));
+    assert.ok(!game.log.some(command => [REPAIR_TRIP, REPAIR, REPAIR_BACK].includes(command)), game.log.join(','));
   } finally { page.close(); }
 });
 

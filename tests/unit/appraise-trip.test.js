@@ -163,3 +163,12 @@ test('helpSteps: says where each setting lives: routes in 去鑑定, alt ID and 
   assert.match(text(defaultHelp({ healMode: 'rest' })), /「補氣與安全」的「休息時送的指令」/);
   assert.match(text(defaultHelp()), /沒設小號（到「地圖巡怪」→「負重與自動整理」填「小號的英文 ID」）/);
 });
+
+test('helpSteps and normalizeSettings: the repair fields are blank by default (no repair step); filled, the repair walk, command and walk back are listed', () => {
+  assert.equal(A.DEFAULTS.repairTrip, '');
+  assert.ok(!defaultHelp().some(step => /修理/.test(step.text)));
+  const steps = A.helpSteps(A.normalizeSettings({ repairTrip: ' run 4n ', repairCommand: 'repair all', repairBack: 'run 4s' }), { altId: '', giveIds: [], healMode: 'eat', healCommand: '' });
+  assert.equal(stepOf(steps, 'run 4n').qi, 12);
+  assert.ok(stepOf(steps, 'repair all'));
+  assert.equal(stepOf(steps, 'run 4s').steps, 4);
+});
