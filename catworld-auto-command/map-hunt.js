@@ -705,6 +705,15 @@ function create(deps) {
     state.wrong = 0;
     state.phase = 'plan';
     // 掃描時「試不出路」只是從這裡找不到出口通往目標（第二輪再試），不算連續走不到
+    // 跨區巡怪：這一區連續走不到就放棄這一區剩下的目標，照一輪巡完的流程換到下一區（最後一區就照常回第一區、待命），不停止
+    if (state.skips >= MAX_SKIPS && !state.scan && state.chain) {
+      const rest = [...state.targets];
+      rest.forEach(room => state.skipped.push({ key: room, why: '這一區走不過去，換下一區' }));
+      record(key, '放棄這一區', `連續 ${MAX_SKIPS} 次走不到目標房間${rest.length ? `，剩下 ${rest.join(' ')} 不打了` : ''}，照一輪巡完換區`);
+      state.targets.clear();
+      state.skips = 0;
+      return;
+    }
     if (state.skips >= MAX_SKIPS && !(state.scan && why === '試不出路')) finish(`連續 ${MAX_SKIPS} 次走不到目標房間，已停止（最後一間 ${key}）`, { alert: true });
   };
 
@@ -1001,7 +1010,9 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     const corpsesAtStart = first.corpses ?? 0;
     state.lootRefused = 0;
     state.buried = 0;
-    const seen = new Set(info.monsters.filter(awake).map(mob => mob.full));
+    // 這間打過的怪：只認自己開打過的（target）；打過你的另外看 state.attackers（「看起來X想殺死你」）。
+    // l 看到 <戰鬥中> 不算：可能是在打別人，別人打昏的怪會被搶補刀（使用者回報的真實情況：剛到時那位玩家還沒列在 l 裡）
+    const seen = new Set();
     let sieged = false; // 這間被圍攻過：之後先補刀、再打勾選的
     let siegeOpen = false; // 正在圍攻中（記過「被圍攻」、還沒記「全部打昏」）
     state.chainOpened = null;
@@ -1055,7 +1066,6 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       state.readTick = state.ticks;
       state.attacked = null; // 這份 l 已經看過誰在打你
       if (!again.seen) { if (counter) leave('讀不到房間'); else skipTarget(here, '讀不到房間'); return null; }
-      again.monsters.filter(awake).forEach(mob => seen.add(mob.full));
       return again;
     };
     const lookAgain = async () => {

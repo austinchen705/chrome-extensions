@@ -51,6 +51,8 @@ const {
   ALIAS_LIST,
   DOG_LINE,
   addOtherArea,
+  PERSON,
+  NOT_FOUND,
 } = require('../../helpers/map-hunt-world');
 
 // ---- 被圍攻：l 看到醒著、標 <戰鬥中> 的怪就不送 fight／kill，只放特攻等牠們倒下，全部昏了才一隻一隻補刀 ----
@@ -1177,6 +1179,29 @@ ui('fight: a knocked-out monster is not a target, and a room with only knocked-o
     click(page, '.hstart');
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
     assert.deepEqual(game.log, ['e', 'e', 'l', 'fight 2', 'gc'], 'the knocked-out one at 1 is never fought; the ticked one is the second monster line');
+  } finally {
+    page.close();
+  }
+});
+
+ui('finish: a monster fighting someone else in the room and then knocked out is not finished (not stolen)', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, finishKnockedOut: 'on' };
+    // 剛到時那位玩家還沒列在 l 裡（使用者的紀錄：別人 0 位），怪標 <戰鬥中> 是在打別人；之後被別人打昏
+    const room = { lines: [MOB_FIGHTING] };
+    let looks = 0;
+    const script = command => {
+      if (command === 'l' && (looks += 1) === 2) room.lines = [KNOCKED_LINE, PERSON('billweix', '愁雲')];
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: room }, fingers: { billweix: NOT_FOUND }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    await waitFor(() => /巡完了|略過/.test(huntText(page)), 6000);
+    await sleep(300);
+    assert.equal(game.log.some(command => /^(k|kill) /.test(command)), false, game.log.join(' | '));
   } finally {
     page.close();
   }

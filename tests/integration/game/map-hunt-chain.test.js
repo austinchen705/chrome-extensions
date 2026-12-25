@@ -35,6 +35,7 @@ const {
   chainSortScript,
   SORT_MOVES,
   trialOf,
+  mobsIn,
 } = require('../../helpers/map-hunt-world');
 
 ui('chain: it hunts the first area, walks to the next, hunts only that area\'s picks, goes back to the first and waits for the respawn there; the next round starts in the first area', async () => {
@@ -233,6 +234,23 @@ ui('chain: with prescan on, an area reached for the first time has its unscanned
     assert.equal(page.store.mapVisited['u/q']?.state, 'seen');
     assert.equal(game.log.slice(0, game.log.indexOf('go-u')).filter(command => command === 'l').length, 1, 'the first area was scanned before, so it is not scanned again');
     assert.ok(await waitFor(() => /到過 2 間/.test(huntText(page)), 6000), `the scanned rooms are not counted as visited: ${huntText(page)}`);
+    await page.ask({ type: 'STOP' });
+  } finally {
+    page.close();
+  }
+});
+
+ui('chain: three target rooms in a row that cannot be reached give up the rest of that area and move on to the next area instead of stopping', async () => {
+  const page = await chainPage({ settings: { loopRounds: 'off' } });
+  try {
+    page.store.mapMonsters = { ...page.store.mapMonsters, ...mobsIn(MOB, 'b', 'c', 'd') };
+    // 第一步 a → b 走不過去（石頭沒移開），t 的三間目標都走不到
+    const game = chainWorld(page, { moves: { ...MOVES, a: {}, p: { e: 'q' }, q: { w: 'p' } } });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes('go-u'), 20000), game.log.join(' | ') + '\n' + huntText(page));
+    const text = await huntLog(page);
+    assert.match(text, /放棄這一區 連續 3 次走不到目標房間/);
+    assert.doesNotMatch(text, /已停止（最後一間/);
     await page.ask({ type: 'STOP' });
   } finally {
     page.close();
