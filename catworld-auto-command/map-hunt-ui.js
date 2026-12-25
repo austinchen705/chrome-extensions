@@ -19,7 +19,7 @@ const pickedFor = (picks, area) => (Array.isArray(picks?.[area]) ? picks[area].f
 const mobsOfArea = (store, area) => [...new Set(globalThis.CatworldMapCollect.rows(store).filter(row => row.area === area).flatMap(row => row.mobs))]
   .sort((a, b) => a.localeCompare(b));
 
-// 在「巡怪」列加一顆「選怪」按鈕與它下面的勾選清單。deps：readStore（含內建的蒐集資料）、readPicks、writePicks、readNoFight、writeNoFight、relayout
+// 在「巡怪」列加一顆「選怪」按鈕與它下面的勾選清單。deps：readStore（含內建的蒐集資料）、readPicks、writePicks、readNoFight、writeNoFight、readBatch（依怪分批有沒有開）、relayout
 function attach(root, deps) {
   const line = root.querySelector('.hunt-line');
   const mini = line.querySelector('.mini');
@@ -40,7 +40,10 @@ function attach(root, deps) {
   box.append(label, body);
   line.after(box);
   let area = '';
-  let picked = [];
+  let picked = []; // 勾的先後：勾了加在最後、取消就拿掉；清單的顯示順序不變
+  let batched = false; // 「依怪分批」開著時，已勾的怪旁邊標第幾批（＝勾選的先後）
+  const batchMarks = new Map();
+  const showBatch = () => batchMarks.forEach((mark, name) => { mark.textContent = batched && picked.includes(name) ? ` 第 ${picked.indexOf(name) + 1} 批` : ''; });
   // 連續勾幾個時，寫入要一個接一個（各自先讀再寫，同時進行會互相蓋掉）
   let saving = Promise.resolve();
   const showCount = () => { button.textContent = picked.length ? `選怪（${picked.length}）` : '選怪'; };
@@ -52,6 +55,8 @@ function attach(root, deps) {
     const mobs = area ? mobsOfArea(store, area) : [];
     picked = pickedFor(await deps.readPicks(), area).filter(name => mobs.includes(name));
     const noFight = new Set(noFightList(await deps.readNoFight?.()));
+    batched = (await deps.readBatch?.()) === true;
+    batchMarks.clear();
     showCount();
     if (!mobs.length) {
       list.textContent = area ? '這個區域還沒有蒐集到怪（走過去、看到怪物行就會記下來）' : '讀不到目前的區域（地圖視窗沒有開，伺服器也還沒給位置）';
@@ -65,8 +70,9 @@ function attach(root, deps) {
       check.value = name;
       check.checked = picked.includes(name);
       check.addEventListener('change', async () => {
-        picked = mobs.filter(mob => (mob === name ? check.checked : picked.includes(mob)));
+        picked = check.checked ? [...picked.filter(mob => mob !== name), name] : picked.filter(mob => mob !== name);
         showCount();
+        showBatch();
         const mine = picked.slice();
         const where = area;
         saving = saving.then(async () => {
@@ -74,7 +80,10 @@ function attach(root, deps) {
           await deps.writePicks({ ...(saved && typeof saved === 'object' ? saved : {}), [where]: mine });
         }).catch(error => console.error('[catworld] 勾選存不進去', error));
       });
-      row.append(check, ` ${name}`);
+      const batchMark = document.createElement('span');
+      batchMark.className = 'hbatch';
+      batchMarks.set(name, batchMark);
+      row.append(check, ` ${name}`, batchMark);
       // 不能 fight 的標記：按鈕放在 label 外面，按了不會順便勾選
       const mark = document.createElement('button');
       mark.className = 'hnofight';
@@ -102,6 +111,7 @@ function attach(root, deps) {
       wrap.append(row, mark);
       return wrap;
     }));
+    showBatch();
     deps.relayout();
   }
   button.addEventListener('click', () => {

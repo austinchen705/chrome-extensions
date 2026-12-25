@@ -31,6 +31,10 @@ const {
   pinRandom,
   visitOrder,
   huntOnce,
+  batchHunt,
+  sortPage,
+  sortState,
+  sortScript,
   EAT_LOG,
   REST_LOG,
   jitterOf,
@@ -706,6 +710,59 @@ ui('command log: what I type and a game macro key I press during the hunt are lo
     for (const command of ['score', 'hp', 'sc', 'p1', 'p2']) assert.match(text, new RegExp(' 送出 ' + command + '（手動）'), command);
     assert.equal(text.match(/ 送出 p1（手動）/g).length, 1, 'a step is logged once, not by both the queue and the manual hook');
     await page.ask({ type: 'STOP' });
+  } finally {
+    page.close();
+  }
+});
+
+// ---- 擬人化＋整批排最短路線／依怪分批：抽籤以新的基準為準 ----
+// 擬人化紀錄裡「本輪：目標順序 …」那一行的內容（批與批之間用「｜」）
+const drawnOrder = text => text.match(/本輪：目標順序 ([^；]+)；/)[1];
+const lineSteps = (order, from, ids) => order.reduce(([at, total], id) => [id, total + Math.abs(ids.indexOf(id) - ids.indexOf(at))], [from, 0])[1];
+const LINE10 = ['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9'];
+
+ui('humanize with batch by mob: the draw happens inside each batch, so the order changes but never crosses a batch', async () => {
+  // n4 出發，A 在 n3、n6，B 在 n2、n8。r=0.8：A 抽到遠的 n6 再 n3，B 從 n3 出發抽到近的 n2 再 n8（共 12 步，在基準 n3→n6｜n8→n2 的 12 步內）
+  const run = await batchHunt({ a: ['n3', 'n6'], b: ['n2', 'n8'], settings: { batchByMob: 'on', humanize: 'on' }, random: 0.8 });
+  assert.equal(drawnOrder(run.text), 'n6→n3｜n2→n8');
+  const plain = await batchHunt({ a: ['n3', 'n6'], b: ['n2', 'n8'], settings: { batchByMob: 'on' }, random: 0.8 });
+  assert.match(plain.text, /路線 目標順序 n3→n6｜n8→n2（依怪分批）/, 'the plain batch order is a different one');
+  const [first, second] = drawnOrder(run.text).split('｜').map(part => part.split('→').sort());
+  assert.deepEqual([first, second], [['n3', 'n6'], ['n2', 'n8']], 'every batch holds only its own rooms');
+  const low = await batchHunt({ a: ['n3', 'n6'], b: ['n2', 'n8'], settings: { batchByMob: 'on', humanize: 'on' }, random: 0.1 });
+  assert.equal(drawnOrder(low.text), 'n3→n6｜n8→n2', 'a draw that takes the nearest each time is the batch order itself');
+});
+
+ui('humanize with shortest route: a draw within 120% of the shortest total is kept, one above it falls back to the shortest order', async () => {
+  // n4 出發，怪在 n2、n5、n9：最短 n2→n5→n9 共 9 步（上限 10.8）；r=0.1 每次抽最近的 n5→n2→n9 要 11 步，超過，改用最短順序
+  const over = await huntOnce({ map: lineWorld(LINE10), at: 'n4', targets: ['n2', 'n5', 'n9'], r: 0.1, settings: { shortestRoute: 'on' } });
+  assert.equal(drawnOrder(over.text), 'n2→n5→n9');
+  // n4 出發，怪在 n2、n3、n5、n6：最短 6 步；不同的抽籤會排出不同順序，但總步數都不超過 7.2 步
+  const orders = new Set();
+  for (const r of [0.1, 0.4, 0.7, 0.95]) {
+    const run = await huntOnce({ map: lineWorld(LINE10), at: 'n4', targets: ['n2', 'n3', 'n5', 'n6'], r, settings: { shortestRoute: 'on' } });
+    const order = drawnOrder(run.text).split('→');
+    assert.ok(lineSteps(order, 'n4', LINE10) <= 6 * 1.2, `r=${r}: ${order.join('→')} within the cap`);
+    orders.add(order.join('→'));
+  }
+  assert.ok(orders.size > 1, `different draws give different orders (${[...orders].join(' ')})`);
+});
+
+ui('humanize with shortest route: after a sort trip brings the player back somewhere else, the remaining targets are drawn again from there', async () => {
+  const page = await sortPage({ humanize: 'on', shortestRoute: 'on' });
+  try {
+    page.store.mapMonsters = mobsAt('n2', 'n5', 'n9');
+    pinRandom(page, 0.1);
+    // 第一間（n2）打完看負重超標去整理，回程把人送到 n8：剩下的 n5、n9 從 n8 重排是 n9→n5（沒重排的話會先走 3 步到 n5）
+    const game = world(page, { at: 'n4', ...lineWorld(LINE10), looks: Object.fromEntries(['n2', 'n5', 'n9'].map(room => [room, { lines: mobsLines(1) }])), script: sortScript(page, sortState({ backTo: 'n8' })) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 12000), huntText(page));
+    assert.ok(game.log.includes('back'), 'the sort trip happened');
+    const text = await huntLog(page);
+    assert.match(text, /本輪：目標順序 n2→n5→n9；/);
+    assert.match(text, /重排：目標順序 n9→n5\n/, 'drawn again from n8');
+    assert.deepEqual(visitOrder(text), ['n2', 'n9', 'n5']);
   } finally {
     page.close();
   }

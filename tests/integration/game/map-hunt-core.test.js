@@ -49,6 +49,15 @@ const {
   chainWorld,
   chainPage,
   characterKey,
+  lineWorld,
+  batchHunt,
+  BATCH_LINE,
+  huntOnce,
+  visitOrder,
+  sortPage,
+  sortState,
+  sortScript,
+  CORPSE_LINE,
 } = require('../../helpers/map-hunt-world');
 
 ui('hunt: walks to the room that has the chosen monster, looks at it, and is done when every target room was handled', async () => {
@@ -1226,5 +1235,205 @@ ui('hunt: a target whose cell has disappeared from the map window is not deferre
     assert.doesNotMatch(await huntLog(page), /地圖顯示有玩家/);
   } finally {
     page.close();
+  }
+});
+
+// ---- 整批排最短路線（shortestRoute）：n0～n9 一條直線，從 n4 出發，怪在 n2、n5、n9 ----
+// 最近的先：n5（1 步）→ n2（3 步）→ n9（7 步）＝ 11 步；最短：n2（2 步）→ n5（3 步）→ n9（4 步）＝ 9 步
+const SHORT_LINE = lineWorld(['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9']);
+const walkSteps = commands => commands.filter(command => command === 'e' || command === 'w').length;
+
+ui('shortest route: with the switch on the whole batch is ordered by the fewest total steps, so it does not leave a far room to walk back to', async () => {
+  const run = await huntOnce({ map: SHORT_LINE, at: 'n4', targets: ['n2', 'n5', 'n9'], humanize: 'off', settings: { shortestRoute: 'on' } });
+  assert.deepEqual(visitOrder(run.text), ['n2', 'n5', 'n9']);
+  assert.equal(walkSteps(run.commands), 9);
+  assert.match(run.text, /路線 目標順序 n2→n5→n9（最短）/, 'the planned order is in the hunt log');
+});
+
+ui('shortest route: with the switch off (or never set) the walk is nearest-first exactly as before, and no order line is written', async () => {
+  for (const settings of [{ shortestRoute: 'off' }, {}]) {
+    const run = await huntOnce({ map: SHORT_LINE, at: 'n4', targets: ['n2', 'n5', 'n9'], humanize: 'off', settings });
+    assert.deepEqual(visitOrder(run.text), ['n5', 'n2', 'n9']);
+    assert.equal(walkSteps(run.commands), 11);
+    assert.doesNotMatch(run.text, /路線 目標順序/);
+  }
+});
+
+ui('shortest route: after a sort trip brings the player back somewhere else, the remaining targets are ordered again from there', async () => {
+  const page = await sortPage();
+  try {
+    page.store.mapMonsters = mobsAt('n2', 'n5', 'n9');
+    page.store.mapHuntSettings = { ...page.store.mapHuntSettings, shortestRoute: 'on' };
+    // 第一間（n2）打完看負重超標就去整理，回程把人送到 n8：剩下的 n5、n9 從 n8 排是 n9→n5（舊的順序 n5→n9 會先走 3 步到 n5）
+    const state = sortState({ backTo: 'n8' });
+    const game = world(page, { at: 'n4', ...SHORT_LINE, looks: Object.fromEntries(['n2', 'n5', 'n9'].map(room => [room, { lines: mobsLines(1) }])), script: sortScript(page, state) });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 12000), huntText(page));
+    assert.ok(game.log.includes('back'), 'the sort trip happened');
+    const text = await huntLog(page);
+    assert.deepEqual(visitOrder(text), ['n2', 'n9', 'n5']);
+    assert.match(text, /路線 目標順序 n2→n5→n9（最短）/, 'planned at the start');
+    assert.match(text, /路線 目標順序 n9→n5（最短）/, 'planned again after the trip, from n8');
+  } finally {
+    page.close();
+  }
+});
+
+ui('shortest route: more than 12 target rooms fall back to nearest-first with one log line that says why; 12 are still planned', async () => {
+  const ids = Array.from({ length: 15 }, (_, i) => `n${i}`);
+  const many = await huntOnce({ map: lineWorld(ids), at: 'n0', targets: ids.slice(1, 14), humanize: 'off', settings: { shortestRoute: 'on' } });
+  assert.deepEqual(visitOrder(many.text), ids.slice(1, 14), 'nearest first');
+  assert.match(many.text, /路線 目標 13 間，超過 12 間，算不出最短路線，每次挑最近的/);
+  assert.doesNotMatch(many.text, /路線 目標順序/);
+  const twelve = await huntOnce({ map: lineWorld(ids), at: 'n0', targets: ids.slice(1, 13), humanize: 'off', settings: { shortestRoute: 'on' } });
+  assert.match(twelve.text, /路線 目標順序 n1→n2→.*→n12（最短）/);
+  assert.doesNotMatch(twelve.text, /超過 12 間/);
+});
+
+ui('shortest route: a chain hunt plans each area on its own, from where the player stands when the area starts', async () => {
+  const page = await chainPage({ settings: { loopRounds: 'off', shortestRoute: 'on' } });
+  try {
+    page.store.mapMonsters = { ...mobsAt('b', 'd'), ...mobsIn(MOB_B, 'p', 'q') };
+    page.store.mapMonsters['u/p'] = { ...page.store.mapMonsters['t/p'], area: 'u' };
+    page.store.mapMonsters['u/q'] = { ...page.store.mapMonsters['t/q'], area: 'u' };
+    delete page.store.mapMonsters['t/p'];
+    delete page.store.mapMonsters['t/q'];
+    chainWorld(page, { looks: { b: { lines: [MOB_LINE] }, d: { lines: [MOB_LINE] }, p: { lines: [] }, q: { lines: [] } } });
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 8000), huntText(page));
+    const text = await huntLog(page);
+    assert.match(text, /路線 目標順序 b→d（最短）/);
+    assert.match(text, /路線 目標順序 p→q（最短）/);
+  } finally {
+    page.close();
+  }
+});
+
+// ---- 依怪分批（batchByMob）：勾選順序＝批次順序；每間房歸給勾選清單裡第一個在那間出現的怪 ----
+// n0～n11 一條直線從 n4 出發；A（先勾）在 n3、n6，B 在 n2、n8：最近優先會交錯（n3 n2 n6 n8），分批要 A 的 n3 n6 做完才輪到 B 的 n8 n2。
+// 走過的路上若有別批的目標房間，照現有規則會順路處理（站在目標房間就處理），所以房間排成各批的路上沒有別批的房間
+ui('batch by mob: with the switch on every room of the first ticked monster is done before any room of the second, even when the rooms interleave', async () => {
+  const run = await batchHunt({ a: ['n3', 'n6'], b: ['n2', 'n8'], settings: { batchByMob: 'on' } });
+  assert.deepEqual(visitOrder(run.text), ['n3', 'n6', 'n8', 'n2']);
+});
+
+ui('batch by mob: with the switch off (or never set) the same map is walked nearest-first, rooms of both monsters interleaved, and no order line is written', async () => {
+  for (const settings of [{ batchByMob: 'off' }, {}]) {
+    const run = await batchHunt({ a: ['n3', 'n6'], b: ['n2', 'n8'], settings });
+    assert.deepEqual(visitOrder(run.text), ['n3', 'n2', 'n6', 'n8']);
+    assert.doesNotMatch(run.text, /路線 目標順序/);
+  }
+});
+
+ui('batch by mob: the batch follows the tick order, not the order of the monsters in the list (ticking B first makes B the first batch)', async () => {
+  const run = await batchHunt({ a: ['n3', 'n6'], b: ['n2', 'n8'], settings: { batchByMob: 'on' }, picks: [MOB_B, MOB] });
+  assert.match(run.text, /路線 目標順序 n2→n8｜n6→n3/, 'B is the first batch');
+});
+
+ui('batch by mob: the order line lists each batch nearest-first, starting the next batch where the last one ended, and separates batches with ｜', async () => {
+  const run = await batchHunt({ a: ['n3', 'n6'], b: ['n2', 'n8'], settings: { batchByMob: 'on' } });
+  assert.match(run.text, /路線 目標順序 n3→n6｜n8→n2（依怪分批）/);
+});
+
+ui('batch by mob: a room with monsters of both batches is one target — entered once, and both monsters are fought there', async () => {
+  const run = await batchHunt({ a: ['n3', 'n6'], b: ['n6', 'n2'], settings: { batchByMob: 'on' } });
+  assert.deepEqual(visitOrder(run.text), ['n3', 'n6', 'n2'], 'n6 belongs to batch 1 (first ticked monster there) and is looked at once');
+  assert.equal(run.commands.filter(command => command.startsWith('fight')).length, 4, 'two at n6 and one at each other room');
+  assert.ok(Object.values(run.looks).every(info => !info.lines.some(line => line.includes('※'))), 'every monster was fought');
+});
+
+ui('batch by mob: a first-batch room that cannot be reached is skipped by the usual rule and the second batch still runs', async () => {
+  const split = { row: `${BATCH_LINE.row}\n<a class="H7" id="m-t-zz">□</a>`, moves: BATCH_LINE.moves };
+  const run = await batchHunt({ map: split, a: ['n3', 'zz', 'n6'], b: ['n2', 'n8'], settings: { batchByMob: 'on' } });
+  assert.deepEqual(visitOrder(run.text), ['n3', 'n6', 'n8', 'n2']);
+  assert.match(run.text, /t\/zz 略過 走不到/);
+});
+
+ui('batch by mob + shortest route: each batch is the shortest order inside itself and the next batch is planned from where the previous one ended', async () => {
+  // 從 n5 出發：A 在 n3、n6、n8，最短是 n3→n6→n8（7 步，最近優先要 9 步）；B 在 n1、n10，從 n8 接著排是 n10→n1（11 步），從 n5 重排的話會是 n1→n10
+  const run = await batchHunt({ at: 'n5', a: ['n3', 'n6', 'n8'], b: ['n1', 'n10'], settings: { batchByMob: 'on', shortestRoute: 'on' } });
+  assert.deepEqual(visitOrder(run.text), ['n3', 'n6', 'n8', 'n10', 'n1']);
+  assert.match(run.text, /路線 目標順序 n3→n6→n8｜n10→n1（最短）/);
+});
+
+ui('batch by mob + shortest route: shortest alone (batch off) plans all rooms as one batch', async () => {
+  const run = await batchHunt({ at: 'n5', a: ['n3', 'n6', 'n8'], b: ['n1', 'n10'], settings: { shortestRoute: 'on' } });
+  assert.doesNotMatch(run.text, /｜/);
+  assert.match(run.text, /路線 目標順序 .*（最短）/);
+});
+
+// ---- 勾選先後與「第 N 批」標示 ----
+const savedPicks = page => page.store[characterKey(page, 'mapHuntPicks')]?.t;
+const rowOf = (page, mob) => pickBoxes(page).find(box => box.value === mob).closest('.hunt-pick-row');
+const batchLabels = page => [MOB, MOB_B].map(mob => rowOf(page, mob).querySelector('.hbatch')?.textContent.trim() ?? '');
+
+ui('pick order: the saved list is in the order the boxes were ticked, and unticking removes the monster so ticking it again puts it last', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = { ...mobsIn(MOB, 'd'), ...mobsIn(MOB_B, 'c') };
+    world(page, { at: 'a' });
+    await openPicker(page, MOB, MOB_B);
+    const box = mob => pickBoxes(page).find(item => item.value === mob);
+    tick(page, box(MOB_B), true);
+    tick(page, box(MOB), true);
+    assert.ok(await waitFor(() => savedPicks(page)?.join() === [MOB_B, MOB].join()), 'ticked B then A: saved [B, A]');
+    tick(page, box(MOB_B), false);
+    assert.ok(await waitFor(() => savedPicks(page)?.join() === MOB));
+    tick(page, box(MOB_B), true);
+    assert.ok(await waitFor(() => savedPicks(page)?.join() === [MOB, MOB_B].join()), 'B ticked again goes last: [A, B]');
+  } finally {
+    page.close();
+  }
+});
+
+ui('pick order: the list keeps its own order on screen whatever the tick order is', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = { ...mobsIn(MOB, 'd'), ...mobsIn(MOB_B, 'c') };
+    world(page, { at: 'a' });
+    await openPicker(page, MOB, MOB_B);
+    const before = pickBoxes(page).map(box => box.value);
+    [...before].reverse().forEach(mob => tick(page, pickBoxes(page).find(box => box.value === mob), true));
+    assert.ok(await waitFor(() => savedPicks(page)?.length === 2));
+    assert.deepEqual(pickBoxes(page).map(box => box.value), before);
+  } finally {
+    page.close();
+  }
+});
+
+ui('pick order: with batch by mob on each ticked monster shows its batch number (tick order) and unticking renumbers the rest; unticked ones show none', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = { ...mobsIn(MOB, 'd'), ...mobsIn(MOB_B, 'c') };
+    world(page, { at: 'a' });
+    page.store.mapHuntSettings = { ...REQUIRED, batchByMob: 'on' };
+    await openPicker(page, MOB, MOB_B);
+    const box = mob => pickBoxes(page).find(item => item.value === mob);
+    assert.deepEqual(batchLabels(page), ['', '']);
+    tick(page, box(MOB_B), true);
+    tick(page, box(MOB), true);
+    assert.deepEqual(batchLabels(page), ['第 2 批', '第 1 批']);
+    tick(page, box(MOB_B), false);
+    assert.deepEqual(batchLabels(page), ['第 1 批', '']);
+  } finally {
+    page.close();
+  }
+});
+
+ui('pick order: with batch by mob off (or never set) no batch label is shown', async () => {
+  for (const settings of [{ batchByMob: 'off' }, {}]) {
+    const page = await boot({ scale: SCALE });
+    try {
+      page.store.mapMonsters = { ...mobsIn(MOB, 'd'), ...mobsIn(MOB_B, 'c') };
+      world(page, { at: 'a' });
+      page.store.mapHuntSettings = { ...REQUIRED, ...settings };
+      await openPicker(page, MOB, MOB_B);
+      tick(page, pickBoxes(page).find(box => box.value === MOB), true);
+      tick(page, pickBoxes(page).find(box => box.value === MOB_B), true);
+      assert.deepEqual(batchLabels(page), ['', '']);
+    } finally {
+      page.close();
+    }
   }
 });

@@ -473,6 +473,39 @@ const pinRandom = (page, value) => {
 
 const visitOrder = text => [...text.matchAll(/t\/(\w+) 看房間/g)].map(match => match[1]);
 
+const MOB_B_LINE = '  ※另一隻怪(other mob) [fight][kill]';
+const BATCH_LINE = lineWorld(Array.from({ length: 12 }, (_, i) => `n${i}`));
+
+// 兩種怪的死亡句不同（假遊戲預設只會印「測試怪死了。」）：fight 順位照 ※ 行算，打死的那一行變屍體
+const killScript = (command, { game, say, looks }) => {
+  if (!command.startsWith('fight ')) return false;
+  const lines = looks[game.at].lines;
+  const alive = lines.map((line, index) => (line.includes('※') ? index : -1)).filter(index => index >= 0);
+  const at = alive[(Number(command.split(' ')[1]) || 1) - 1] ?? alive[0];
+  say(`${lines[at].includes('另一隻怪') ? '另一隻怪' : '測試怪'}死了。`);
+  lines[at] = CORPSE_LINE;
+  return true;
+};
+
+// 兩種怪各在 a、b 列的房間（random 有給就固定隨機值，擬人化抽順序用）（兩邊都有的房間兩種都放）；預設勾選順序是 A 再 B；回傳巡怪紀錄與送出的指令
+const batchHunt = async ({ map = BATCH_LINE, at = 'n4', a, b, settings = {}, picks = [MOB, MOB_B], random = null }) => {
+  const page = await boot({ scale: SCALE });
+  try {
+    if (random !== null) pinRandom(page, random);
+    const rooms = [...new Set([...a, ...b])];
+    page.store.mapMonsters = Object.fromEntries(rooms.map(room => [`t/${room}`, { area: 't', room, areaName: '測試區', mobs: [...(a.includes(room) ? [MOB] : []), ...(b.includes(room) ? [MOB_B] : [])], seen: 1 }]));
+    page.store.mapHuntSettings = { ...REQUIRED, humanize: 'off', ...settings };
+    const looks = Object.fromEntries(rooms.map(room => [room, { lines: [...(a.includes(room) ? [MOB_LINE] : []), ...(b.includes(room) ? [MOB_B_LINE] : [])] }]));
+    const game = world(page, { at, ...map, looks, script: killScript });
+    await pick(page, ...picks);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 10000), `${huntText(page)} | ${game.log.join(',')}`);
+    return { text: await huntLog(page), commands: [...game.log], looks };
+  } finally {
+    page.close();
+  }
+};
+
 // 在 map（lineWorld 或 DIAMOND）上從 at 出發，目標房間各有一隻怪，跑完一輪；回傳巡怪紀錄與送出的指令
 const huntOnce = async ({ map, at, targets, humanize = 'on', r = 0.5, settings = {}, timed = false, worldOptions = {} }) => {
   const page = await boot({ scale: SCALE });
@@ -805,6 +838,8 @@ module.exports = {
   DIAMOND,
   pinRandom,
   visitOrder,
+  BATCH_LINE,
+  batchHunt,
   huntOnce,
   EAT_LOG,
   REST_LOG,

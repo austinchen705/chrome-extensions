@@ -38,6 +38,8 @@ const PAUSE_MIN_MS = 3000;
 // 上限一定要小於 content.js 的 NO_REPLY_MS（8 秒）：撿屍指令送出後遊戲若什麼都不印，8 秒看門狗會把停頓當成「疑似需要驗證」而停掉一切
 const PAUSE_MAX_MS = 7000;
 const ORDER_STEPS_CAP = 1.2; // 擬人化：洗牌後的目標順序，總步數最多是「最近的先」的這麼多倍
+const SHORTEST_MAX = 12; // 整批排最短路線：目標超過這麼多間就不排（動態規劃是 2 的 N 次方），退回每次挑最近的
+const SHORTEST_GAP = 1000; // 排最短路線時，兩間之間走不到算這麼多步（只用來把走不到的邊排到最後，不是真的步數）
 const PASS_WAIT_TICKS = 2; // 走到房間後（路過的、目標的），最多等幾個 tick 讓抵達時的房間描述印出來
 const ARRIVAL_QUIET_TICKS = 3; // 目標房間：出口行之後要這麼多個 tick（約 0.4～0.6 秒）沒有新輸出才算描述印完，不比 l 的回應等得短（content.js ASK 表 look 的 400 ms）
 const ARRIVAL_WAIT_TICKS = PASS_WAIT_TICKS + 6; // 已經看到出口行時，等它印完（安靜）的上限，到了還沒印完就退回送 l；連出口行都沒有時只等 PASS_WAIT_TICKS
@@ -106,6 +108,8 @@ const FIELDS = [
   { key: 'commandGapMaxMs', group: 'move', row: 'gap', label: '最長（毫秒）', hint: '每次在最短與最長之間隨機', type: 'number', default: 2000, min: 0, max: 3000 },
   { key: 'learnExits', group: 'move', label: '自動學習出口', hint: '記下看到的出口與實際走到的房間；路線不通時才試出口', type: 'select', options: [['off', '關'], ['on', '開']], default: 'off' },
   { key: 'prescan', group: 'move', label: '打怪前先補掃沒走過的房間', hint: '沒有圖資的房間才掃，走過的、走不到的不再掃；掃完再開始打', type: 'select', options: ON_OFF, default: 'on' },
+  { key: 'shortestRoute', group: 'move', label: '整批排最短路線', hint: '關＝和以前一樣（每打完一間挑最近的）。開＝每一輪開始、換區、休息或整理回來時，從現在的位置替剩下的目標排一個總步數最少的順序（不用回起點），照順序走；目標超過 12 間退回挑最近的。擬人化開著時以擬人化的順序為主', type: 'select', options: ON_OFF, default: 'off' },
+  { key: 'batchByMob', group: 'move', label: '依怪分批', hint: '關＝和以前一樣。開＝每間房歸給「選怪」勾選順序裡第一個在那間出現的怪，先把第一隻怪的房間全部處理完才換第二隻（同一間有兩種怪只進一次）；批內「整批排最短路線」開著就排最短的，沒開就挑最近的，下一批從上一批結束的位置接著排。擬人化開著時以擬人化的順序為主', type: 'select', options: ON_OFF, default: 'off' },
   { key: 'fightMode', group: 'fight', label: '戰鬥方式', wide: true, hint: '只下 fight：戰鬥、補氣、撿屍交給你的觸發規則，巡怪只看 i 與 l 的輸出；吃藥模式照樣吃藥，氣低於危險線回家', type: 'select', options: [['full', '完整（巡怪自己打、補氣、撿屍）'], ['assist', '只下 fight（交給你的觸發規則）']], default: 'full' },
   { key: 'fightCommand', group: 'fight', verify: 'fight', label: '開打用的指令', hint: '開打時送「這個指令 順位」，順位＝這隻怪在 l 列出的 ※ 怪物行裡是第幾個（例如 fight 3）。遊戲的 fight 順位數的是 look 顯示的所有東西，前面有玩家或物品時會偏；fight NPC 順位只數 NPC，比較準。可以填你的別名，例如 f 或 fn（不能有 ; 或 @等待，否則用 fight）', type: 'text', default: 'fight' },
   { key: 'fightAll', group: 'fight', show: full, label: '開打指令會打全體', hint: '開＝開打用的指令本身就打整間的怪（例如別名 do fight *,pss）：開打只送一次、不接順位，之後等到每一隻都倒下（只照間隔放特攻，不補刀、不撿屍、不送打完一隻後的習慣指令），全部昏了送一次「補刀用的指令 *」，全死了才照屍體數撿屍。怪不想打時送一次「怪不想打時用的指令」，也不接順位', type: 'select', options: ON_OFF, default: 'off' },
@@ -2002,7 +2006,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       state.goal = null;
       state.tries = 0;
       state.wrong = 0;
-    }
+    } else if (!state.graph.rooms[room]) replan();
     Object.assign(state, { phase: 'plan', moveText: '', walkedTo: null, detour: null });
     deps.notify();
   }
@@ -2424,6 +2428,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       if (!inArea()) { fail(`整理完回程後不在 ${state.area} 這一區（目前 ${deps.room() ?? '讀不到房間'}），已停止`); return; }
       state.sorted = true;
       state.loadDue = true;
+      replan();
       state.phase = 'plan';
       state.sortCount += 1;
       deps.notify();
@@ -2589,10 +2594,13 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     return offset;
   }
   // 勾選的怪在這個區域記錄的房間（要在地圖上）；不在地圖上的列進略過清單
+  // batch：房間 → 第幾批（0 起算）。mobs 是勾選的先後，每間房歸給第一個在那間出現的怪，所以同一間有兩種怪也只算一個目標
   function huntTargets(store, mobs, area, graph) {
-    const places = mobs.flatMap(mob => Collect.locate(store, mob)).filter(place => place.area === area);
-    const rooms = [...new Set(places.flatMap(place => place.rooms.map(room => `${place.area}/${room}`)))];
-    return { targets: new Set(rooms.filter(key => graph.rooms[key])), baseSkipped: rooms.filter(key => !graph.rooms[key]).map(key => ({ key, why: '不在地圖上' })) };
+    const found = mobs.map(mob => Collect.locate(store, mob).filter(place => place.area === area));
+    const rooms = [...new Set(found.flatMap(places => places.flatMap(place => place.rooms.map(room => `${place.area}/${room}`))))];
+    const batch = new Map();
+    found.forEach((places, index) => places.forEach(place => place.rooms.forEach(room => { if (!batch.has(`${place.area}/${room}`)) batch.set(`${place.area}/${room}`, index); })));
+    return { targets: new Set(rooms.filter(key => graph.rooms[key])), baseSkipped: rooms.filter(key => !graph.rooms[key]).map(key => ({ key, why: '不在地圖上' })), batch };
   }
   // 打怪前的補掃做完：用補掃之後的資料重新算目標房間，轉成一般的巡怪
   async function startHuntAfterPrescan() {
@@ -2602,17 +2610,17 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     let store;
     try { store = await deps.readStore(); } catch { if (state === token) finish('讀不到蒐集的怪物資料，已停止', { alert: true }); return; }
     if (state !== token) return;
-    const { targets, baseSkipped } = huntTargets(store, state.mobs, state.area, state.graph);
+    const { targets, baseSkipped, batch } = huntTargets(store, state.mobs, state.area, state.graph);
     if (!targets.size && !state.chain) { finish(`掃描完成（走過 ${state.visited.length} 間），但這一區沒有勾選的怪的房間`); return; }
     // 跨區時路線中途的補掃（resume）：這一輪照舊，只換回這一區的目標；按開始時的補掃：掃完才算第一輪開始
     const resume = state.resume;
     Object.assign(state, {
       scan: false, prescan: false, learn: state.baseSettings.learnExits === 'on', progressAt: state.ticks, resume: null,
-      targets, allTargets: new Set(targets), baseSkipped, skipped: [...baseSkipped], badEdges: new Set(), arrivals: new Set(), deferred: new Set(), retried: false,
+      targets, batch, allTargets: new Set(targets), baseSkipped, skipped: [...baseSkipped], badEdges: new Set(), arrivals: new Set(), deferred: new Set(), retried: false,
       ...(resume ?? { round: 1, after: deps.now() + state.offset, waiting: null, ...roundFields(state.offset) }),
     });
     if (!targets.size) record(state.area, '略過區', '補掃完，這一區沒有勾選的怪的房間');
-    if (resume) state.order = humanizeOn() ? planOrder(deps.room()) : null;
+    if (resume) state.order = routeOrder(deps.room());
     else humanizeRound(deps.room());
     state.phase = 'plan';
     deps.notify();
@@ -2666,55 +2674,165 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     }
     return out;
   }
-  // 這一輪的目標順序：從現在的位置起，每次在剩下的目標裡抽一個，越近機率越高（權重 1/(步數+1)²）；
-  // 排出來的總步數超過「最近的先」的 ORDER_STEPS_CAP 倍就不用（回 null，照原本最近的先走）
-  function planOrder(from) {
-    const graph = state.graph;
-    const keys = [...state.targets];
-    if (keys.length < 2 || !from || !graph.rooms[from]) return null;
+  // 兩間房之間的步數（走不到是 null），結果記起來；擬人化與最短路線排順序都用它
+  function stepsBetween(graph) {
     const memo = new Map();
-    const dist = (a, b) => {
+    return (a, b) => {
       if (a === b) return 0;
       const id = `${a}|${b}`;
       if (!memo.has(id)) { const way = Route.route(graph, a, b); memo.set(id, way ? way.length : null); }
       return memo.get(id);
     };
+  }
+  // 這一輪的目標順序：從現在的位置起，每次在剩下的目標裡抽一個，越近機率越高（權重 1/(步數+1)²）；
+  // 開了整批排最短路線或依怪分批時，基準是 routeParts 排的順序，抽籤只在每一批裡面做、不跨批，下一批從上一批最後走得到的那間接著抽；
+  // 都沒開時整批是一批，基準是「最近的先」。排出來的總步數超過基準的 ORDER_STEPS_CAP 倍就不用（有開關回基準順序，沒開關回 null，照原本最近的先走）
+  function planOrder(from) {
+    const graph = state.graph;
+    const keys = [...state.targets];
+    if (keys.length < 2 || !from || !graph.rooms[from]) return null;
+    const dist = stepsBetween(graph);
+    const parts = shortestOn() || batchOn() ? routeParts(from) : null;
+    const groups = parts ?? [keys];
     const walk = choose => {
-      const left = [...keys];
       const order = [];
       let at = from;
       let total = 0;
-      while (left.length) {
-        const reachable = left.filter(key => dist(at, key) !== null);
-        const key = reachable.length ? choose(at, reachable) : left[0];
-        total += dist(at, key) ?? 0;
-        order.push(key);
-        left.splice(left.indexOf(key), 1);
-        at = key;
-      }
+      groups.forEach(group => {
+        const left = [...group];
+        let reach = at;
+        while (left.length) {
+          const reachable = left.filter(key => dist(at, key) !== null);
+          const key = reachable.length ? choose(at, reachable) : left[0];
+          total += dist(at, key) ?? 0;
+          order.push(key);
+          left.splice(left.indexOf(key), 1);
+          if (dist(at, key) !== null) reach = key;
+          at = key;
+        }
+        at = reach;
+      });
       return { order, total };
     };
-    const nearest = walk((at, list) => list.reduce((best, key) => (dist(at, key) < dist(at, best) ? key : best)));
+    const baseOrder = parts?.flat();
+    const nearest = walk(baseOrder
+      ? (at, list) => list.reduce((best, key) => (baseOrder.indexOf(key) < baseOrder.indexOf(best) ? key : best))
+      : (at, list) => list.reduce((best, key) => (dist(at, key) < dist(at, best) ? key : best)));
     const drawn = walk((at, list) => {
       const sorted = [...list].sort((a, b) => dist(at, a) - dist(at, b));
       const weights = sorted.map(key => 1 / (dist(at, key) + 1) ** 2);
       let rest = random() * weights.reduce((sum, weight) => sum + weight, 0);
       return sorted.find((key, i) => (rest -= weights[i]) < 0) ?? sorted[sorted.length - 1];
     });
-    return drawn.total > nearest.total * ORDER_STEPS_CAP ? null : drawn.order;
+    return drawn.total > nearest.total * ORDER_STEPS_CAP ? (baseOrder ? nearest.order : null) : drawn.order;
   }
   const humanizeOn = () => state.baseSettings.humanize === 'on' && !state.scan && !state.scholar;
+  const shortestOn = () => state.baseSettings.shortestRoute === 'on' && !state.scan && !state.scholar;
+  const batchOn = () => state.baseSettings.batchByMob === 'on' && !state.scan && !state.scholar;
+  // 從 from 出發、不用回起點，對 keys 找總步數最少的順序（Held-Karp 動態規劃）；從 from 走不到的排最後
+  function shortestOrder(from, keys, dist) {
+    const gap = (a, b) => dist(a, b) ?? SHORTEST_GAP;
+    const list = keys.filter(key => dist(from, key) !== null);
+    const lost = keys.filter(key => !list.includes(key));
+    const n = list.length;
+    if (!n) return lost;
+    const cost = Array.from({ length: 1 << n }, () => new Array(n).fill(Infinity));
+    const prev = Array.from({ length: 1 << n }, () => new Array(n).fill(-1));
+    list.forEach((key, i) => { cost[1 << i][i] = dist(from, key); });
+    for (let mask = 1; mask < 1 << n; mask += 1) {
+      for (let last = 0; last < n; last += 1) {
+        if (!(mask & (1 << last)) || cost[mask][last] === Infinity) continue;
+        for (let next = 0; next < n; next += 1) {
+          if (mask & (1 << next)) continue;
+          const total = cost[mask][last] + gap(list[last], list[next]);
+          const bigger = mask | (1 << next);
+          if (total < cost[bigger][next]) { cost[bigger][next] = total; prev[bigger][next] = last; }
+        }
+      }
+    }
+    const full = (1 << n) - 1;
+    let last = cost[full].reduce((best, value, i) => (value < cost[full][best] ? i : best), 0);
+    const order = [];
+    for (let mask = full; last >= 0; ) { order.unshift(list[last]); const before = prev[mask][last]; mask &= ~(1 << last); last = before; }
+    return [...order, ...lost];
+  }
+  // 每次挑最近的（走不到的排最後）：分批但沒開最短路線時，每一批內部的順序
+  function nearestOrder(from, keys, dist) {
+    const left = [...keys];
+    const order = [];
+    for (let at = from; left.length; ) {
+      const next = left.reduce((best, key) => ((dist(at, key) ?? Infinity) < (dist(at, best) ?? Infinity) ? key : best), left[0]);
+      order.push(next);
+      left.splice(left.indexOf(next), 1);
+      if (dist(at, next) !== null) at = next;
+    }
+    return order;
+  }
+  // 整批排最短路線與依怪分批共用的排法：沒分批就是全部目標一批；分批時照 state.batch 的批號，一批排完換下一批，
+  // 下一批從上一批「最後走得到的那間」接著排（走不到的排在批內最後，會被略過，人不會停在那裡）。
+  // 沒分批時目標不到兩間不排、超過 SHORTEST_MAX 間退回挑最近的（回 null）；分批時某一批超過 SHORTEST_MAX 間只有那一批退回挑最近的
+  function routeParts(from) {
+    const graph = state.graph;
+    const keys = [...state.targets];
+    if (keys.length < 2 || !from || !graph.rooms[from]) return null;
+    const batched = batchOn();
+    const shortest = shortestOn();
+    if (!batched && keys.length > SHORTEST_MAX) { record(state.area, '路線', `目標 ${keys.length} 間，超過 ${SHORTEST_MAX} 間，算不出最短路線，每次挑最近的`); return null; }
+    const groups = batched ? [...new Set(keys.map(key => state.batch.get(key) ?? 0))].sort((a, b) => a - b).map(number => keys.filter(key => (state.batch.get(key) ?? 0) === number)) : [keys];
+    const dist = stepsBetween(graph);
+    const parts = [];
+    let at = from;
+    groups.forEach(group => {
+      let part;
+      if (shortest && group.length <= SHORTEST_MAX) part = shortestOrder(at, group, dist);
+      else {
+        if (shortest) record(state.area, '路線', `這一批目標 ${group.length} 間，超過 ${SHORTEST_MAX} 間，算不出最短路線，這一批每次挑最近的`);
+        part = nearestOrder(at, group, dist);
+      }
+      parts.push(part);
+      at = [...part].reverse().find(key => dist(at, key) !== null) ?? at;
+    });
+    return parts;
+  }
+  function planRoute(from) {
+    const parts = routeParts(from);
+    if (!parts) return null;
+    const text = parts.map(part => part.map(key => key.split('/').pop()).join('→')).join('｜');
+    record(state.area, '路線', `目標順序 ${text}${shortestOn() ? '（最短）' : '（依怪分批）'}`);
+    return parts.flat();
+  }
+  // 擬人化紀錄裡的目標順序：分批時一批一批用「｜」隔開（批號看 state.batch，順序本來就是一批排完才換下一批）
+  function orderText(order) {
+    if (!order) return '最近的先';
+    const name = key => key.split('/').pop();
+    if (!batchOn()) return order.map(name).join('→');
+    const parts = [];
+    order.forEach((key, i) => {
+      if (i && (state.batch.get(key) ?? 0) === (state.batch.get(order[i - 1]) ?? 0)) parts[parts.length - 1].push(name(key));
+      else parts.push([name(key)]);
+    });
+    return parts.map(part => part.join('→')).join('｜');
+  }
+  // 這一輪（或這一區）開始時排目標順序：擬人化開著照擬人化的，否則整批排最短路線或依怪分批開著就照 planRoute 排，都沒開是 null（每次挑最近的）
+  const routeOrder = from => (humanizeOn() ? planOrder(from) : shortestOn() || batchOn() ? planRoute(from) : null);
+  // 離開路線又回來（整理、跟書生）之後人的位置變了：從現在的房間把剩下的目標重排。
+  // 擬人化只有在整批排最短路線或依怪分批開著時才重排（重抽一次，基準跟著新位置走）；都沒開的擬人化順序不重抽
+  function replan() {
+    if (!shortestOn() && !batchOn()) return;
+    state.order = routeOrder(deps.room());
+    if (humanizeOn()) record(state.area, '擬人化', `重排：目標順序 ${orderText(state.order)}`);
+  }
   // 每一輪開始時呼叫（按開始、打怪前補掃完、等完重生）：換這一輪用的設定、排這一輪的順序，寫一行紀錄。
   // state.settings 是這一輪用的設定：擬人化開著時是 baseSettings（使用者存的）抖動過的副本，關著時就是 baseSettings 本身
   function humanizeRound(from) {
     const base = state.baseSettings;
     const on = humanizeOn();
     state.settings = on ? roundSettings(base) : base;
-    state.order = on ? planOrder(from) : null;
+    state.order = routeOrder(from);
     if (!on) return;
     const now = state.settings;
     const line = base.healMode === 'eat' ? `吃藥線 ${now.eatBelow}%` : `休息線 ${now.restBelow}%`;
-    record('-', '擬人化', `本輪：目標順序 ${state.order ? state.order.map(key => key.split('/').pop()).join('→') : '最近的先'}；重生前停打 ${now.stopBeforeSpawnSec} 秒；${line}；危險線 ${now.dangerBelow}%`);
+    record('-', '擬人化', `本輪：目標順序 ${orderText(state.order)}；重生前停打 ${now.stopBeforeSpawnSec} 秒；${line}；危險線 ${now.dangerBelow}%`);
   }
   // 可以停的點偶爾（PAUSE_CHANCE）在送下一個指令前多停 PAUSE_MIN_MS～PAUSE_MAX_MS（3～7 秒）。只放在「到房間後、看房間之前」和「打完一隻後、重數之前」
   // （撿屍指令已經先送出），走路途中絕不停（移動逾時只有 5 秒）；停頓在引擎裡等，所以指令真正送出的時間（每輪摘要用的）自然包含它。
@@ -2922,16 +3040,16 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     if (state !== token) return false;
     if (!Object.keys(graph.rooms).length) { finish(`讀不到 ${area} 的地圖，已停止`, { alert: true }); return false; }
     const mobs = target?.mobs ?? [];
-    const { targets, baseSkipped } = huntTargets(store, mobs, area, graph);
+    const { targets, baseSkipped, batch } = huntTargets(store, mobs, area, graph);
     Object.assign(state, {
-      area, graph, mobs, targets, allTargets: new Set(targets), baseSkipped, skipped: [...baseSkipped],
+      area, graph, mobs, targets, batch, allTargets: new Set(targets), baseSkipped, skipped: [...baseSkipped],
       // 走不通的邊與走進過的路（鍵都帶區域）整次巡怪都留著：跨區回到同一區時，單行道不用再試一次
       badEdges: state.scan ? new Set() : state.badEdges, arrivals: state.scan ? new Set() : state.arrivals,
       walkedTo: null, goal: null, expected: null, from: null, waited: 0, skips: 0, tries: 0, wrong: 0, blind: 0,
     });
     state.chain.index = index;
-    state.order = humanizeOn() ? planOrder(deps.room()) : null;
-    if (humanizeOn()) record(area, '擬人化', `本區：目標順序 ${state.order ? state.order.map(key => key.split('/').pop()).join('→') : '最近的先'}`);
+    state.order = routeOrder(deps.room());
+    if (humanizeOn()) record(area, '擬人化', `本區：目標順序 ${orderText(state.order)}`);
     record(area, '目標房間', `${[...targets].join(' ') || '（沒有）'}；怪 ${mobs.join('、') || '（沒勾）'}`);
     baseSkipped.forEach(item => record(item.key, '略過', item.why));
     const unscanned = known ? Object.keys(graph.rooms).filter(key => !normalizeVisited(known)[key]) : [];
@@ -3090,6 +3208,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       return true;
     }
     // 還在巡怪區：從現在的房間重新規劃（走到一半被帶走的那一步不算數）
+    replan();
     state.phase = 'plan';
     state.moveText = '';
     state.walkedTo = null;
@@ -3110,6 +3229,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     record('-', event, `回到巡怪區，回程花了 ${secText(walkMs)} 秒`);
     Object.assign(state, { returnStage: null, moveText: '', walkedTo: null, detour: null, phase: 'plan' });
     if (room) walkBack(room);
+    else replan();
     deps.notify();
   }
   // 每個目標房間都處理過一次＝一輪（跨區時是整條路線的每一區）。沒開「等下一個重生」或這一輪什麼都沒處理（沒有走得到的目標）就停（第 2 輪以後警報）；
@@ -3579,7 +3699,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
   function freshState(fields) {
     const offset = fields.offset ?? 0;
     return {
-      round: 1, after: deps.now() + offset, allTargets: new Set(), baseSkipped: [], waiting: null, calibrating: false,
+      round: 1, after: deps.now() + offset, allTargets: new Set(), batch: new Map(), baseSkipped: [], waiting: null, calibrating: false,
       buffCache: null,
       mobs: [], area: '', offset, scholar: null, scan: false, prescan: false, progressAt: 0, lastRoom: null, badEdges: new Set(), arrivals: new Set(), deferred: new Set(), retried: false, graph: { rooms: {} }, targets: new Set(), skipped: [], fixed: [],
       baseSettings: fields.settings, chain: null, trialRun: false, resume: null, order: null, retreat: null, retreatPending: null, slotCmds: new Set(), lastAim: null, lootRefused: 0, buried: 0, loadDue: false, loadFought: false, loadRooms: 0, loadEvery: 1, load: null, assist: null, sorted: false, sortTimes: [], sortCount: 0, sortStage: null, checkingLoad: false, learn: false, learned: {}, dirty: new Set(), saving: Promise.resolve(), looked: new Set(), tried: {}, trial: null, cmd: null, learning: false, ticks: 0, moveText: '', moveTextTick: 0, walkedTo: null, passRoom: null, arriveWait: 0, lastEat: -Infinity, lastTopUp: {}, statusSend: { tries: {}, last: {}, given: new Set(), logged: new Set() }, statusHold: null, specialPaused: null, statusAbandons: 0, statusParsed: null, restSent: false, resting: false, restPercent: NaN, wake: null, gate: false, eating: null, fight: null, lastRoute: null, sinceRest: 0, restAfter: null, rest: null, restReturn: null, returnStage: null,
@@ -3733,6 +3853,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       }
       let targets;
       let baseSkipped = [];
+      let batch = new Map();
       let prescan = false;
       if (scan) {
         const visited = normalizeVisited(await deps.visited?.());
@@ -3743,7 +3864,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       } else if (scholar) {
         targets = outdoorTargets;
       } else {
-        ({ targets, baseSkipped } = huntTargets(store, target.mobs, target.area, graph));
+        ({ targets, baseSkipped, batch } = huntTargets(store, target.mobs, target.area, graph));
         // 這一區有還沒走過、也沒記成走不到的房間＝沒有圖資：先掃它們，掃完再用補好的資料打（資料還沒補，勾選的怪可能一間都找不到，所以先不擋）
         if (settings.prescan === 'on') {
           const known = normalizeVisited(await deps.visited?.());
@@ -3754,7 +3875,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
         if (!prescan && !targets.size && !chain) return fail('這個區域沒有蒐集到勾選的怪的房間（或那些房間不在地圖上）');
       }
       state = freshState({
-        after: deps.now() + offset, allTargets: new Set(targets), baseSkipped,
+        after: deps.now() + offset, allTargets: new Set(targets), baseSkipped, batch,
         mobs: scan ? [] : target.mobs ?? [], area: target.area, offset, scan: scan || prescan, prescan, graph, targets, skipped: [...baseSkipped],
         scholar: scholar ? { active: false, found: null, idle: false, busySeen: false, offset, startAt: 0, endAt: 0 } : null,
         settings, chain: chain ? { ...chain, index: chain.areas.findIndex(item => item.area === target.area), to: null, pendingScan: null, partial: target.area !== chain.areas[0].area } : null, learn: learn || prescan, learned,

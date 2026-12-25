@@ -2798,6 +2798,7 @@ function initPanel() {
       writePicks: picks => characterStore.set({ [CatworldMapHuntUI.PICKS_KEY]: picks }),
       readNoFight: async () => (await chrome.storage.local.get(CatworldMapHuntUI.NO_FIGHT_KEY))[CatworldMapHuntUI.NO_FIGHT_KEY],
       writeNoFight: names => chrome.storage.local.set({ [CatworldMapHuntUI.NO_FIGHT_KEY]: names }),
+      readBatch: async () => CatworldMapHunt.normalizeSettings((await characterStore.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY]).batchByMob === 'on',
       relayout: () => panel.replace(),
       currentArea: () => gmcpLocation()?.area,
     });
