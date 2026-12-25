@@ -66,6 +66,8 @@ const LEAVE = /往\S{1,6}離開/; // 有東西離開房間，順位會變
 const ARRIVE = /走了過來/; // 有東西走進房間（遊戲輸出「竹雞走了過來。」），順位也會變
 const ATTACKED = /看起來(\S+?)想殺死你/; // 怪主動攻擊（使用者貼的真實輸出：「看起來腐屍想殺死你！」）；自己開打、補刀時對方也會回這句
 const ATTACKED_ALL = new RegExp(ATTACKED.source, 'g');
+// 說話、密語、頻道的行（「X說道：…」「X告訴你：…」「【閒聊】X：…」）：提到你和怪名不代表在打你。不比「道：「」，招式句也有（「你長聲嘯道：「杯弓蛇影」」）
+const TALK_LINE = /說道[:：]|告訴你[:：]|】/; // onText 先做了 NFKC，全形冒號會變半形
 const COUNTER_PHASES = ['plan', 'move', 'pass', 'look', 'slip']; // 這幾個階段（加上打怪中）看到被攻擊的句子才記下來；待命、休息、整理、換區不處理
 const KNOCKED_OUT = '昏迷不醒';
 const CHAIN_STUN = /被你攻了個措手不及/;
@@ -1620,7 +1622,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       && (state.fight ? !(state.fight.names ?? [state.fight.name]).includes(tailName(attacked[1])) : COUNTER_PHASES.includes(state.phase))) state.attacked = attacked[1];
     if (state) for (const [, name] of plain.matchAll(ATTACKED_ALL)) state.attackers.add(tailName(name));
     // 這間醒著的怪：戰鬥訊息同一行有「你」和牠的名字（牠打你、你打牠）就算在打你；別人在打的怪只會出現別人的名字
-    if (state?.watchMobs?.size) for (const line of plain.split('\n')) if (line.includes('你')) for (const name of state.watchMobs) if (line.includes(name)) state.attackers.add(name);
+    if (state?.watchMobs?.size) for (const line of plain.split('\n')) if (line.includes('你') && !TALK_LINE.test(line)) for (const name of state.watchMobs) if (line.includes(name)) state.attackers.add(name);
     if (state?.attacked && state.gate) state.wake?.(); // 原地休息時被打：馬上結束休息
     if (state && MOVE_TEXT_PHASES.includes(state.phase)) { // 走這一步到看完房間為止：抵達時印的描述可能比房間判斷晚一點到
       state.moveText = (state.moveText + text).slice(-3000);

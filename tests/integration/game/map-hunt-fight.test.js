@@ -4148,3 +4148,50 @@ ui('status rules: a cure refused with 戰鬥中…找死嗎 surrenders first, th
     page.close();
   }
 });
+
+// 補刀認「在打你」：戰鬥訊息同一句有「你」和怪名（map-hunt.js 的 watchMobs）。正反兩邊的邊界
+ui('finish: a titled monster fighting you is recognised by its short name in a combat line and finished once knocked out', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsIn(TITLED, 'c');
+    page.store.mapHuntSettings = { ...REQUIRED, finishKnockedOut: 'on' };
+    const room = { lines: [TITLED_FIGHTING] };
+    let looks = 0;
+    const script = command => {
+      if (command === 'l' && (looks += 1) === 2) { say(page, '「下等」狗腿幫眾撲上來張嘴往你的胸口狠狠地一咬！'); room.lines = [TITLED_KNOCKED]; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: room }, script });
+    await pick(page, TITLED);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes('kill 1'), 6000), game.log.join(' | '));
+  } finally {
+    page.close();
+  }
+});
+
+ui('finish: someone talking about you and the monster is not a fight with you, so a monster someone else knocked out is not finished', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, finishKnockedOut: 'on' };
+    const room = { lines: [MOB_FIGHTING] };
+    let looks = 0;
+    const script = command => {
+      if (command === 'l' && (looks += 1) === 2) {
+        say(page, '愁雲說道：你別搶我的測試怪喔');
+        say(page, '【閒聊】愁雲：你們誰在打測試怪');
+        room.lines = [KNOCKED_LINE, PERSON('billweix', '愁雲')];
+      }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: room }, fingers: { billweix: NOT_FOUND }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    await waitFor(() => /巡完了|略過/.test(huntText(page)), 6000);
+    await sleep(300);
+    assert.equal(game.log.some(command => /^(k|kill) /.test(command)), false, game.log.join(' | '));
+  } finally {
+    page.close();
+  }
+});
