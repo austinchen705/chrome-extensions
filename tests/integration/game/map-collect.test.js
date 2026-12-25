@@ -66,6 +66,29 @@ ui('monster lines printed in a room are saved for the room under the anchor', as
   }
 });
 
+ui('walking through several rooms before the room is read saves nothing (the monsters could belong to any of them)', async () => {
+  const page = await boot({ scale: 10 });
+  try {
+    setup(page);
+    page.output('<span>練功房 - </span>\n<span>※</span><span>地痞(dipi)</span>\n<span>走廊 - </span>\n<span>※</span><span>流氓(liumang)</span>');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(await saved(page), undefined);
+  } finally {
+    page.close();
+  }
+});
+
+ui('one room title with its monster lines is saved for the room under the anchor', async () => {
+  const page = await boot({ scale: 10 });
+  try {
+    setup(page);
+    page.output('<span>練功房 - </span>\n<span>※</span><span>地痞(dipi)</span>\n<span>這裡明顯的出口是 north。</span>');
+    assert.ok(await waitFor(async () => (await saved(page))?.['wudon/2i'], 2000), 'saved under the room at the anchor');
+  } finally {
+    page.close();
+  }
+});
+
 ui('text without monster lines saves nothing, and walking on records the next room', async () => {
   const page = await boot({ scale: 10 });
   try {

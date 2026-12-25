@@ -1763,7 +1763,8 @@ const rideHere = () => {
   return !!key && (rideStore[key.slice(0, key.indexOf('/'))] || []).includes(key);
 };
 let huntChainNoteAt = 0;
-// 清本區掃描紀錄：第一次按只報數量並待命 RIDE_NOTE_MS，窗內同一區再按才清；寫入排進 visitedWrite，和掃描的寫入不會互相蓋掉
+// 清本區掃描紀錄與怪物紀錄（自己蒐集的，內建的清不到）：第一次按只報數量並待命 RIDE_NOTE_MS，窗內同一區再按才清；
+// 寫入排進 visitedWrite，和掃描的寫入不會互相蓋掉。怪物紀錄一起清，清完按「掃描」才會照實際看到的重記（掃描只補不刪）
 let visitedClearArmed = null;
 function clearVisitedHere() {
   const say = text => { rideNote = { text, until: Date.now() + RIDE_NOTE_MS }; renderPanel(); };
@@ -1772,16 +1773,20 @@ function clearVisitedHere() {
   const armed = visitedClearArmed?.area === area && Date.now() <= visitedClearArmed.until;
   visitedClearArmed = null;
   const K = CatworldMapHunt.VISITED_KEY;
+  const M = CatworldMapCollect.STORAGE_KEY;
   visitedWrite = visitedWrite.catch(() => {}).then(async () => {
-    const result = CatworldMapHunt.clearVisitedArea((await chrome.storage.local.get(K))[K], area);
-    if (!result.removed) { say('這一區沒有掃描紀錄'); return; }
+    const data = await chrome.storage.local.get([K, M]);
+    const result = CatworldMapHunt.clearVisitedArea(data[K], area);
+    const mobs = CatworldMapCollect.clearArea(data[M], area);
+    if (!result.removed && !mobs.removed) { say('這一區沒有掃描紀錄，也沒有自己蒐集的怪物紀錄'); return; }
+    const what = `${area} 的 ${result.removed} 間掃描紀錄與 ${mobs.removed} 間怪物紀錄`;
     if (!armed) {
       visitedClearArmed = { area, until: Date.now() + RIDE_NOTE_MS };
-      say(`再按一次清除 ${area} 的 ${result.removed} 間掃描紀錄`);
+      say(`再按一次清除 ${what}`);
       return;
     }
-    await chrome.storage.local.set({ [K]: result.store });
-    say(`已清除 ${area} 的 ${result.removed} 間掃描紀錄`);
+    await chrome.storage.local.set({ ...(result.removed ? { [K]: result.store } : {}), ...(mobs.removed ? { [M]: mobs.store } : {}) });
+    say(`已清除 ${what}`);
   }).catch(() => say('存不進去，沒有清除'));
 }
 function refreshHuntChainNote() {
@@ -2568,7 +2573,7 @@ function initPanel() {
         <div class="line macro-line"><span class="t">巨集</span><span class="s macro-text"></span>
           <span class="mini"><button class="mstop">停止</button></span></div>
         <div class="line hunt-line"><span class="t">巡怪</span><span class="s hunt-text"></span>
-          <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscanclear" title="清掉這一區「已走過／走不到」的掃描紀錄，下次按「掃描」會重新走這一區（怪物紀錄不受影響）（按兩次）">↺</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">📖</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消；綠底＝這一格已記過）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">🐴</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button><button class="happ" title="去鑑定：站在 waiter 按，無名裝備找高級鑑定師、無名物品（unknown object）找衰老頭逐件鑑定，好的給小號、身上沒標記沒穿著的其餘一次 sell all 賣掉，最後回 waiter；路線在設定頁「去鑑定」，旁邊的「?」列出每一步。巡怪進行中不能按，進行中按「停止」中斷">鑑定</button><button class="happhelp" title="去鑑定會做什麼">?</button></span></div>
+          <span class="mini"><button class="hstart" title="巡視勾選的怪出現過的房間">開始</button><button class="hscan" title="街景模式：不用選怪，走這一區還沒走過的每一間，看一眼並記下有哪些怪（不打）">掃描</button><button class="hscanclear" title="清掉這一區的掃描紀錄（已走過／走不到）與自己蒐集的怪物紀錄，再按「掃描」會重新走這一區、照實際看到的重記；其他區域與內建資料不受影響（按兩次）">↺</button><button class="hscholar" title="找書生：每個重生整點起，在時間窗內（設定頁「六脈神劍」）照最近的先走巡這一區記成戶外的格子；遇到書生交給書生助手，沒遇到就送待命指令等下一個重生。不打怪、不撿屍；要先掃描過這一區">📖</button><button class="hstop">停止</button><button class="hride" title="可 ride：把角色現在站的這一格記成可以 ride 的格子（再按一次取消；綠底＝這一格已記過）。巡怪要整理時先走到這一區最近的可 ride 格子才送前往指令">🐴</button><button class="hmanual" title="記錄手動：記下你自己送出的指令（輸入框打的、遊戲巨集鍵送出的），每個重生整點與關掉時寫一段「手動摘要」到巡怪紀錄，和巡怪的輪摘要對照">● 記錄</button><button class="happ" title="去鑑定：站在 waiter 按，無名裝備找高級鑑定師、無名物品（unknown object）找衰老頭逐件鑑定，好的給小號、身上沒標記沒穿著的其餘一次 sell all 賣掉，最後回 waiter；路線在設定頁「去鑑定」，旁邊的「?」列出每一步。巡怪進行中不能按，進行中按「停止」中斷">鑑定</button><button class="happhelp" title="去鑑定會做什麼">?</button></span></div>
         <div class="line hunt-char-line"><span class="s hunt-char"></span></div>
         <div class="line scholar-line"><span class="t">書生</span><span class="mini"><button class="sbtn" title="書生助手：打開時先檢查技能數有沒有超過靈性上限（只檢查這一次，不會自動 abandon）">書生助手</button></span><span class="s scholar-text"></span></div>
         <div class="line reward-line" hidden><span class="t">獎勵</span><span class="s reward-text"></span></div>

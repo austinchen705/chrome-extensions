@@ -294,16 +294,16 @@ ui('scan: needs no chosen monster, walks every room of the area, looks at each, 
   }
 });
 
-ui('scan clear: two clicks remove only the current area scan records; one click removes nothing', async () => {
+ui('scan clear: two clicks remove only the current area scan records and monster records; one click removes nothing', async () => {
   const page = await boot({ scale: SCALE });
   try {
     world(page, { at: 'a' });
     const rec = state => ({ at: 1, state });
     page.store.mapVisited = { 't/a': rec('seen'), 't/b': rec('blocked'), 'other/x': rec('seen') };
-    page.store.mapMonsters = mobsAt('b');
+    page.store.mapMonsters = { ...mobsAt('b'), 'other/x': { area: 'other', room: 'x', areaName: '', mobs: [MOB], seen: 1 } };
     await sleep(150);
     click(page, '.hscanclear');
-    assert.ok(await waitFor(() => /再按一次清除 t 的 2 間/.test(huntText(page))), huntText(page));
+    assert.ok(await waitFor(() => /再按一次清除 t 的 2 間掃描紀錄與 1 間怪物紀錄/.test(huntText(page))), huntText(page));
     assert.equal(Object.keys(page.store.mapVisited).length, 3, 'one click removes nothing');
     assert.ok(await waitFor(() => {
       const b = panelRoot(page).querySelector('.hscanclear');
@@ -316,7 +316,24 @@ ui('scan clear: two clicks remove only the current area scan records; one click 
       const b = panelRoot(page).querySelector('.hscanclear');
       return b?.textContent === '↺' && !b.classList.contains('armed');
     }), 'button text back');
-    assert.ok(page.store.mapMonsters['t/b'], 'monster records are untouched');
+    assert.equal(page.store.mapMonsters['t/b'], undefined, 'this area monster records are cleared too');
+    assert.ok(page.store.mapMonsters['other/x'], 'other areas keep their monster records');
+  } finally {
+    page.close();
+  }
+});
+
+ui('scan clear: an area with monster records but no scan records is still cleared after two clicks', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    world(page, { at: 'a' });
+    page.store.mapMonsters = mobsAt('b', 'c');
+    await sleep(150);
+    click(page, '.hscanclear');
+    assert.ok(await waitFor(() => /再按一次清除 t 的 0 間掃描紀錄與 2 間怪物紀錄/.test(huntText(page))), huntText(page));
+    click(page, '.hscanclear');
+    assert.ok(await waitFor(() => /已清除 t 的 0 間掃描紀錄與 2 間怪物紀錄/.test(huntText(page))), huntText(page));
+    assert.deepEqual(Object.keys(page.store.mapMonsters), []);
   } finally {
     page.close();
   }

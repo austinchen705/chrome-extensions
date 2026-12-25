@@ -2,7 +2,8 @@
 // 這裡把這些怪記給「目前所在的房間」。遊戲的地圖視窗（#map_wrapper）會把玩家所在的房間捲到 #map_anchor（和一格同大的空方塊）的位置，
 // 所以蓋住 anchor 中心點的那個 <a id="m-區域-房間代號"> 就是目前的房間（房間格本身沒有任何「你在這裡」的樣式）。
 // 手動蒐集只增不減（巡怪實際走進房間看過之後會修正，見 visit），存在 chrome.storage.local.mapMonsters，鍵是 `區域代號/房間代號`；區域名稱讀地圖標題（顯示中的那個區域）。
-// 怪物行出現後等 SETTLE_MS 再判斷房間：遊戲捲動地圖與印文字不是同一瞬間；這段時間內又走到別間的話會記錯房間（已知限制）。
+// 怪物行出現後等 SETTLE_MS 再判斷房間：遊戲捲動地圖與印文字不是同一瞬間；這段時間內印了不只一個房名行（又走到別間）就整批不記。
+// 只走一步、位置卻晚於 SETTLE_MS 才更新（例如 ride 傳送）仍可能記錯房間（已知限制）。
 (() => {
 if (globalThis.CatworldMapCollect) return;
 
@@ -68,6 +69,15 @@ function visit(store, spot, seen, now) {
   const row = withExtras({ area: spot.area, room: spot.room, areaName: old?.areaName || '', mobs, seen: added.length ? now : (old?.seen ?? now) }, gone, miss);
   if (JSON.stringify(row) === JSON.stringify(old ?? null) || (!old && !mobs.length && !gone.length && !Object.keys(miss).length)) return { store, changed: false, added };
   return { store: { ...store, [spot.key]: row }, changed: true, added };
+}
+
+// 清掉某一區自己蒐集的怪物紀錄（鍵是「區域/房間」），回 { store, removed }；內建資料不在 store 裡，清不到
+function clearArea(store, area) {
+  const keys = Object.keys(store || {}).filter(key => key.startsWith(`${area}/`));
+  if (!keys.length) return { store: store || {}, removed: 0 };
+  const out = { ...store };
+  keys.forEach(key => delete out[key]);
+  return { store: out, removed: keys.length };
 }
 
 // 怪物一律是「名稱(ID)」。舊版（讀地圖房間 title）記下的是房間裡的玩家，只有英文 ID、沒有括號，不能當怪物複製出去
@@ -211,17 +221,24 @@ function markOutdoorRooms(doc, area, outdoor) {
 let suspended = () => false;
 const setSuspended = fn => { suspended = typeof fn === 'function' ? fn : () => false; };
 
-globalThis.CatworldMapCollect = { setSuspended, setLocationSource, currentRoom, merge, visit, withBuiltin, builtinStore, rows, isMob, locate, whereIs, markRooms, clearMarks, STORAGE_KEY, RIDE_KEY, normalizeRideRooms, toggleRideRoom };
+globalThis.CatworldMapCollect = { setSuspended, setLocationSource, currentRoom, merge, visit, clearArea, withBuiltin, builtinStore, rows, isMob, locate, whereIs, markRooms, clearMarks, STORAGE_KEY, RIDE_KEY, normalizeRideRooms, toggleRideRoom };
 const content = typeof document === 'undefined' ? null : document.getElementById('content');
 if (!content || !globalThis.chrome?.storage?.local || !globalThis.CatworldZapMobs) return;
 
 let pending = new Set();
+let titles = 0; // 這一批（等 SETTLE_MS 期間）看到幾個房名行
 let timer = null;
+// 房名行（結尾 " -" 或 " --"，同 hunt-parse.js 的 ROOM_TITLE）：每進一間房遊戲先印一行
+const ROOM_TITLES = /^[ \t]*[^\s※>][^\n]*?[ \t]-{1,2}[ \t\r]*$/gm;
 async function flush() {
   const mobs = [...pending];
+  const passed = titles;
   pending = new Set();
+  titles = 0;
   timer = null;
   if (suspended()) return;
+  // 等的這段時間走過不只一間（run、ride、巨集連走）：這批怪分不出是哪一間的，整批不記，寧可漏記也不記錯房間
+  if (passed > 1) return;
   const spot = currentRoom(document);
   if (!spot || !mobs.length) return;
   try {
@@ -239,6 +256,7 @@ const observer = new MutationObserver(records => {
     : Array.from(record.addedNodes, node => node.textContent || ''))));
   if (suspended()) return;
   const found = CatworldZapMobs.parseMobLines(text).filter(mob => isMob(mob.name));
+  if (found.length || pending.size) titles += (text.match(ROOM_TITLES) || []).length;
   if (!found.length) return;
   found.forEach(mob => pending.add(mob.name));
   if (!timer) timer = setTimeout(flush, SETTLE_MS);
