@@ -1010,9 +1010,11 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     const corpsesAtStart = first.corpses ?? 0;
     state.lootRefused = 0;
     state.buried = 0;
-    // 這間打過的怪：只認自己開打過的（target）；打過你的另外看 state.attackers（「看起來X想殺死你」）。
-    // l 看到 <戰鬥中> 不算：可能是在打別人，別人打昏的怪會被搶補刀（使用者回報的真實情況：剛到時那位玩家還沒列在 l 裡）
+    // 這間打過的怪：只認自己開打過的（target）；打過你的另外看 state.attackers（「看起來X想殺死你」，或戰鬥訊息同一行有「你」和牠的名字，見 onText 的 watchMobs）。
+    // l 看到 <戰鬥中> 不算：可能是在打別人，別人打昏的怪會被搶補刀（使用者回報的真實情況：剛到時那位玩家還沒列在 l 裡）；
+    // 「想殺死你」可能在按開始之前就印了（手動 ride 進來被打），所以還要靠戰鬥訊息認出在打你的
     const seen = new Set();
+    state.watchMobs = new Set(info.monsters.filter(awake).map(shortName).filter(Boolean));
     let sieged = false; // 這間被圍攻過：之後先補刀、再打勾選的
     let siegeOpen = false; // 正在圍攻中（記過「被圍攻」、還沒記「全部打昏」）
     state.chainOpened = null;
@@ -1066,6 +1068,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       state.readTick = state.ticks;
       state.attacked = null; // 這份 l 已經看過誰在打你
       if (!again.seen) { if (counter) leave('讀不到房間'); else skipTarget(here, '讀不到房間'); return null; }
+      again.monsters.filter(awake).map(shortName).filter(Boolean).forEach(name => state.watchMobs?.add(name));
       return again;
     };
     const lookAgain = async () => {
@@ -1616,6 +1619,8 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     if (attacked && !state.scan && state.settings.fightMode === 'full' && state.settings.counterAttack === 'on'
       && (state.fight ? !(state.fight.names ?? [state.fight.name]).includes(tailName(attacked[1])) : COUNTER_PHASES.includes(state.phase))) state.attacked = attacked[1];
     if (state) for (const [, name] of plain.matchAll(ATTACKED_ALL)) state.attackers.add(tailName(name));
+    // 這間醒著的怪：戰鬥訊息同一行有「你」和牠的名字（牠打你、你打牠）就算在打你；別人在打的怪只會出現別人的名字
+    if (state?.watchMobs?.size) for (const line of plain.split('\n')) if (line.includes('你')) for (const name of state.watchMobs) if (line.includes(name)) state.attackers.add(name);
     if (state?.attacked && state.gate) state.wake?.(); // 原地休息時被打：馬上結束休息
     if (state && MOVE_TEXT_PHASES.includes(state.phase)) { // 走這一步到看完房間為止：抵達時印的描述可能比房間判斷晚一點到
       state.moveText = (state.moveText + text).slice(-3000);
@@ -3339,7 +3344,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
   // 學習開著時分兩張圖：嚴格圖（已知出口的房間只走出口裡有的）優先；只有寬鬆圖（純地圖圖示）走得到時，圖示的猜測可能走不通
   // 送一步移動指令並進入 move 階段（plan 與故意走錯路共用）
   function walk(here, cmd, goal, expected, text) {
-    if (!sendOrStop(cmd, () => { if (state) { state.moveText = ''; state.walkedTo = null; state.hostile = 0; state.attackers.clear(); state.chainOpened = null; state.calmAt = null; state.surrendered = false; } }, true)) return; // hostile：換房間，重新數這間有幾隻打你 // 指令真的送出時才開始收這一步的輸出（抵達時印的房間描述）
+    if (!sendOrStop(cmd, () => { if (state) { state.moveText = ''; state.walkedTo = null; state.hostile = 0; state.attackers.clear(); state.watchMobs = null; state.chainOpened = null; state.calmAt = null; state.surrendered = false; } }, true)) return; // hostile：換房間，重新數這間有幾隻打你 // 指令真的送出時才開始收這一步的輸出（抵達時印的房間描述）
     record(here, '走', text);
     state.goal = goal;
     state.expected = expected;

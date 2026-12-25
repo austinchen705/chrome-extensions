@@ -1207,6 +1207,27 @@ ui('finish: a monster fighting someone else in the room and then knocked out is 
   }
 });
 
+ui('finish: a monster already fighting you when the hunt starts (its "wants to kill you" came before) is finished once knocked out', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, finishKnockedOut: 'on' };
+    // 手動 ride 進來時就被打了，「想殺死你」在按開始之前；之後只有戰鬥訊息（牠咬你）
+    const room = { lines: [MOB_FIGHTING] };
+    let looks = 0;
+    const script = command => {
+      if (command === 'l' && (looks += 1) === 2) { say(page, '測試怪撲上來張嘴往你的胸口狠狠地一咬！'); room.lines = [KNOCKED_LINE]; }
+      return false;
+    };
+    const game = world(page, { at: 'a', looks: { c: room }, script });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => game.log.includes('kill 1'), 6000), game.log.join(' | '));
+  } finally {
+    page.close();
+  }
+});
+
 // ---- 票 06：補氣、必填欄位、氣讀不到 ----
 ui('heal: eat mode without the eat command, the no-medicine keyword and the home command cannot start, and the panel says which', async () => {
   const page = await boot({ scale: SCALE });
