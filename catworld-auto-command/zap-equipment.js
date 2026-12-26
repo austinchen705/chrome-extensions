@@ -145,10 +145,11 @@ function compareWithBaseline(candidate, baseline, { mainWeapon, exp, score } = {
 // 開著時，候選裝備只要有一條計分的屬性（重量、硬度、潛能、損修不算）數值達到門檻就標「留下」，
 // 不管主要數值比不比得過、能不能穿；本來就「比現在好」的維持原判斷；沒有基準可比（verdict none）的不套用，維持 none。
 // equal（設定頁「和現在穿的相當也建議留下」，預設關）：和現在穿的比是「相當」的也改判 keep（背包整理會留、商人算值得買）
-const KEEP_DEFAULT = { enabled: false, min: 10, equal: false };
+// other（設定頁「沒得比的也看門檻」，預設關）：只用在整理（keepReason／pickKeepers）：不是主要武器職業的武器、沒有基準可比的裝備，有一條屬性達門檻也留
+const KEEP_DEFAULT = { enabled: false, min: 10, equal: false, other: false };
 function normalizeKeepRule(value) {
   const min = value?.min;
-  return { enabled: value?.enabled === true, min: Number.isInteger(min) && min >= 1 ? min : KEEP_DEFAULT.min, equal: value?.equal === true };
+  return { enabled: value?.enabled === true, min: Number.isInteger(min) && min >= 1 ? min : KEEP_DEFAULT.min, equal: value?.equal === true, other: value?.other === true };
 }
 // 好幾條都達門檻時理由寫數值最大的那條
 const keepHit = (attrs, keep, ignored) => (keep?.enabled ? attrs.filter(attr => !ignored.includes(attr.name) && attr.value >= keep.min).sort((a, b) => b.value - a.value)[0] : undefined);
@@ -161,14 +162,20 @@ function compareEquipment(candidate, baseline, { mainWeapon, exp, keep, score } 
   return result;
 }
 
-// 整理背包時要留下的鑑定結果（巡怪的整理流程用）：武器只留主要武器職業的（沒設定主要武器就不篩）；比現在好或屬性達門檻的留下，
-// 開了「相當也建議留下」時相當的也留；沒有基準可比的（沒穿同類別、或沒讀過穿著）、比現在差的都不留。baselineOf(類別) 回該類別現在穿的清單
-function pickKeepers(blocks, { baselineOf, mainWeapon, exp, keep, score } = {}) {
-  return blocks.filter(block => {
-    if (block.kind === 'weapon' && mainWeapon && !block.category.startsWith(mainWeapon)) return false;
-    const { verdict } = compareEquipment(block, baselineOf?.(block.category), { mainWeapon, exp, keep, score });
-    return verdict === 'better' || verdict === 'keep';
-  });
+// 整理背包時要不要留這件鑑定結果（巡怪的整理與去鑑定用），留就回理由、不留回 null：武器只比主要武器職業的（沒設定主要武器就不篩）；
+// 比現在好或屬性達門檻的留下，開了「相當也建議留下」時相當的也留；比現在差的不留。不是主要武器的、沒有基準可比的（沒穿同類別、或沒讀過穿著）
+// 預設不留，開了門檻與「沒得比的也看門檻」時有一條屬性達門檻就留
+function keepReason(block, baseline, { mainWeapon, exp, keep, score } = {}) {
+  const offMain = block.kind === 'weapon' && mainWeapon && !block.category.startsWith(mainWeapon);
+  const result = offMain ? null : compareEquipment(block, baseline, { mainWeapon, exp, keep, score });
+  if (result && (result.verdict === 'better' || result.verdict === 'keep')) return result.text;
+  if (!keep?.other || (result && result.verdict !== 'none')) return null;
+  const hit = keepHit(block.attrs, keep, normalizeScoreRule(score).ignored);
+  return hit ? `${offMain ? '不是主要武器' : '沒有基準可比'}，${hit.name} +${hit.value} 達門檻 ${keep.min}，建議留下` : null;
+}
+// baselineOf(類別) 回該類別現在穿的清單
+function pickKeepers(blocks, { baselineOf, ...options } = {}) {
+  return blocks.filter(block => keepReason(block, baselineOf?.(block.category), options) !== null);
 }
 
 // ---- 基準（現在穿的裝備）----
@@ -336,7 +343,7 @@ function createTracker({ runTimeoutMs = 30000 } = {}) {
 }
 
 globalThis.CatworldZapEquipment = {
-  PRIMARY_GAP, IGNORED_ATTRS, SCORE_DEFAULT, normalizeScoreRule, normalizeAttrName, parseEquipmentBlocks, relatedAttrNames, skillAttrNames, scoreAttrs, normalizeKeepRule, compareEquipment, pickKeepers,
+  PRIMARY_GAP, IGNORED_ATTRS, SCORE_DEFAULT, normalizeScoreRule, normalizeAttrName, parseEquipmentBlocks, relatedAttrNames, skillAttrNames, scoreAttrs, normalizeKeepRule, compareEquipment, keepReason, pickKeepers,
   toBaselineItem, replaceBaseline, upsertBaseline, mergeBaseline, diffWorn, addBaseline, AUTO_READ_COMMANDS, normalizeAutoRead, isEquipCommand, parseWornHtml, createTracker,
 };
 })();

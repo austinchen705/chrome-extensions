@@ -2256,7 +2256,7 @@ hunt = CatworldMapHunt.create({
   notify: () => renderPanel(),
 });
 
-// 整理用（巡怪的整理與去鑑定共用）：從鑑定輸出裡挑出要留的裝備（比現在穿的好或屬性達門檻的；沒基準可比的不留，武器只留主要武器職業的）。
+// 整理用（巡怪的整理與去鑑定共用）：從鑑定輸出裡挑出要留的裝備（規則在 zap-equipment.js 的 keepReason）。
 // 回 { total: 鑑定出幾件, mainWeapon, kept: [{ name, category, why }] }，巡怪紀錄寫留了什麼、為什麼
 async function keepEquipment(text) {
   const E = CatworldZapEquipment;
@@ -2265,7 +2265,7 @@ async function keepEquipment(text) {
   const options = { mainWeapon: data.mainWeapon, exp: readGameNumber('exp'), keep: E.normalizeKeepRule(data.equipmentKeep), score: E.normalizeScoreRule(data.equipmentScore) };
   const blocks = E.parseEquipmentBlocks(text);
   const kept = E.pickKeepers(blocks, { ...options, baselineOf: category => worn?.[category] })
-    .map(block => ({ name: block.name, category: block.category, why: E.compareEquipment(block, worn?.[block.category], options).text }));
+    .map(block => ({ name: block.name, category: block.category, why: E.keepReason(block, worn?.[block.category], options) }));
   return { total: blocks.length, mainWeapon: data.mainWeapon || '', kept };
 }
 

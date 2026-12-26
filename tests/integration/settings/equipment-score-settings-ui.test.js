@@ -154,13 +154,31 @@ ui('the equal also keep box is off by default, saved into equipmentKeep next to 
     assert.equal(doc.getElementById('keepEqual').checked, false);
     change('keepEqual', true);
     assert.ok(await waitFor(() => store.equipmentKeep?.equal === true));
-    assert.deepEqual(store.equipmentKeep, { enabled: true, min: 15, equal: true }, 'the threshold settings are kept');
+    assert.deepEqual(store.equipmentKeep, { enabled: true, min: 15, equal: true, other: false }, 'the threshold settings are kept');
   } finally {
     dom.window.close();
   }
   const again = await boot({ equipmentKeep: { enabled: false, min: 10, equal: true } });
   try {
     assert.equal(again.doc.getElementById('keepEqual').checked, true);
+  } finally {
+    again.dom.window.close();
+  }
+});
+
+ui('the keep other box is off by default, saved into equipmentKeep next to the threshold, and shown again', async () => {
+  const { dom, doc, store, change } = await boot({ equipmentKeep: { enabled: true, min: 15 } });
+  try {
+    assert.equal(doc.getElementById('keepOther').checked, false);
+    change('keepOther', true);
+    assert.ok(await waitFor(() => store.equipmentKeep?.other === true));
+    assert.deepEqual(store.equipmentKeep, { enabled: true, min: 15, equal: false, other: true }, 'the threshold settings are kept');
+  } finally {
+    dom.window.close();
+  }
+  const again = await boot({ equipmentKeep: { enabled: true, min: 10, other: true } });
+  try {
+    assert.equal(again.doc.getElementById('keepOther').checked, true);
   } finally {
     again.dom.window.close();
   }

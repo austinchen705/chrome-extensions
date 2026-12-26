@@ -924,9 +924,10 @@ function showEquipmentKeep() {
   $('keepEnabled').checked = equipmentKeep.enabled;
   $('keepMin').value = equipmentKeep.min;
   $('keepEqual').checked = equipmentKeep.equal;
+  $('keepOther').checked = equipmentKeep.other;
 }
-['keepEnabled', 'keepMin', 'keepEqual'].forEach(id => $(id).addEventListener('change', () => {
-  const raw = { enabled: $('keepEnabled').checked, min: Number($('keepMin').value), equal: $('keepEqual').checked };
+['keepEnabled', 'keepMin', 'keepEqual', 'keepOther'].forEach(id => $(id).addEventListener('change', () => {
+  const raw = { enabled: $('keepEnabled').checked, min: Number($('keepMin').value), equal: $('keepEqual').checked, other: $('keepOther').checked };
   const valid = CatworldZapEquipment.normalizeKeepRule(raw);
   if (valid.min !== raw.min) {
     showEquipmentKeep();

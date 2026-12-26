@@ -354,13 +354,15 @@ test('compareEquipment phrases a missing attribute without a misleading plus sig
 
 // ---- 附屬能力門檻（設定頁「附屬能力達到門檻就建議留下」）----
 test('normalizeKeepRule: off with the default threshold when unset or broken, a valid rule is kept as is', () => {
-  assert.deepEqual(E.normalizeKeepRule(undefined), { enabled: false, min: 10, equal: false });
-  assert.deepEqual(E.normalizeKeepRule({ enabled: true, min: 15 }), { enabled: true, min: 15, equal: false }, 'an old save without equal is off');
-  assert.deepEqual(E.normalizeKeepRule({ enabled: 'yes', min: 0 }), { enabled: false, min: 10, equal: false });
-  assert.deepEqual(E.normalizeKeepRule({ enabled: true, min: 2.5 }), { enabled: true, min: 10, equal: false });
-  assert.deepEqual(E.normalizeKeepRule({ enabled: true, min: '8' }), { enabled: true, min: 10, equal: false });
-  assert.deepEqual(E.normalizeKeepRule({ equal: true }), { enabled: false, min: 10, equal: true });
-  assert.deepEqual(E.normalizeKeepRule({ equal: 'yes' }), { enabled: false, min: 10, equal: false });
+  assert.deepEqual(E.normalizeKeepRule(undefined), { enabled: false, min: 10, equal: false, other: false });
+  assert.deepEqual(E.normalizeKeepRule({ other: true }), { enabled: false, min: 10, equal: false, other: true });
+  assert.deepEqual(E.normalizeKeepRule({ other: 'yes' }).other, false);
+  assert.deepEqual(E.normalizeKeepRule({ enabled: true, min: 15 }), { enabled: true, min: 15, equal: false, other: false }, 'an old save without equal is off');
+  assert.deepEqual(E.normalizeKeepRule({ enabled: 'yes', min: 0 }), { enabled: false, min: 10, equal: false, other: false });
+  assert.deepEqual(E.normalizeKeepRule({ enabled: true, min: 2.5 }), { enabled: true, min: 10, equal: false, other: false });
+  assert.deepEqual(E.normalizeKeepRule({ enabled: true, min: '8' }), { enabled: true, min: 10, equal: false, other: false });
+  assert.deepEqual(E.normalizeKeepRule({ equal: true }), { enabled: false, min: 10, equal: true, other: false });
+  assert.deepEqual(E.normalizeKeepRule({ equal: 'yes' }), { enabled: false, min: 10, equal: false, other: false });
 });
 
 const KEEP = { enabled: true, min: 10 };
@@ -489,6 +491,38 @@ test('pickKeepers: a piece with no baseline is not kept, even with the keep thre
   assert.deepEqual(none(category => (category === '盔甲類防具' ? [base('乙', 10)] : undefined)).map(block => block.name), ['甲'], 'with a baseline it is judged normally');
   const axe = { ...piece('斧', 99, [], { category: '斧類武器' }), kind: 'weapon' };
   assert.equal(E.pickKeepers([axe], { baselineOf: () => [base('乙', 1)], mainWeapon: '劍' }).length, 0, 'other weapon type');
+});
+
+test('keep other: off by default, a piece with nothing to compare against stays out (the old rule)', () => {
+  const sword = { ...piece('劍', 30, [{ name: '攻擊', value: 12 }], { category: '劍類武器' }), kind: 'weapon' };
+  const cloak = armor('披', 30, [{ name: '攻擊', value: 12 }]);
+  assert.equal(E.pickKeepers([sword, cloak], { baselineOf: () => undefined, mainWeapon: '鞭', exp: 414748, keep: KEEP }).length, 0);
+});
+
+test('keep other: on, an off-type weapon or a piece with no baseline is kept when one attribute reaches the threshold, with its own reason', () => {
+  const keep = { ...KEEP, other: true };
+  const sword = { ...piece('劍', 30, [{ name: '攻擊', value: 12 }], { category: '劍類武器' }), kind: 'weapon' };
+  const cloak = armor('披', 30, [{ name: '攻擊', value: 12 }]);
+  const opts = { baselineOf: () => undefined, mainWeapon: '鞭', exp: 414748, keep };
+  assert.deepEqual(E.pickKeepers([sword, cloak], opts).map(block => block.name), ['劍', '披']);
+  assert.equal(E.keepReason(sword, undefined, opts), '不是主要武器，攻擊 +12 達門檻 10，建議留下');
+  assert.equal(E.keepReason(cloak, undefined, opts), '沒有基準可比，攻擊 +12 達門檻 10，建議留下');
+});
+
+test('keep other: on, still needs an attribute at the threshold, the threshold switch on, and leaves pieces that have a baseline to the normal rule', () => {
+  const low = { ...piece('劍', 30, [{ name: '攻擊', value: 9 }], { category: '劍類武器' }), kind: 'weapon' };
+  const hit = { ...piece('劍', 30, [{ name: '攻擊', value: 12 }], { category: '劍類武器' }), kind: 'weapon' };
+  const opts = keep => ({ baselineOf: () => undefined, mainWeapon: '鞭', exp: 414748, keep });
+  assert.equal(E.pickKeepers([low], opts({ ...KEEP, other: true })).length, 0, 'below the threshold');
+  assert.equal(E.pickKeepers([hit], opts({ enabled: false, min: 10, other: true })).length, 0, 'threshold switch off');
+  const whip = { ...piece('鞭', 20, [{ name: '攻擊', value: 1 }], { category: '鞭類武器' }), kind: 'weapon' };
+  assert.equal(E.pickKeepers([whip], { ...opts({ ...KEEP, other: true }), baselineOf: () => [base('舊鞭', 40)] }).length, 0, 'a worse main weapon with a baseline is still not kept');
+  assert.equal(E.keepReason(whip, [base('舊鞭', 40)], opts({ ...KEEP, other: true })), null);
+});
+
+test('keepReason gives the compare text for normally kept pieces', () => {
+  const better = armor('甲', 44, [{ name: '攻擊', value: 3 }]);
+  assert.equal(E.keepReason(better, [base('乙', 30)], { mainWeapon: '劍', exp: 414748 }), '比現在好，建議留下');
 });
 
 test('skill attributes weigh 3, the related list 2, everything else 1', () => {
