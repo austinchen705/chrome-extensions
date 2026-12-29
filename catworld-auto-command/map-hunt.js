@@ -176,6 +176,7 @@ const FIELDS = [
   { key: 'tripCommand', group: 'sort', show: sorting, label: '前往整理處的指令／巨集', hint: '路線、鑑定全寫在這裡，最後停在能 sell all 的地方；不要自己寫 sell all。前往與回程至少填一個才走自動整理；可用 ; 與 @等待。這一區有記可 ride 的格子時，會先走到最近的一格才送。開了「用 waiter 鑑定流程」時只寫從巡怪區走到 waiter 的路線（不寫鑑定、不寫 sell all）', type: 'text', default: '', required: s => roundSorting(s) && !s.tripCommand },
   { key: 'sortKeep', group: 'sort', show: s => sorting(s) && s.sortViaAppraise !== 'on', label: '鑑定完留不留好裝備', hint: '留＝好的 secure 或 give 給小號再賣其餘；全賣＝不看背包直接 sell all，只有你自己 secure 過的不會賣', type: 'select', options: [['keep', '留好裝備'], ['none', '全賣，不留']], default: 'keep' },
   { key: 'giveItems', group: 'sort', show: sorting, label: '整理時一律給小號的物品', hint: '填物品英文 ID，例如 unknown herb、unknown object（用、或逗號分開）；每件給一次，背包寫幾株／幾個就給幾次；沒填小號 ID 就 secure 留在身上；全賣模式也會先給', type: 'text', default: '' },
+  { key: 'skipItems', group: 'sort', show: s => sorting(s) && s.sortViaAppraise === 'on', label: '鑑定後不留的雜物', hint: '填中文名稱，例如 照妖鏡（用、或逗號分開）；衰老頭鑑定出的雜物在無名物品表上有功能或鑲嵌效果就會留，填在這裡的一律跟著 sell all 賣掉', type: 'text', default: '' },
   { key: 'altId', group: 'sort', show: s => sorting(s) && (s.sortViaAppraise === 'on' || s.sortKeep !== 'none' || giveList(s).length > 0), label: '小號的英文 ID', hint: '好東西 give 給它；不填就只用 secure 標記留在身上', type: 'text', default: '' },
   { key: 'sortBag', group: 'sort', show: s => sorting(s) && (s.sortViaAppraise === 'on' || s.sortKeep !== 'none' || giveList(s).length > 0), label: '要留的東西放進的袋子', hint: '填袋子的英文 ID，例如 white bag（不要只填 bag，百寶袋的 ID 也有 bag）；有填就把要留的與一律給小號的東西 put 進袋子，不給小號也不 secure。身上沒有這個袋子或放不進去，剩下的改回給小號（沒填小號就 secure）。遊戲的 help bag 說袋子和裡面的東西不會存檔，下線前要自己拿出來', type: 'text', default: '' },
   { key: 'sortLookMinSec', group: 'sort', show: sorting, row: 'sortLook', label: '賣完後停留（秒）最短', hint: 'sell all 之後不馬上回去，先停一會、中間送一次 i 看看身上的裝備，像人在整理；0～0＝賣完馬上回去', type: 'number', default: 20, min: 0, max: 300 },
@@ -290,6 +291,16 @@ function giveList(settings) {
     if (!id || id.length > GIVE_ID_MAX || !SAFE_ID.test(id) || seen.has(id.toLowerCase()) || out.length >= GIVE_ITEMS_MAX) return;
     seen.add(id.toLowerCase());
     out.push(id);
+  });
+  return out;
+}
+
+// 「鑑定後不留的雜物」：用、或逗號分開的中文名稱，不重複，最多 SKIP_ITEMS_MAX 個
+const SKIP_ITEMS_MAX = 20;
+function skipList(settings) {
+  const out = [];
+  String(settings?.skipItems ?? '').split(/[、,，]/).map(part => part.trim()).forEach(name => {
+    if (name && name.length <= GIVE_ID_MAX && !out.includes(name) && out.length < SKIP_ITEMS_MAX) out.push(name);
   });
   return out;
 }
@@ -437,6 +448,7 @@ function normalizeSettings(rawSettings) {
   if (out.finishDelayMaxSec < out.finishDelayMinSec) out.finishDelayMaxSec = out.finishDelayMinSec;
   if (out.sortLookMaxSec < out.sortLookMinSec) out.sortLookMaxSec = out.sortLookMinSec;
   out.giveItems = giveList(out).join('、');
+  out.skipItems = skipList(out).join('、');
   out.scholarBags = bagList(out).join('、');
   const sortBag = out.sortBag.replace(/\s+/g, ' ');
   out.sortBag = BAG_REF.test(sortBag) && sortBag.length <= GIVE_ID_MAX ? sortBag : '';
@@ -4005,5 +4017,5 @@ function combatStart(text) {
   const match = ENGAGE.exec(text) || ATTACKED.exec(text);
   return match?.index === 0 ? match[1] : null;
 }
-globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, fightFlow, parseStatusRules, parseBuffRules, parseMobCommands, mobCommandsFor, normalizeSettings, splitPhrases, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
+globalThis.CatworldMapHunt = { combatStart, SETTINGS_KEY, NPCS_KEY, EXITS_KEY, VISITED_KEY, CHAIN_KEY, CHAIN_TRIAL_KEY, FIELDS, GROUPS, fieldShown, isWideField, missingFields, fightFlow, parseStatusRules, parseBuffRules, parseMobCommands, mobCommandsFor, normalizeSettings, splitPhrases, bagList, bagItem, habitList, habitText, normalizeVisited, clearVisitedArea, normalizeChain, rearrangeChain, chainStatus, gapMs, giveList, skipList, SAFE_ID, splitIds, summaryLines, RESPAWN_MS, create };
 })();

@@ -18,6 +18,7 @@ ui('when the presence check appears everything stops, an alert goes out, and sen
     show(page);
     assert.ok(await waitFor(() => alerts(page).length === 1, 2000), 'one alert');
     assert.match(alerts(page)[0].reason, /驗證/, 'the reason says verification, so sending stays stopped until start is pressed again');
+    assert.equal(alerts(page)[0].category, 'verify');
     assert.equal(await page.running(), false, 'stopped');
     const after = page.sent.length;
     await sleep(1500 / SCALE * 3);

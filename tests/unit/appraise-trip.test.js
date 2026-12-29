@@ -172,3 +172,21 @@ test('helpSteps and normalizeSettings: the repair fields are blank by default (n
   assert.ok(stepOf(steps, 'repair all'));
   assert.equal(stepOf(steps, 'run 4s').steps, 4);
 });
+
+// id 指令的真實輸出（節錄）；黃金拳套用 golden glove 叫不到、GLOVE 叫得到
+const IDS = `你(妳)身上攜帶物品的別稱如下(右方):
+在線獎勵禮盒             = reward box, box, ITEM
+黃金拳套                 = golden glove, glove, EQUIP, WEAPON, GLOVE
+鋼鐵拳套                 = iron glove, glove, EQUIP, WEAPON, GLOVE
+神祕腰帶                 = belt, EQUIP, ARMORS, WAIST`;
+test('parseIds: reads the name and every alias of each line of id, in the game order', () => {
+  assert.deepEqual(globalThis.CatworldHuntParse.parseIds(IDS)[1], { name: '黃金拳套', ids: ['golden glove', 'glove', 'EQUIP', 'WEAPON', 'GLOVE'] });
+  assert.equal(globalThis.CatworldHuntParse.parseIds(IDS).length, 4);
+});
+
+test('aliasRefs: the other aliases of the thing, numbered by how many things before it share the alias; category words come last', () => {
+  const entries = globalThis.CatworldHuntParse.parseIds(IDS);
+  assert.deepEqual(A.aliasRefs(entries, '黃金拳套', 'golden glove'), ['glove', 'GLOVE', 'EQUIP', 'WEAPON']);
+  assert.deepEqual(A.aliasRefs(entries, '鋼鐵拳套', 'iron glove'), ['glove 2', 'GLOVE 2', 'EQUIP 2', 'WEAPON 2']);
+  assert.deepEqual(A.aliasRefs(entries, '沒有的東西', 'x'), []);
+});

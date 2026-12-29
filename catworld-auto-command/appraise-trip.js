@@ -29,6 +29,9 @@ const GIVE_REPLY = /你給/;
 const SECURE_REPLY = /標記完成/;
 const PUT_REPLY = /你將.+放進/;
 const PUT_FAIL = /裝不下|滿|放不|只能|沒有|找不到|什麼|不能/;
+const MISSING = /沒有這樣東西|並沒有這個東西/; // 遊戲不認這個寫法（黃金拳套的 golden glove 叫不到、GLOVE 叫得到）
+const ALIAS_TRIES = 3; // 換別名最多試幾個
+const CATEGORY_IDS = new Set(['EQUIP', 'WEAPON', 'ARMORS', 'ITEM']); // 很多東西共用的分類別名，放最後試
 const SELL_REPLY_ALL = /你把.+?賣掉/g;
 const REPLY_MS = 15000; // 送出鑑定或給糌粑後最久等這麼久的回應
 const STEP_MS = 120000; // 一段路線的巨集最久等這麼久才送完
@@ -94,7 +97,7 @@ function helpSteps(rawSettings, context = {}) {
   say('逐件鑑定，每件等衰老頭回應', 'treasure unknown object');
   say('衰老頭不肯鑑定就給糌粑（一趟一次），再鑑同一件', 'give oldman barley');
   walk('走回 waiter', settings.oldmanBack);
-  say('再看一次 i，只處理這一趟新出現的東西：好裝備（照裝備比較）、有功能的物品與鑲嵌物留下，其餘裝備與雜物（含查不到去留的）賣掉', 'i');
+  say('再看一次 i，只處理這一趟新出現的東西：好裝備（照裝備比較）、有功能的物品與鑲嵌物留下（填在「鑑定後不留的雜物」的除外），其餘裝備與雜物（含查不到去留的）賣掉', 'i');
   const always = [...new Map([HERB_ID, ...giveIds].map(id => [id.toLowerCase(), id])).values()];
   say(`一律給小號：${always.join('、')}`);
   if (bagId) say(`有袋子 ${bagId}：要留的與一律給的先放進袋子（不用走）；身上沒有這個袋子或放不進去，剩下的照下面${altId ? '給小號' : '用 secure 標記'}`, `put <ref> in ${bagId}`);
@@ -156,6 +159,21 @@ function newItems(beforeText, afterText) {
   return picked;
 }
 
+// 括號裡的 ID（failed）叫不到時改用的寫法：id 指令列的這件（名稱相同）的其他別名；
+// 同一個別名前面有幾件也叫這個就加編號（照 id 的順序數，大小寫要相同），分類別名排最後
+function aliasRefs(entries, name, failed) {
+  // 一律給的東西 name 是 ID，名稱對不到就找別名裡有它的
+  const byName = entries.findIndex(entry => nameKey(entry.name) === nameKey(name));
+  const index = byName >= 0 ? byName : entries.findIndex(entry => entry.ids.some(id => id.toLowerCase() === String(name).toLowerCase()));
+  if (index < 0) return [];
+  const ids = entries[index].ids.filter(id => id.toLowerCase() !== String(failed).toLowerCase());
+  const refs = ids.map(id => {
+    const n = entries.slice(0, index + 1).filter(entry => entry.ids.includes(id)).length;
+    return { ref: n === 1 ? id : `${id} ${n}`, category: CATEGORY_IDS.has(id) };
+  });
+  return [...refs.filter(item => !item.category), ...refs.filter(item => item.category)].map(item => item.ref);
+}
+
 // 背包裡有沒有糌粑（ID roasted barley）
 const hasBarley = inventoryText => globalThis.CatworldHuntParse.parseInventory(inventoryText).some(item => item.id.toLowerCase() === BARLEY_ID);
 
@@ -181,7 +199,7 @@ function create(deps) {
   let results = [];
   let identifyText = '';
 
-  const say = (text, level = '') => { last = { text, level }; deps.notify(); };
+  const say = (text, level = '') => { last = { text, level }; deps.notify(text); };
   const alive = token => { if (state !== token) throw new Cancelled(); };
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -266,7 +284,8 @@ function create(deps) {
     }
   }
 
-  const firstLine = text => text.split(/\r?\n/).map(line => line.trim()).find(Boolean) || '（沒有輸出）';
+  // 失敗訊息用：遊戲會先印回剛打的指令（sent），跳過它與只有提示符號的行，才看得到遊戲真正回了什麼
+  const firstLine = (text, sent = '') => text.split(/\r?\n/).map(line => line.trim().replace(/^>\s*/, '')).find(line => line && line !== sent) || '（沒有輸出）';
 
   // 一件：送 treasure，等「衰老頭給你」或「給我看這個幹嘛」
   async function appraiseOne(index, count, token) {
@@ -287,18 +306,39 @@ function create(deps) {
     }
   }
 
-  // 送一串指令，每個都要等到 expect 的字樣；沒等到就失敗（label 是這一類動作的名字）
-  async function perform(actions, expect, label, token) {
+  // 遊戲回「沒有這樣東西」時：送 id 讀別名，換別名再送（verb 例如 give、put；rest 是別名後面的部分，例如 to 小號）；
+  // 回應要對上 expect，而且（named 時）寫著這件的名字才算數；都不行回 false
+  async function retryAlias(verb, ref, rest, name, expect, named, token) {
+    const entries = globalThis.CatworldHuntParse.parseIds(await deps.askIds());
+    alive(token);
+    const shown = nameKey(name);
+    for (const alias of aliasRefs(entries, name, ref).filter(deps.safeId).slice(0, ALIAS_TRIES)) {
+      const command = `${verb} ${alias}${rest}`;
+      const { hit } = await converse(command, output => (expect.test(output) && (!named || nameKey(output).includes(shown)) ? true : MISSING.test(output) ? 'missing' : null), token);
+      if (hit === true) { say(`${name} 用 ${alias} 才叫得到`, 'warn'); return true; }
+    }
+    return false;
+  }
+
+  // 送一串指令，每個都要等到 expect 的字樣；沒等到就失敗（label 是這一類動作的名字）；
+  // 遊戲不認寫法（沒有這樣東西）先換別名，還不行就記進 missed 往下做（不失敗）
+  async function perform(actions, expect, label, token, missed = []) {
     for (const action of actions) {
-      const { hit, text } = await converse(action.command, output => (expect.test(output) ? true : null), token);
-      if (!hit) throw new Failure(`${label} ${action.name}：送了 ${action.command}，${REPLY_MS / 1000} 秒沒有看到${expect.source.replace(/\.\+/g, '…')}；最後一段遊戲輸出第一行：${firstLine(text)}`);
+      const { hit, text } = await converse(action.command, output => (expect.test(output) ? true : MISSING.test(output) ? 'missing' : null), token);
+      if (hit === 'missing') {
+        const [, verb, ref, rest] = /^(\S+) (.+?)((?: to \S+)?)$/.exec(action.command);
+        if (!(await retryAlias(verb, ref, rest, action.name, expect, verb === 'give', token))) missed.push(action.name);
+        continue;
+      }
+      if (!hit) throw new Failure(`${label} ${action.name}：送了 ${action.command}，${REPLY_MS / 1000} 秒沒有看到${expect.source.replace(/\.\+/g, '…')}；最後一段遊戲輸出第一行：${firstLine(text, action.command)}`);
     }
   }
 
   // 新出現的東西各自去留：裝備（identify all 的「此物名曰」區塊）看巡怪整理的 keepers，雜物（衰老頭鑑定的結果）看無名物品表有沒有功能或鑲嵌效果；
   // 回 Map(key → 'keep' | 'sell' | 'unknown')，兩邊都對不到或表上查不到的是 unknown；只有 keep 會給小號，其餘留給 sell all
-  async function judge(lines) {
+  async function judge(lines, skip = []) {
     const verdicts = new Map();
+    const skipped = new Set(skip.map(nameKey));
     const blocks = globalThis.CatworldZapEquipment.parseEquipmentBlocks(identifyText);
     const equipment = new Set(blocks.map(block => nameKey(block.name)));
     const kept = equipment.size ? new Set((await deps.keepers(identifyText)).kept.map(item => nameKey(item.name))) : new Set();
@@ -306,7 +346,8 @@ function create(deps) {
     const asking = [];
     lines.forEach(line => {
       const name = nameKey(line.name);
-      if (equipment.has(name)) verdicts.set(line.key, kept.has(name) ? 'keep' : 'sell');
+      if (skipped.has(name)) verdicts.set(line.key, 'sell');
+      else if (equipment.has(name)) verdicts.set(line.key, kept.has(name) ? 'keep' : 'sell');
       else if (junk.has(name)) asking.push({ line, raw: junk.get(name) });
       else verdicts.set(line.key, 'unknown');
     });
@@ -324,7 +365,7 @@ function create(deps) {
 
   // 鑑定完回到 waiter 後：再看一次背包找出這一趟新出現的東西，要留的放袋子（沒袋子或放不進去給小號，沒小號 secure），身上還有沒標記的就到商人 sell all；回傳 { given, marked, stashed, sold }
   async function dispose(settings, origin, before, token) {
-    const { altId, giveIds, bagId = '' } = await deps.giveSettings();
+    const { altId, giveIds, bagId = '', skipNames = [] } = await deps.giveSettings();
     alive(token);
     if (altId && !deps.safeId(altId)) throw new Failure(`小號 ID「${altId}」不合法（只能英文、數字、空白、底線、點、單引號、連字號）`);
     say('看背包');
@@ -333,7 +374,7 @@ function create(deps) {
     const always = [...new Map([HERB_ID, ...giveIds].map(id => [id.toLowerCase(), id])).values()];
     const isAlways = item => always.some(id => id.toLowerCase() === item.id.toLowerCase());
     const fresh = newItems(before, after).filter(line => !isAlways(line));
-    const verdicts = await judge(fresh);
+    const verdicts = await judge(fresh, skipNames);
     alive(token);
     const safe = id => { if (!deps.safeId(id)) throw new Failure(`物品 ID「${id}」不能放進指令`); return id; };
 
@@ -344,6 +385,7 @@ function create(deps) {
     const units = lines => lines.reduce((sum, item) => sum + Parse.quantityOf(item.name), 0);
     // 有填袋子而且身上有：要留的與一律給的先 put 進袋子（從後往前、一次一件，不用走路）；放不進去就不再放，重看背包，剩下的往下照原本給小號或 secure
     let stashed = 0;
+    const missed = []; // 換了別名也叫不到的東西：還在身上，這趟不 sell all
     const toStash = keepOf(after).length || alwaysOf(after).some(({ lines }) => lines.length);
     const otherwise = altId ? '給小號' : '用 secure 標記';
     const bag = bagId && toStash ? globalThis.CatworldMapHunt.bagItem(Parse.parseInventory(after), bagId) : null;
@@ -361,7 +403,12 @@ function create(deps) {
       ];
       say(`放進袋子（${puts.length} 件）`);
       for (const put of puts) {
-        const { hit } = await converse(`put ${safe(put.ref)} in ${bagId}`, output => (PUT_REPLY.test(output) ? 'ok' : PUT_FAIL.test(output) ? 'no' : null), token);
+        const { hit } = await converse(`put ${safe(put.ref)} in ${bagId}`, output => (PUT_REPLY.test(output) ? 'ok' : MISSING.test(output) ? 'missing' : PUT_FAIL.test(output) ? 'no' : null), token);
+        if (hit === 'missing') {
+          if (await retryAlias('put', put.ref, ` in ${bagId}`, put.name, PUT_REPLY, true, token)) stashed += 1;
+          else missed.push(put.name);
+          continue;
+        }
         if (hit !== 'ok') { say(`袋子放不進去，剩下的改${otherwise}`); break; }
         stashed += 1;
       }
@@ -381,12 +428,14 @@ function create(deps) {
       moved = Boolean(altId && (settings.altTrip || settings.altBack));
       if (altId && settings.altTrip) { say('走到小號'); await route(settings.altTrip, token); }
       say(altId ? `給小號（${gives.length} 件）` : `標記（${gives.length} 件）`);
-      await perform(gives, altId ? GIVE_REPLY : SECURE_REPLY, altId ? '給小號' : '標記', token);
+      await perform(gives.filter(give => !missed.includes(give.name)), altId ? GIVE_REPLY : SECURE_REPLY, altId ? '給小號' : '標記', token, missed);
       if (altId && settings.altBack) { say('回 waiter'); await route(settings.altBack, token); }
       if (moved) await checkOrigin(origin, token);
       after = await deps.ask('i');
       alive(token);
     }
+    // 換了別名也叫不到的要留的東西還在身上，sell all 會把它賣掉：這趟不賣，停下來讓玩家自己處理
+    if (missed.length) throw new Failure(`叫不到：${[...new Set(missed)].join('、')}（括號裡的 ID 與 id 列的別名都試過），沒有 sell all，東西還在身上，請手動處理`);
     // 賣：身上還有沒標記、沒穿著的東西就走到商人送一次 sell all（只有 secure 過的不會賣，表上查不到的雜物與原本就帶著的也一起賣）
     let sold = 0;
     if (Parse.parseInventory(after).some(item => !item.marked && !item.worn)) {
@@ -550,5 +599,5 @@ function create(deps) {
   return { start, stop, runFor, on, status, results: () => results.slice(), identifyText: () => identifyText };
 }
 
-globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, unknownEquipment, hasBarley, classifyAppraisal, newItems, routeSteps, helpSteps, create };
+globalThis.CatworldAppraise = { SETTINGS_KEY, DEFAULTS, normalizeSettings, countUnknownObjects, unknownEquipment, hasBarley, classifyAppraisal, newItems, aliasRefs, routeSteps, helpSteps, create };
 })();

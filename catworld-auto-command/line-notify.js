@@ -16,6 +16,18 @@ const MAX_DEDUPE_MINUTES = 24 * 60;
 const MAX_HOURLY_LIMIT = 100;
 const MAX_REASONS = 50;
 const pad = value => String(value).padStart(2, '0');
+// 警報的類別（遊戲頁送 ALERT 時帶 category）：設定頁逐類勾要不要推到手機，沒勾的存在 settings.off；
+// 沒帶類別或不認得的類別照推。只管 LINE，系統通知、響鈴不受影響
+const CATEGORIES = [
+  { key: 'verify', label: '驗證（疑似要驗證、驗證碼辨識失敗、點圖形的真人驗證）' },
+  { key: 'takeover', label: '連線被取代' },
+  { key: 'keyword', label: '停止關鍵字' },
+  { key: 'trigger', label: '觸發規則被停用' },
+  { key: 'hunt', label: '巡怪停止' },
+  { key: 'appraise', label: '去鑑定停止' },
+  { key: 'scholarWarn', label: '書生：警告（要的東西沒有、認不出、從袋子拿不出）' },
+  { key: 'scholarInfo', label: '書生：一般（遇到、給了東西、沒解成、成功次數、解滿）' },
+];
 
 // 把訊息裡的 token 與 userId 換掉：LINE 的錯誤回應與網路錯誤都可能把它們原樣帶出來
 function scrub(text, secrets) {
@@ -86,9 +98,11 @@ function normalizeThrottle(state) {
 // 訊息是「【CatWorld】原因（時:分:秒）」，不帶角色名與帳號資訊（手機鎖定畫面旁人也看得到）；原因過長就截短。
 // 回傳 { send, text?, state, undo? }：state 是（已記下這一則的）更新後紀錄，被限流略過的會累計進 skipped；
 // 開關關閉不算略過；undo 是「這一則沒發成功」時要還原成的紀錄（發送失敗不該佔用窗口與額度）
-function decide({ settings, reason, now, state }) {
+function decide({ settings, reason, category, now, state }) {
   const current = normalizeThrottle(state);
   if (!settings?.enabled || !String(settings.token ?? '').trim() || !String(settings.userId ?? '').trim()) return { send: false, state: current };
+  // 這一類設定成不推：和開關關閉一樣，不算略過
+  if (category && Array.isArray(settings.off) && settings.off.includes(category)) return { send: false, state: current };
 
   const dedupeMs = limit(settings.dedupeMinutes, DEFAULT_DEDUPE_MINUTES, MAX_DEDUPE_MINUTES) * MINUTE_MS;
   const hourlyLimit = Math.max(1, Math.floor(limit(settings.hourlyLimit, DEFAULT_HOURLY_LIMIT, MAX_HOURLY_LIMIT)));
@@ -120,8 +134,8 @@ function decide({ settings, reason, now, state }) {
 // 一則警報：不該發就 result 為 null（完全不碰網路）；send 本身不會丟錯，結果標上來源「alert」給設定頁分辨。
 // persist(state) 由呼叫端提供：在請求送出「之前」先把紀錄存起來（worker 在請求途中被回收也記得），
 // 發送失敗再存回還原後的紀錄；persist 壞了不能擋住警報。一律回傳最後的 state
-async function notifyAlert({ fetchImpl, settings, reason, now, state, persist, timeoutMs }) {
-  const decision = decide({ settings, reason, now: now(), state });
+async function notifyAlert({ fetchImpl, settings, reason, category, now, state, persist, timeoutMs }) {
+  const decision = decide({ settings, reason, category, now: now(), state });
   const save = async next => { try { await persist?.(next); } catch { /* 存不進去也要把警報送出去 */ } };
   if (!decision.send) {
     // 被限流略過會讓計數增加，要存；開關關閉或憑證沒填什麼都沒變，不存
@@ -138,7 +152,7 @@ async function notifyAlert({ fetchImpl, settings, reason, now, state, persist, t
 }
 
 globalThis.CatworldLineNotify = {
-  ENDPOINT, DEFAULT_DEDUPE_MINUTES, DEFAULT_HOURLY_LIMIT, MAX_DEDUPE_MINUTES, MAX_HOURLY_LIMIT,
+  ENDPOINT, CATEGORIES, DEFAULT_DEDUPE_MINUTES, DEFAULT_HOURLY_LIMIT, MAX_DEDUPE_MINUTES, MAX_HOURLY_LIMIT,
   send, decide, notifyAlert, emptyThrottle, limit,
 };
 })();

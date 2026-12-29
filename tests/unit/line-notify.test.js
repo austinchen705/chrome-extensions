@@ -137,6 +137,22 @@ test('nothing is sent when the switch is off or a credential is missing', () => 
   }
 });
 
+test('a category switched off is not pushed and not counted as skipped; other categories and alerts without one still go', () => {
+  const settings = { ...ON, off: ['scholarInfo'] };
+  const now = at(1, 2, 3);
+  const off = L.decide({ settings, reason: 'x', category: 'scholarInfo', now });
+  assert.equal(off.send, false);
+  assert.equal(off.state.skipped, 0);
+  assert.equal(L.decide({ settings, reason: 'x', category: 'hunt', now }).send, true);
+  assert.equal(L.decide({ settings, reason: 'x', now }).send, true, 'no category: sent as before');
+  assert.equal(L.decide({ settings: ON, reason: 'x', category: 'scholarInfo', now }).send, true, 'nothing switched off: everything goes');
+});
+
+test('the category list has every kind of alert the game page raises, each with a label', () => {
+  assert.deepEqual(L.CATEGORIES.map(category => category.key), ['verify', 'takeover', 'keyword', 'trigger', 'hunt', 'appraise', 'scholarWarn', 'scholarInfo']);
+  assert.ok(L.CATEGORIES.every(category => category.label));
+});
+
 test('a very long reason is shortened so the push stays small', () => {
   const { text } = L.decide({ settings: ON, reason: '長'.repeat(1000), now: at(0, 0, 0) });
   assert.ok(text.length < 400, `got ${text.length}`);

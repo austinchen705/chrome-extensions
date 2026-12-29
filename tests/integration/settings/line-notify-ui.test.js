@@ -32,6 +32,7 @@ const HTML = `<html><body>
   <input id="lineEnabled" type="checkbox">
   <input id="lineDedupe" type="number">
   <input id="lineHourly" type="number">
+  <div id="lineCategories"></div>
   <div id="lineSkipped"></div>
   <button id="lineTest">發送測試訊息</button>
   <div id="lineResult"></div>
@@ -70,11 +71,26 @@ ui('saved credentials come back into the masked fields, and typing saves them to
   assert.equal($('lineUserId').type, 'password');
   type('lineToken', '  newtoken ');
   assert.ok(await waitFor(() => writes.local.length > 0));
-  assert.equal(JSON.stringify(writes.local.at(-1)), JSON.stringify({ lineNotify: { token: 'newtoken', userId: USER_ID, enabled: false, dedupeMinutes: 10, hourlyLimit: 10 } }));
+  assert.equal(JSON.stringify(writes.local.at(-1)), JSON.stringify({ lineNotify: { token: 'newtoken', userId: USER_ID, enabled: false, dedupeMinutes: 10, hourlyLimit: 10, off: [] } }));
   assert.equal(writes.sync.length, 0, 'never written to sync storage');
 });
 
 const clock = (h, m, s) => new Date(2026, 9, 21, h, m, s).getTime();
+
+ui('every alert category has a box, all checked by default; unchecking one saves it in off, and a saved off comes back unchecked', async () => {
+  const { $, writes } = boot({ local: { lineNotify: { token: TOKEN, userId: USER_ID } } });
+  assert.ok(await waitFor(() => $('lineToken').value === TOKEN));
+  const boxes = [...$('lineCategories').querySelectorAll('input[type=checkbox]')];
+  assert.equal(boxes.length, 8);
+  assert.ok(boxes.every(box => box.checked && !box.disabled));
+  $('lineCat-scholarInfo').click();
+  assert.ok(await waitFor(() => writes.local.length === 1));
+  assert.deepEqual(writes.local[0].lineNotify.off, ['scholarInfo']);
+  const again = boot({ local: { lineNotify: { token: TOKEN, userId: USER_ID, off: ['hunt'] } } });
+  assert.ok(await waitFor(() => again.$('lineToken').value === TOKEN));
+  assert.equal(again.$('lineCat-hunt').checked, false);
+  assert.equal(again.$('lineCat-verify').checked, true);
+});
 
 ui('the test button asks the background to send and shows a success result', async () => {
   const { $, sent } = boot({
@@ -191,10 +207,10 @@ ui('turning the switch on saves it next to the credentials, and typing afterward
   assert.ok(await waitFor(() => $('lineToken').value === TOKEN));
   $('lineEnabled').click();
   assert.ok(await waitFor(() => writes.local.length === 1));
-  assert.equal(JSON.stringify(writes.local[0]), JSON.stringify({ lineNotify: { token: TOKEN, userId: USER_ID, enabled: true, dedupeMinutes: 10, hourlyLimit: 10 } }));
+  assert.equal(JSON.stringify(writes.local[0]), JSON.stringify({ lineNotify: { token: TOKEN, userId: USER_ID, enabled: true, dedupeMinutes: 10, hourlyLimit: 10, off: [] } }));
   type('lineToken', `${TOKEN}2`);
   assert.ok(await waitFor(() => writes.local.length === 2));
-  assert.equal(JSON.stringify(writes.local[1]), JSON.stringify({ lineNotify: { token: `${TOKEN}2`, userId: USER_ID, enabled: true, dedupeMinutes: 10, hourlyLimit: 10 } }));
+  assert.equal(JSON.stringify(writes.local[1]), JSON.stringify({ lineNotify: { token: `${TOKEN}2`, userId: USER_ID, enabled: true, dedupeMinutes: 10, hourlyLimit: 10, off: [] } }));
 });
 
 ui('a saved enabled switch comes back checked, and turning it off keeps the credentials', async () => {
@@ -202,7 +218,7 @@ ui('a saved enabled switch comes back checked, and turning it off keeps the cred
   assert.ok(await waitFor(() => $('lineEnabled').checked === true));
   $('lineEnabled').click();
   assert.ok(await waitFor(() => writes.local.length === 1));
-  assert.equal(JSON.stringify(writes.local[0]), JSON.stringify({ lineNotify: { token: TOKEN, userId: USER_ID, enabled: false, dedupeMinutes: 10, hourlyLimit: 10 } }));
+  assert.equal(JSON.stringify(writes.local[0]), JSON.stringify({ lineNotify: { token: TOKEN, userId: USER_ID, enabled: false, dedupeMinutes: 10, hourlyLimit: 10, off: [] } }));
 });
 
 ui('the switch is locked until the saved settings have loaded', async () => {
@@ -234,7 +250,7 @@ ui('emptying a credential while the switch is on turns the switch off visibly, i
   assert.equal($('lineEnabled').checked, false);
   assert.match($('lineResult').textContent, /已自動關閉/);
   assert.ok(await waitFor(() => writes.local.length > 0));
-  assert.equal(JSON.stringify(writes.local.at(-1)), JSON.stringify({ lineNotify: { token: '', userId: USER_ID, enabled: false, dedupeMinutes: 10, hourlyLimit: 10 } }));
+  assert.equal(JSON.stringify(writes.local.at(-1)), JSON.stringify({ lineNotify: { token: '', userId: USER_ID, enabled: false, dedupeMinutes: 10, hourlyLimit: 10, off: [] } }));
 });
 
 ui('the dedupe minutes and the hourly cap show 10 and 10 by default, and saved values come back', async () => {
@@ -252,10 +268,10 @@ ui('editing the limits saves numbers next to the credentials and the switch', as
   assert.ok(await waitFor(() => $('lineEnabled').checked === true));
   type('lineDedupe', '5');
   assert.ok(await waitFor(() => writes.local.length === 1));
-  assert.equal(JSON.stringify(writes.local[0]), JSON.stringify({ lineNotify: { token: TOKEN, userId: USER_ID, enabled: true, dedupeMinutes: 5, hourlyLimit: 10 } }));
+  assert.equal(JSON.stringify(writes.local[0]), JSON.stringify({ lineNotify: { token: TOKEN, userId: USER_ID, enabled: true, dedupeMinutes: 5, hourlyLimit: 10, off: [] } }));
   type('lineHourly', '3');
   assert.ok(await waitFor(() => writes.local.length === 2));
-  assert.equal(JSON.stringify(writes.local[1]), JSON.stringify({ lineNotify: { token: TOKEN, userId: USER_ID, enabled: true, dedupeMinutes: 5, hourlyLimit: 3 } }));
+  assert.equal(JSON.stringify(writes.local[1]), JSON.stringify({ lineNotify: { token: TOKEN, userId: USER_ID, enabled: true, dedupeMinutes: 5, hourlyLimit: 3, off: [] } }));
 });
 
 ui('a blank or nonsense limit is saved as empty so the background falls back to the default', async () => {

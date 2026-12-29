@@ -33,6 +33,20 @@ function attach(doc) {
   const skippedBox = doc.getElementById('lineSkipped');
   const testButton = doc.getElementById('lineTest');
   const resultBox = doc.getElementById('lineResult');
+  // 警報類別一類一個勾選框（類別清單在 line-notify.js）；預設全勾，沒勾的存成 off
+  const categoryBox = doc.getElementById('lineCategories');
+  const categoryInputs = (globalThis.CatworldLineNotify?.CATEGORIES ?? []).map(({ key, label }) => {
+    const row = doc.createElement('label');
+    row.className = 'check';
+    const input = doc.createElement('input');
+    input.type = 'checkbox';
+    input.id = `lineCat-${key}`;
+    input.dataset.category = key;
+    input.checked = true;
+    row.append(input, ` ${label}`);
+    categoryBox?.append(row);
+    return input;
+  });
   // 整數、至少 1、不超過上限；空白或不是正數就存成 null（背景程式會改用預設值 10 分鐘、每小時 10 則）
   const limit = (field, max) => {
     const number = Number(field.value);
@@ -41,8 +55,9 @@ function attach(doc) {
   const credentials = () => ({
     token: token.value.trim(), userId: userId.value.trim(), enabled: enabledBox.checked,
     dedupeMinutes: limit(dedupe, MAX_DEDUPE_MINUTES), hourlyLimit: limit(hourly, MAX_HOURLY_LIMIT),
+    off: categoryInputs.filter(input => !input.checked).map(input => input.dataset.category),
   });
-  const lockable = [token, userId, enabledBox, dedupe, hourly];
+  const lockable = [token, userId, enabledBox, dedupe, hourly, ...categoryInputs];
 
   // 儲存的憑證載入完成之前欄位先停用：否則一打字就會把「還沒載入的空欄位」存回去，蓋掉已存的值；載入失敗也要放行
   let loaded = false;
@@ -53,6 +68,8 @@ function attach(doc) {
     enabledBox.checked = data[KEY]?.enabled === true;
     dedupe.value = data[KEY]?.dedupeMinutes ?? DEFAULT_LIMIT;
     hourly.value = data[KEY]?.hourlyLimit ?? DEFAULT_LIMIT;
+    const off = Array.isArray(data[KEY]?.off) ? data[KEY].off : [];
+    categoryInputs.forEach(input => { input.checked = !off.includes(input.dataset.category); });
     loaded = true;
     lockable.forEach(field => { field.disabled = false; });
   }).catch(() => {
@@ -97,6 +114,7 @@ function attach(doc) {
   userId.addEventListener('input', onCredentialInput);
   dedupe.addEventListener('input', save);
   hourly.addEventListener('input', save);
+  categoryInputs.forEach(input => input.addEventListener('change', save));
   // 離開欄位時把畫面改成「實際生效的值」，使用者才看得出填 0 或 2.5 或太大被換成了什麼
   dedupe.addEventListener('change', () => { dedupe.value = limit(dedupe, MAX_DEDUPE_MINUTES) ?? DEFAULT_LIMIT; });
   hourly.addEventListener('change', () => { hourly.value = limit(hourly, MAX_HOURLY_LIMIT) ?? DEFAULT_LIMIT; });

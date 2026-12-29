@@ -57,15 +57,16 @@ const mapDom = (page, game) => {
 // items＝{ before, after }：背包的行 { name, id, q（量詞，裝備不帶）, n（件數）, mark, worn }；第一次 i 回 before，之後回 after（give／secure／sell all 會改它）；沒給就用固定的舊背包
 // bagRoom＝袋子放幾件之後回「裝不下」；prizeRaw＝衰老頭依序給的物品原文；giveFail＝give 不成功；sellFail＝sell all 沒賣掉東西；altReturn＝小號回程（run 3s）之後人在哪
 const lineText = item => `    ${item.worn ? 'ˇ' : item.mark ? '* ' : ''}${item.q !== undefined ? `${NUM[item.n]}${item.q}${item.name}` : item.n > 1 ? `${NUM[item.n]}件${item.name}` : item.name}(${item.id})`;
+// 物品可以有好幾個別名（ids，id 指令列的那些）；broken＝遊戲不認括號裡那個 ID（真的遊戲裡黃金拳套 golden glove 叫不到、GLOVE 叫得到）
 const bagLine = (bag, arg) => {
   const seen = {};
-  return bag.find(item => {
-    const key = item.id.toLowerCase();
+  return bag.find(item => [...new Set((item.ids ?? [item.id]).map(id => id.toLowerCase()))].some(key => {
     seen[key] = (seen[key] || 0) + 1;
-    return (seen[key] === 1 ? item.id : `${item.id} ${seen[key]}`).toLowerCase() === arg.toLowerCase();
-  });
+    if (item.broken && key === item.id.toLowerCase()) return false;
+    return (seen[key] === 1 ? key : `${key} ${seen[key]}`) === arg.toLowerCase();
+  }));
 };
-function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, silentTreasure = false, silentBarley = false, returnTo = 'a', replyMs = 0, map = false, equip = 0, barley = true, wrongInn = false, noBuy = false, noIdentify = false, items = null, prizeRaw = null, giveFail = false, sellFail = false, altReturn = 'a', bagRoom } = {}) {
+function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, silentTreasure = false, silentBarley = false, returnTo = 'a', replyMs = 0, map = false, equip = 0, barley = true, wrongInn = false, noBuy = false, noIdentify = false, items = null, prizeRaw = null, giveFail = false, sellFail = false, altReturn = 'a', bagRoom, echo = false } = {}) {
   const game = { at: 'a', log: [], left: count, given: 0, gave: false, waiting: false, overlap: false, bought: false, identifyReturn: returnTo, asked: 0, bag: items ? items.after.map(item => ({ ...item })) : null, gaveItems: [], soldItems: [], secured: [], sellAllCount: 0, puts: [] };
   if (map) mapDom(page, game);
   const say = text => page.output(`<span>${text}\n</span>`);
@@ -73,10 +74,14 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
   page.w.document.getElementById('f').addEventListener('submit', () => {
     const command = page.w.document.getElementById('input').value;
     game.log.push(command);
+    // 真的遊戲會先把打的指令印回輸出區
+    if (echo) say(command);
     if (command === 'i') {
       game.asked += 1;
       if (items) { say(`你身上帶著下列這些東西( 載重 23% ):\n${(game.asked === 1 ? items.before : game.bag).map(lineText).join('\n')}`); return; }
       say(`你身上帶著下列這些東西( 載重 23% ):\n    普洱茶(puer tea)${equip ? `\n    ${equip === 1 ? '' : '二件'}無名手套(unknown hands)\n    ˇ無名項鍊(unknown neck) [view][remove]\n    ` : ''}${barley ? '\n    六份糌粑(roasted barley)' : ''}${game.left ? `\n    ${game.left}件奇形怪狀的物品(unknown object)`.replace(/^(\n    )(\d+)/, (_, head, n) => `${head}${['', '一', '二', '三', '四', '五'][n]}`) : ''}`);
+    } else if (command === 'id' && game.bag) {
+      say(`你(妳)身上攜帶物品的別稱如下(右方):\n${game.bag.map(item => `${item.name}                 = ${(item.ids ?? [item.id]).join(', ')}`).join('\n')}`);
     } else if (command === TRIP) {
       game.at = 'oldman';
       say('你走到衰老頭旁邊。');
@@ -126,7 +131,8 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
     } else if (command !== BARLEY && /^(give|secure|sell) /.test(command)) {
       const [, verb, arg] = /^(give|secure|sell) (.+?)(?: to \S+)?$/.exec(command);
       const hit = bagLine(game.bag, arg);
-      if (!hit || (verb === 'give' && giveFail) || (verb === 'sell' && sellFail)) { say('你身上沒有這樣東西。'); return; }
+      if (verb === 'give' && giveFail) { say('小號現在不能收東西。'); return; }
+      if (!hit || (verb === 'sell' && sellFail)) { say('你身上沒有這樣東西。'); return; }
       if (verb === 'secure') { hit.mark = true; game.secured.push(arg); say('標記完成。'); return; }
       (verb === 'give' ? game.gaveItems : game.soldItems).push({ command, name: hit.name });
       hit.n -= 1;
@@ -256,6 +262,7 @@ ui('appraise: still refused after the barley, so it stops with an error alert an
   try {
     press(page);
     assert.ok(await waitFor(() => alerts(page).length === 1, 4000), text(page));
+    assert.equal(alerts(page)[0].category, 'appraise');
     assert.match(text(page), /給過糌粑，衰老頭仍然不肯鑑定/);
     assert.equal(panelRoot(page).querySelector('.hunt-text').classList.contains('alert'), true, 'error colour');
     assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, BARLEY, TREASURE]);
@@ -553,6 +560,63 @@ ui('classify: the hunt setting "always give" IDs are given too, one give per pie
   } finally { page.close(); }
 });
 
+// 照妖鏡在無名物品表上有功能，平常算要留；填進「鑑定後不留的雜物」就跟著 sell all 賣掉，錮元石照留
+const MIRROR = { count: 2, prizeRaw: ['一顆錮元石', '一面照妖鏡'], items: { before: [BARLEY_ITEM, objects(2)], after: [BARLEY_ITEM, stone(1), { name: '照妖鏡', id: 'mirror', q: '面', n: 1 }] } };
+ui('skip items: junk with a function (照妖鏡) is kept as before when the skip list is empty', async () => {
+  const { page, game } = await appraisePage(MIRROR, ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /給小號 2 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(game.gaveItems.map(item => item.name).sort(), ['照妖鏡', '錮元石'].sort());
+  } finally { page.close(); }
+});
+
+ui('skip items: junk named in the skip list is sold by sell all even with a function, the rest is judged as before', async () => {
+  const { page, game } = await appraisePage(MIRROR, { 'mapHuntSettings@小明': { altId: 'xiao', skipItems: '照妖鏡、 夜壺' } });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 6000), text(page));
+    assert.deepEqual(gaveCommands(game), ['give inlay stone to xiao']);
+    assert.deepEqual(soldNames(game), ['照妖鏡']);
+  } finally { page.close(); }
+});
+
+// 遊戲不認括號裡的 ID：送 id 讀這件的別名，換一個叫得到的再送；回應要寫著這件的名字才算數
+const BROKEN_STONE = (ids = ['inlay stone', 'stone', 'ITEM', 'STONE']) => ({ ...stone(1), ids, broken: true });
+const brokenTrip = ids => ({ ...JUNK, items: { before: JUNK.items.before, after: [BARLEY_ITEM, BROKEN_STONE(ids), marble(1)] } });
+ui('alias: the game does not know the ID in brackets, so it reads id and gives the thing by another alias, then sells as usual', async () => {
+  const { page, game } = await appraisePage(brokenTrip(), ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.log, ['i', TRIP, PUSH, TREASURE, TREASURE, BACK, 'i', 'give inlay stone to xiao', 'id', 'give stone to xiao', 'i', ...SELL_ALL]);
+    assert.deepEqual(game.gaveItems.map(item => item.name), ['錮元石']);
+    assert.equal(alerts(page).length, 0);
+  } finally { page.close(); }
+});
+
+ui('alias: putting into the bag uses the alias too, without giving up on the bag', async () => {
+  const { page, game } = await appraisePage({ ...brokenTrip(), items: { before: [BARLEY_ITEM, WHITE_BAG, objects(2)], after: [BARLEY_ITEM, WHITE_BAG, BROKEN_STONE(), marble(1)] } }, BAGGED);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /賣 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.puts, ['put stone in white bag']);
+    assert.equal(game.gaveItems.length, 0, 'nothing is left over for the alt');
+  } finally { page.close(); }
+});
+
+ui('alias: no alias works, so it gives the rest, skips sell all (the thing would be sold) and stops with an alert naming it', async () => {
+  const { page, game } = await appraisePage(brokenTrip(['inlay stone']), ALT);
+  try {
+    press(page);
+    assert.ok(await waitFor(() => alerts(page).length === 1, 8000), text(page));
+    assert.match(alerts(page)[0].reason, /叫不到.*錮元石/);
+    await sleep(200);
+    assert.equal(game.sellAllCount, 0);
+    assert.ok(game.bag.some(item => item.name === '錮元石'), 'still carried');
+  } finally { page.close(); }
+});
+
 ui('classify: two lines of one ID are given from the back, so the ref of the earlier line does not shift; a stack is given one by one', async () => {
   const { page, game } = await appraisePage({
     count: 3, prizeRaw: ['一顆錮元石', '一顆錮元石', '一面照妖鏡'],
@@ -603,11 +667,12 @@ ui('classify: no alt ID in the hunt settings, so it marks with secure on the spo
 });
 
 ui('classify: give gets no 你給, so it stops with an alert and never goes to sell', async () => {
-  const { page, game } = await appraisePage({ ...JUNK, giveFail: true }, ALT);
+  const { page, game } = await appraisePage({ ...JUNK, giveFail: true, echo: true }, ALT);
   try {
     press(page);
     assert.ok(await waitFor(() => alerts(page).length === 1, 6000), text(page));
     assert.match(text(page), /給小號.*錮元石/);
+    assert.match(alerts(page)[0].reason, /第一行：小號現在不能收東西/, 'the game reply, not the echo of the give command');
     await sleep(200);
     assert.equal(sentCount(game, SELL_TRIP), 0);
     assert.equal(game.sellAllCount, 0);

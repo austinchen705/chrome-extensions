@@ -1142,6 +1142,7 @@ ui('alert: an alert carries the character name from the tab title, and a second 
     await page.ask({ type: 'HUNT_CHAIN_TRIAL' });
     assert.ok(await waitFor(() => alerts(page).length === 1, 8000), huntText(page));
     assert.equal(alerts(page)[0].character, '小明');
+    assert.equal(alerts(page)[0].category, 'hunt');
     page.w.document.title = '⚠ 巡怪已停止'; // 閃標題的那一半
     await page.ask({ type: 'HUNT_CHAIN_TRIAL' });
     assert.ok(await waitFor(() => alerts(page).length === 2, 8000), huntText(page));

@@ -52,13 +52,13 @@ const LINE_THROTTLE_KEY = 'lineThrottle';
 let lineQueue = Promise.resolve();
 
 const ALERT_NAME_MAX = 20; // 警報裡的角色名最多幾個字
-function notifyLine(reason) {
+function notifyLine(reason, category) {
   const run = async () => {
     const saved = (await chrome.storage.local.get(LINE_KEY))[LINE_KEY];
     const state = (await chrome.storage.session.get(LINE_THROTTLE_KEY))[LINE_THROTTLE_KEY];
     // 紀錄由模組透過 persist 存：請求送出前先存（worker 在請求途中被回收也記得）、失敗再還原、略過時存計數
     const { result } = await CatworldLineNotify.notifyAlert({
-      fetchImpl: fetch, settings: saved, reason, now: Date.now, state,
+      fetchImpl: fetch, settings: saved, reason, category, now: Date.now, state,
       persist: next => chrome.storage.session.set({ [LINE_THROTTLE_KEY]: next }),
     });
     if (result) await saveLineResult(result);
@@ -163,7 +163,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // 系統通知若同步丟錯（圖示、權限問題）手機通知也不會跟著丟；LINE 失敗也不能影響系統通知
   // 哪個帳號的警報：遊戲頁送來的角色名（分頁標題「角色名 - …」），手機通知寫在原因前面（去重也就分帳號），系統通知寫在標題；讀不到就不寫
   const who = typeof message.character === 'string' ? message.character.trim().slice(0, ALERT_NAME_MAX) : '';
-  notifyLine(who ? `${who}：${message.reason}` : message.reason).catch(() => {});
+  const category = typeof message.category === 'string' ? message.category : '';
+  notifyLine(who ? `${who}：${message.reason}` : message.reason, category).catch(() => {});
   // 系統通知的標題：沒給 heading 就是「已停止」（驗證碼、看門狗、規則停用）；書生的通知會給「六脈神劍」
   const heading = typeof message.heading === 'string' && message.heading.trim() ? message.heading.trim().slice(0, 20) : '已停止';
   chrome.notifications.create(`catworld-${sender.tab.id}-${sender.tab.windowId}`, {

@@ -37,6 +37,7 @@ ui('being replaced by a connection from elsewhere stops everything and rings onc
   assert.equal(page.sent.length, before, 'and nothing more is sent');
   const takeover = alerts.filter(message => message.type === 'ALERT');
   assert.equal(takeover.length, 1);
+  assert.equal(takeover[0].category, 'takeover');
   assert.ok(!/驗證/.test(takeover[0].reason), 'not treated as a captcha stop');
   assert.ok(!takeover[0].confirmable, 'rings once, no confirm needed');
   } finally {

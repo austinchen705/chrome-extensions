@@ -74,10 +74,10 @@ function loadBackground({ local = {}, session = {}, fetchImpl = okFetch, notifyT
 
   const setNow = time => { context.__now = time; };
   // 模擬遊戲分頁的 content script 送來一則警報；回傳處理過程中有沒有丟例外
-  const alert = (reason, tab = { id: 1, windowId: 1 }, character, heading) => {
+  const alert = (reason, tab = { id: 1, windowId: 1 }, character, heading, category) => {
     let thrown = null;
     for (const listener of listeners) {
-      try { listener({ type: 'ALERT', reason, ...(character === undefined ? {} : { character }), ...(heading === undefined ? {} : { heading }) }, { tab, id: EXT, url: GAME }, () => {}); } catch (error) { thrown = error; }
+      try { listener({ type: 'ALERT', reason, ...(character === undefined ? {} : { character }), ...(heading === undefined ? {} : { heading }), ...(category === undefined ? {} : { category }) }, { tab, id: EXT, url: GAME }, () => {}); } catch (error) { thrown = error; }
     }
     return thrown;
   };
@@ -140,6 +140,17 @@ test('an alert that did not stop anything (the six-vein scholar) gives its own h
   bg.alert('書生：成功一次（2／3）', { id: 1, windowId: 1 }, undefined, '   ');
   assert.ok(await waitFor(() => bg.notifications.length === 2));
   assert.equal(bg.notifications[1][1].title, 'CatWorld 已停止', 'a blank heading falls back to the usual title');
+});
+
+test('an alert in a category switched off still gets its system notification but is not pushed to LINE', async () => {
+  const bg = loadBackground({ local: { lineNotify: { ...ON.lineNotify, off: ['scholarInfo'] } } });
+  bg.setNow(T0);
+  bg.alert('書生：成功 1／6', { id: 1, windowId: 1 }, undefined, '六脈神劍', 'scholarInfo');
+  await sleep(40);
+  assert.equal(bg.notifications.length, 1);
+  assert.equal(bg.pushes.length, 0);
+  bg.alert('巡怪：讀不到氣，已停止', { id: 1, windowId: 1 }, undefined, undefined, 'hunt');
+  assert.ok(await waitFor(() => bg.pushes.length === 1), 'another category still goes');
 });
 
 test('the same reason within the dedupe window is pushed once, but every alert still gets its system notification', async () => {

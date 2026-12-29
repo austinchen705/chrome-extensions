@@ -234,5 +234,13 @@ function parseBuffs(text) {
   });
 }
 
-globalThis.CatworldHuntParse = { ROOM_TITLE, parseTime, parseFinger, parseLook, parseLoad, parseInventory, quantityOf, parseAliases, judgeAlias, suggestAliases, parseBuffs };
+// id 指令：「黃金拳套                 = golden glove, glove, EQUIP, WEAPON, GLOVE」一行一件，照遊戲的順序；回 [{ name, ids }]
+function parseIds(text) {
+  return String(text ?? '').split(/\r?\n/).flatMap(line => {
+    const match = /^\s*(\S.*?)\s+=\s+(\S.*)$/.exec(line.normalize('NFKC'));
+    return match ? [{ name: match[1].trim(), ids: match[2].split(',').map(id => id.trim()).filter(Boolean) }] : [];
+  });
+}
+
+globalThis.CatworldHuntParse = { ROOM_TITLE, parseTime, parseFinger, parseLook, parseLoad, parseInventory, parseIds, quantityOf, parseAliases, judgeAlias, suggestAliases, parseBuffs };
 })();

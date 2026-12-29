@@ -180,7 +180,7 @@ ui('auto give: failed counts nothing and notifies; the sighting gets result fail
     say(page, REQ_STONE);
     assert.ok(await waitFor(() => sightings(page)[0]?.result === 'failed', 6000), JSON.stringify(sightings(page)));
     assert.equal(page.store.scholarSuccess['山本由伸'], 1);
-    assert.ok(alerts(page).some(message => /沒解成/.test(message.reason)));
+    assert.ok(alerts(page).some(message => /沒解成/.test(message.reason) && message.category === 'scholarInfo'));
     assert.ok(button(page).classList.contains('on'));
   } finally {
     page.close();
@@ -212,6 +212,7 @@ ui('auto give: unrecognised request -> nothing given, warn alert, keeps followin
     assert.ok(await waitFor(() => page.sent.includes('follow dire'), 6000));
     say(page, '落魄書生說道：誰能給我zzz呢？');
     assert.ok(await waitFor(() => alerts(page).some(message => /認不出/.test(message.reason)), 6000), JSON.stringify(page.messages));
+    assert.equal(alerts(page).find(message => /認不出/.test(message.reason)).category, 'scholarWarn');
     assert.ok(text(page).classList.contains('warn'));
     assert.ok(await waitFor(() => sightings(page)[0]?.result === 'unrecognised', 6000));
     assert.deepEqual(page.sent, ['follow dire']);

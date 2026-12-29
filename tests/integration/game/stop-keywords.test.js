@@ -100,6 +100,7 @@ ui('with nothing saved the default word stops everything and raises one alert', 
     say(page, '一個自稱 JRealm 的人出現了。');
     assert.ok(await waitFor(() => alerts(page).length === 1, 2000));
     assert.match(alerts(page)[0].reason, /關鍵字「jrealm」/);
+    assert.equal(alerts(page)[0].category, 'keyword');
     assert.equal(await page.running(), false, 'the timer is stopped');
     say(page, 'jrealm 又說了一次。');
     await sleep(200);

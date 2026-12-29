@@ -660,7 +660,7 @@ function stopAndAlert(reason) {
   flashTitle('⚠ 需要驗證', persistentAlert);
   ringing = persistentAlert;
   try {
-    chrome.runtime.sendMessage({ type: 'ALERT', reason, confirmable: persistentAlert, character });
+    chrome.runtime.sendMessage({ type: 'ALERT', reason, confirmable: persistentAlert, character, category: 'verify' });
   } catch {
     // 擴充功能剛重新載入，通知送不出去：停止絕對不能因此被跳過
   }
@@ -668,14 +668,15 @@ function stopAndAlert(reason) {
 }
 // 只有某條觸發規則被停用：響一次、閃標題、跳通知，其他功能照常；原因文字不含「驗證」，不會被當成驗證碼停止。silent：只送通知，不響、不閃
 // heading：系統通知標題「CatWorld ＿＿」，沒給就是「已停止」（書生的成功、遇到等通知並沒有停止任何東西）
-function alertOnly(reason, title = '⚠ 觸發已停用', { silent = false, heading } = {}) {
+// category：手機通知的類別（verify、takeover、keyword、trigger、hunt、appraise、scholarWarn、scholarInfo），設定頁可以逐類關掉不推 LINE
+function alertOnly(reason, title = '⚠ 觸發已停用', { silent = false, heading, category = 'trigger' } = {}) {
   const character = alertAccount(); // 要在閃標題之前讀
   if (!silent) {
     beep();
     flashTitle(title);
   }
   try {
-    chrome.runtime.sendMessage({ type: 'ALERT', reason, character, ...(heading ? { heading } : {}) });
+    chrome.runtime.sendMessage({ type: 'ALERT', reason, character, category, ...(heading ? { heading } : {}) });
   } catch {
     // 擴充功能剛重新載入，通知送不出去
   }
@@ -684,14 +685,14 @@ function alertOnly(reason, title = '⚠ 觸發已停用', { silent = false, head
 const takeoverPattern = /有人從別處[\s\S]{0,40}?連線取代你所控制的人物/;
 function stopForTakeover() {
   const reason = '遊戲顯示有人從別處連線取代你所控制的人物，已停止';
-  alertOnly(reason, '⚠ 連線被取代');
+  alertOnly(reason, '⚠ 連線被取代', { category: 'takeover' });
   return stopEverything(reason);
 }
 // 輸出裡出現停止關鍵字：全部停下並提醒一次（原因不含「驗證」，之後可以直接再按開始）
 function stopForKeyword(word) {
   const shown = word.replace(/\s+/g, ' ');
   const reason = `遊戲輸出出現關鍵字「${shown.length > 40 ? `${shown.slice(0, 40)}…` : shown}」，已全部停止`;
-  alertOnly(reason, '⚠ 命中關鍵字');
+  alertOnly(reason, '⚠ 命中關鍵字', { category: 'keyword' });
   return stopEverything(reason);
 }
 // 指令送出後遊戲通常會回覆；超時沒新輸出視為需要驗證。送的是驗證碼答案時，沒回應＝答錯，交給重送
@@ -1809,6 +1810,7 @@ const ASK = {
   finger: { pattern: /權限等級|沒有這個玩家/, quietMs: 250 },
   time: { pattern: /台北時間為/, quietMs: 250 },
   inventory: { pattern: /載重\s*\d+/, quietMs: 400 },
+  ids: { pattern: /別稱如下/, quietMs: 400 },
   bag: { pattern: /裡面有\s*[：:]|[(（][^()（）]*bag[^()（）]*[)）]|沒有|找不到|看不到/i, quietMs: 400 }, // l <袋子>：有東西時是「裡面有：」之後一行一樣；空袋或沒這個袋子的字樣沒有樣本，靠表頭那行的 (… bag) 與常見的否定字
   take: { pattern: /(^|\n)\s*你從.+?中拿出/, quietMs: 100, maxMs: 4000 }, // get <物品> from <袋子> 成功的字樣（論壇樣本）；失敗的字樣不知道，4 秒內沒看到就算失敗
   secure: { pattern: /標記|沒有|找不到|什麼/, quietMs: 250 },
@@ -1947,7 +1949,7 @@ function scholarNotify(text, level = '', panelText = text) {
   if (hunt?.on()) hunt.recordLine('書生', text);
   scholarHelper = { ...scholarHelper, text: panelText, level };
   renderPanel();
-  alertOnly(`書生：${text}`, '⚠ 書生', { silent: level !== 'warn', heading: '六脈神劍' });
+  alertOnly(`書生：${text}`, '⚠ 書生', { silent: level !== 'warn', heading: '六脈神劍', category: level === 'warn' ? 'scholarWarn' : 'scholarInfo' });
 }
 function scholarTimeout(text) {
   annotateScholar({ result: 'timeout' });
@@ -2252,7 +2254,7 @@ hunt = CatworldMapHunt.create({
     return text.trim() ? startMacro(text, 'hunt-home') : false;
   },
   dropQueue: () => { dropQueue('hunt'); cancelMacros('hunt'); },
-  alert: reason => alertOnly(reason, '⚠ 巡怪已停止'),
+  alert: reason => alertOnly(reason, '⚠ 巡怪已停止', { category: 'hunt' }),
   notify: () => renderPanel(),
 });
 
@@ -2273,6 +2275,8 @@ async function keepEquipment(text) {
 appraise = CatworldAppraise.create({
   settings: async () => (await characterStore.get(CatworldAppraise.SETTINGS_KEY))[CatworldAppraise.SETTINGS_KEY],
   ask: command => askGame(command, 'inventory', onSent => { if (startMacro(command, 'appraise')) onSent(); }),
+  // id：每件東西的所有別名（括號裡的 ID 遊戲不認時換別名用）
+  askIds: () => askGame('id', 'ids', onSent => { if (startMacro('id', 'appraise')) onSent(); }),
   // 送一段指令或路線，整段送完（或被取消、送不出去）才回；回 true 才是送完
   send: command => new Promise(resolve => { if (!startMacro(command, 'appraise', { onEnd: resolve })) resolve(false); }),
   watch: handler => {
@@ -2284,7 +2288,7 @@ appraise = CatworldAppraise.create({
   // 小號 ID、「整理時一律給小號的物品」與袋子讀巡怪設定；物品 ID 能不能放進指令的規則也和巡怪整理同一個
   giveSettings: async () => {
     const hunting = CatworldMapHunt.normalizeSettings((await characterStore.get(CatworldMapHunt.SETTINGS_KEY))[CatworldMapHunt.SETTINGS_KEY]);
-    return { altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting), bagId: hunting.sortBag };
+    return { altId: hunting.altId, giveIds: CatworldMapHunt.giveList(hunting), bagId: hunting.sortBag, skipNames: CatworldMapHunt.skipList(hunting) };
   },
   safeId: id => CatworldMapHunt.SAFE_ID.test(id),
   // 走路線前檢查氣；補氣指令讀巡怪設定：吃藥模式用吃藥指令、自己回模式用休息時送的指令
@@ -2297,8 +2301,9 @@ appraise = CatworldAppraise.create({
   // 衰老頭鑑定出的雜物去無名物品表查（和浮層同一個 ZAP_ITEM）
   lookupItems: async sentences => chrome.runtime.sendMessage({ type: 'ZAP_ITEM', sentences, mainWeapon: (await characterStore.get('mainWeapon')).mainWeapon }),
   cancel: () => cancelMacros('appraise'),
-  alert: reason => alertOnly(reason, '⚠ 去鑑定已停止'),
-  notify: () => renderPanel(),
+  alert: reason => alertOnly(reason, '⚠ 去鑑定已停止', { category: 'appraise' }),
+  // 每一步（看背包、放進袋子、袋子放不進去、給小號…）巡怪跑著時也寫進巡怪紀錄（巡怪整理走 waiter 鑑定流程時）
+  notify: text => { if (text && hunt?.on()) hunt.recordLine('去鑑定', text); renderPanel(); },
 });
 
 // 捕獲階段（比遊戲掛在 body 上的處理早）：條件和遊戲一樣，只在焦點在指令輸入框或 body 時處理；
