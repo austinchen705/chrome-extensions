@@ -341,7 +341,9 @@ function create(deps) {
     const skipped = new Set(skip.map(nameKey));
     const blocks = globalThis.CatworldZapEquipment.parseEquipmentBlocks(identifyText);
     const equipment = new Set(blocks.map(block => nameKey(block.name)));
-    const kept = equipment.size ? new Set((await deps.keepers(identifyText)).kept.map(item => nameKey(item.name))) : new Set();
+    const why = new Map(); // 留下的理由，寫進紀錄
+    const kept = new Set();
+    if (equipment.size) (await deps.keepers(identifyText)).kept.forEach(item => { kept.add(nameKey(item.name)); why.set(nameKey(item.name), item.why); });
     const junk = new Map(results.map(result => [nameKey(result.name), result.raw]));
     const asking = [];
     lines.forEach(line => {
@@ -357,9 +359,13 @@ function create(deps) {
       const candidates = new Map((reply?.ok ? reply.results : []).map(result => [result.sentence, result.candidates]));
       asking.forEach(({ line, raw }) => {
         const found = candidates.get(raw) ?? [];
-        verdicts.set(line.key, !found.length ? 'unknown' : found.some(candidate => candidate.item.note) ? 'keep' : 'sell');
+        const note = found.find(candidate => candidate.item.note)?.item.note;
+        verdicts.set(line.key, !found.length ? 'unknown' : note ? 'keep' : 'sell');
+        if (note) why.set(nameKey(line.name), note);
       });
     }
+    const keptLines = lines.filter(line => verdicts.get(line.key) === 'keep');
+    if (lines.length) say(`留下：${keptLines.length ? keptLines.map(line => `${nameKey(line.name)}（${why.get(nameKey(line.name)) ?? '要留'}）`).join('、') : '無'}`);
     return verdicts;
   }
 

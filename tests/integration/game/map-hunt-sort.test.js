@@ -696,6 +696,7 @@ ui('sort via appraise: over the limit it goes, runs the appraise flow, marks the
     assert.equal(alerts(page).length, 0);
     assert.match(await huntLog(page), /整理 用 waiter 鑑定流程：鑑定出 1 件裝備；沒設小號，標記 1 件留在身上/);
     assert.match(await huntLog(page), /去鑑定 標記（1 件）/, 'each step of the appraise flow is in the hunt log');
+    assert.match(await huntLog(page), /去鑑定 留下：黑羽長風鎧（[^）]+）/, 'what is kept and why is in the hunt log');
   } finally {
     page.close();
   }
