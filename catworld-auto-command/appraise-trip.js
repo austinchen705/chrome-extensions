@@ -129,13 +129,12 @@ function countUnknownObjects(inventoryText) {
 
 // 背包（i 的輸出）裡沒穿著、名稱（去掉數詞與量詞）開頭是「無名」的裝備，例如「無名手套(unknown hands)」；不知名藥草不算
 function unknownEquipment(inventoryText) {
-  const { stripQuantifier } = globalThis.CatworldZapItems;
   return globalThis.CatworldHuntParse.parseInventory(inventoryText)
-    .filter(item => !item.worn && stripQuantifier(item.name).startsWith('無名'));
+    .filter(item => !item.worn && globalThis.CatworldHuntParse.stripCount(item.name).startsWith('無名'));
 }
 
 // 物品名稱的比對鍵：去掉數詞與量詞、空白
-const nameKey = name => globalThis.CatworldZapItems.stripQuantifier(String(name ?? '').normalize('NFKC')).replace(/\s+/g, '');
+const nameKey = name => globalThis.CatworldHuntParse.stripCount(String(name ?? '').normalize('NFKC')).replace(/\s+/g, '');
 const itemKey = item => `${item.id.toLowerCase()}|${nameKey(item.name)}`;
 
 // 這一趟新出現的東西：以 (ID, 去數詞量詞的名稱) 為鍵，把每一行的件數（Parse.quantityOf）加總，後（鑑定完）減前（鑑定前）> 0 的就是新增的件數；
@@ -182,7 +181,7 @@ const GIVEN = /衰老頭給你([^。\n]+)。/;
 const REFUSED = /給我看這個幹嘛/;
 function classifyAppraisal(text) {
   const given = GIVEN.exec(String(text ?? ''));
-  if (given) return { kind: 'ok', raw: given[1], name: globalThis.CatworldZapItems.stripQuantifier(given[1]) };
+  if (given) return { kind: 'ok', raw: given[1], name: globalThis.CatworldHuntParse.stripCount(given[1]) };
   if (REFUSED.test(text)) return { kind: 'refused' };
   return null;
 }

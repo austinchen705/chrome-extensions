@@ -66,7 +66,7 @@ const bagLine = (bag, arg) => {
     return (seen[key] === 1 ? key : `${key} ${seen[key]}`) === arg.toLowerCase();
   }));
 };
-function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, silentTreasure = false, silentBarley = false, returnTo = 'a', replyMs = 0, map = false, equip = 0, barley = true, wrongInn = false, noBuy = false, noIdentify = false, items = null, prizeRaw = null, giveFail = false, sellFail = false, altReturn = 'a', bagRoom, echo = false } = {}) {
+function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, silentTreasure = false, silentBarley = false, returnTo = 'a', replyMs = 0, map = false, equip = 0, barley = true, wrongInn = false, noBuy = false, noIdentify = false, identifyText = null, items = null, prizeRaw = null, giveFail = false, sellFail = false, altReturn = 'a', bagRoom, echo = false } = {}) {
   const game = { at: 'a', log: [], left: count, given: 0, gave: false, waiting: false, overlap: false, bought: false, identifyReturn: returnTo, asked: 0, bag: items ? items.after.map(item => ({ ...item })) : null, gaveItems: [], soldItems: [], secured: [], sellAllCount: 0, puts: [] };
   if (map) mapDom(page, game);
   const say = text => page.output(`<span>${text}\n</span>`);
@@ -100,7 +100,7 @@ function fakeGame(page, { count = 2, needBarley = false, alwaysRefuse = false, s
     } else if (command === IDENTIFY_PUSH) {
       say('你推了推櫃子。');
     } else if (command === IDENTIFY_ALL) {
-      say(escapeHtml(noIdentify ? '馬鑑定師說道：您身上沒有無名物。' : IDENTIFY_SAMPLE));
+      say(escapeHtml(noIdentify ? '馬鑑定師說道：您身上沒有無名物。' : identifyText ?? IDENTIFY_SAMPLE));
     } else if (command === ALT_TRIP) {
       game.at = 'alt';
       say('你走到小號旁邊。');
@@ -562,6 +562,20 @@ ui('classify: the hunt setting "always give" IDs are given too, one give per pie
 
 // 照妖鏡在無名物品表上有功能，平常算要留；填進「鑑定後不留的雜物」就跟著 sell all 賣掉，錮元石照留
 const MIRROR = { count: 2, prizeRaw: ['一顆錮元石', '一面照妖鏡'], items: { before: [BARLEY_ITEM, objects(2)], after: [BARLEY_ITEM, stone(1), { name: '照妖鏡', id: 'mirror', q: '面', n: 1 }] } };
+// 名稱開頭是數字的裝備（九龍鞭）：數字後面沒接量詞，是一件、名稱不截，給小號只給一次
+ui('classify: an equipment name starting with a numeral (九龍鞭) is one piece, given once under its full name', async () => {
+  const whip = '此物名曰 ：九龍鞭，鞭類武器\n品    階 ：下乘之品\n傷 害 力 ：40 / 40\n佩帶條件 ：經驗 100000\n';
+  const { page, game } = await appraisePage({
+    count: 0, identifyText: whip,
+    items: { before: [BARLEY_ITEM, { name: '無名鞭', id: 'unknown whip', n: 1 }], after: [BARLEY_ITEM, { name: '九龍鞭', id: 'nine dragons whip', n: 1 }] },
+  }, { ...ALT, wornEquipment: { 小明: { 鞭類武器: [{ name: '舊鞭', primary: 1, attrs: [], needExp: null, readAt: 1 }] } } });
+  try {
+    press(page);
+    assert.ok(await waitFor(() => /給小號 1 件/.test(text(page)), 8000), text(page));
+    assert.deepEqual(game.log.filter(command => command.startsWith('give')), ['give nine dragons whip to xiao']);
+  } finally { page.close(); }
+});
+
 ui('skip items: junk with a function (照妖鏡) is kept as before when the skip list is empty', async () => {
   const { page, game } = await appraisePage(MIRROR, ALT);
   try {

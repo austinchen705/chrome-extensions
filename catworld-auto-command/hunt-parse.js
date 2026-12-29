@@ -138,11 +138,16 @@ function parseInventory(text) {
 }
 
 // 背包物品名稱開頭的中文數量：「二株不知名藥草」＝2、「十二個…」＝12、「八百一十六根…」＝816、「一千零二十個…」＝1020、「兩…」＝2；
-// 沒有數詞或看不懂（兩個數字連在一起、單位沒有由大到小、單位前面沒有數字）＝1
+// 沒有數詞或看不懂（兩個數字連在一起、單位沒有由大到小、單位前面沒有數字）＝1；數詞後面要接量詞（MEASURE_WORDS）才算數量，
+// 不然數字是名稱的一部分（九龍鞭、八卦道袍、百寶袋）＝1。量詞只收不會和名稱第二個字撞到的（腳、角、節、花、頭這類不收；面收，照妖鏡論面，十面埋伏是招式不會在背包）
 const NUMERALS = { 零: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 const UNITS = { 十: 10, 百: 100, 千: 1000 };
+const MEASURE_WORDS = '個件株根顆粒瓶條把張本塊片隻包份套尊串雙副支碗杯盒袋罐壺朵封卷柄座盞匹錠枚帖劑頂捆束疊滴筒團撮截管盤只對面';
+const COUNT_PREFIX = new RegExp(`^([零一二三四五六七八九十百千萬兩]+)[${MEASURE_WORDS}]`);
+// 去掉名稱開頭的「數詞＋量詞」：「一顆貓眼」→「貓眼」；「九龍鞭」不動
+const stripCount = name => String(name ?? '').replace(COUNT_PREFIX, '');
 function quantityOf(name) {
-  const match = /^([零一二三四五六七八九十百千萬兩]+)/.exec(String(name ?? '').normalize('NFKC'));
+  const match = COUNT_PREFIX.exec(String(name ?? '').normalize('NFKC'));
   if (!match) return 1;
   let total = 0;
   let section = 0;
@@ -242,5 +247,5 @@ function parseIds(text) {
   });
 }
 
-globalThis.CatworldHuntParse = { ROOM_TITLE, parseTime, parseFinger, parseLook, parseLoad, parseInventory, parseIds, quantityOf, parseAliases, judgeAlias, suggestAliases, parseBuffs };
+globalThis.CatworldHuntParse = { ROOM_TITLE, parseTime, parseFinger, parseLook, parseLoad, parseInventory, parseIds, quantityOf, stripCount, parseAliases, judgeAlias, suggestAliases, parseBuffs };
 })();

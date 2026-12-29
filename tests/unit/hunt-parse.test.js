@@ -267,6 +267,16 @@ test('quantityOf reads hundreds, thousands and ten-thousands, with 零 for a ski
   Object.entries(expected).forEach(([name, n]) => assert.equal(P.quantityOf(name), n, name));
 });
 
+test('quantityOf: a numeral not followed by a measure word is part of the name (九龍鞭, 八卦道袍, 百寶袋), so one piece', () => {
+  const expected = { 九龍鞭: 1, 五毒鞭: 1, 八卦道袍: 1, 百寶袋: 1, 十香軟筋散: 1, 九節亮銀鞭: 1, 三十顆天王保命丹: 30, 七個在線獎勵禮盒: 7, 一尊明朝古董木雕: 1, 四十四瓶蠻牛: 44 };
+  Object.entries(expected).forEach(([name, n]) => assert.equal(P.quantityOf(name), n, name));
+});
+
+test('stripCount drops only a numeral followed by a measure word', () => {
+  const expected = { 九龍鞭: '九龍鞭', 八卦道袍: '八卦道袍', 一顆貓眼: '貓眼', 二株不知名藥草: '不知名藥草', '九十四根珍品．人蔘': '珍品．人蔘', 照妖鏡: '照妖鏡' };
+  Object.entries(expected).forEach(([name, want]) => assert.equal(P.stripCount(name), want, name));
+});
+
 test('look: an inventory (i) printed after the room is not read as people or monsters in the room', () => {
   const text = [
     '武道場 - ',
