@@ -120,7 +120,7 @@ const FIELDS = [
   { key: 'afterKillCommand', group: 'fight', show: full, label: '撿屍的指令', hint: '例如 gc，可多個，用 ; 分隔。每具屍體送一次（怪打死了才有屍體），什麼時候送看下面的「撿屍時機」。「怪昏迷了就補打死再撿屍」關掉時打昏也會送（沒有屍體，可以清空）', type: 'text', default: 'gc' },
   { key: 'lootTiming', group: 'fight', show: full, label: '撿屍時機', hint: '整間打完才撿＝這間要打的怪都死了才一起送「撿屍的指令」；每隻打死就撿＝每隻死了馬上送，送完才打下一隻。打全體一律整間打完才撿', type: 'select', options: [['room', '整間打完才撿'], ['each', '每隻打死就撿']], default: 'room' },
   { key: 'perKillCommand', group: 'fight', show: full, label: '每隻打死後送的指令', hint: '例如 exercise double。每隻怪打死了馬上送一次（「怪昏迷了就補打死再撿屍」關掉時，打昏也算），可用 ; 分隔；送完等觸發規則與巨集都送完、補氣看過一次，才打下一隻。還有別的怪在打你時不送；打全體時不送。空白＝不送', type: 'text', default: '' },
-  { key: 'mobCommands', group: 'fight', show: full, label: '依怪指定指令', hint: '一行一隻「怪名 = 開打 指令；kill 指令；特攻 指令」，例如「幫眾 = 開打 fs；kill kss；特攻 pss」。怪名只要包含在怪的名字裡就算（中文或英文 ID 都可以，用、分隔可寫好幾隻），對到好幾行用最上面那行；只寫要換的項目，沒寫的照上面的設定；「特攻 -」＝這隻不放特攻；行尾加「；連開」＝這間醒著要打的都是連開的怪時，開打一隻、定到（被你攻了個措手不及）或連擊放出來就開下一隻，全部開完等都昏了才補刀。打全體時用這間第一隻要打的怪。留白＝都照上面的設定', type: 'text', multiline: true, default: '' },
+  { key: 'mobCommands', group: 'fight', show: full, label: '依怪指定指令', hint: '一行一隻「怪名 = 開打 指令；kill 指令；特攻 指令」，例如「幫眾 = 開打 fs；kill kss；特攻 pss」。怪名只要包含在怪的名字裡就算（中文或英文 ID 都可以，用、分隔可寫好幾隻），對到好幾行用最上面那行；只寫要換的項目，沒寫的照上面的設定；「特攻 -」＝這隻不放特攻；行尾加「；連開」＝這間醒著要打的都是連開的怪時，開打一隻、定到（被你攻了個措手不及）或連擊放出來就開下一隻，全部開完等都昏了才補刀；寫成「；連開 關鍵字」（好幾個用、分隔）＝只看到這些字才開下一隻。打全體時用這間第一隻要打的怪。留白＝都照上面的設定', type: 'text', multiline: true, default: '' },
   { key: 'buffRules', group: 'fight', label: '戰前加強技能', hint: '一行一組「狀態名稱 = 技能指令」，例如「天邪心法 = ep」。首次開打前用 stat 確認並記住剩餘秒數，有效期間不重查，到期或達補放門檻才再查；狀態消失才補放；戰鬥中、被怪攻擊時不施放。可填多行，每行一個技能指令或別名，不用 ; 或 @等待。留白＝關閉，完整與只下 fight 模式都適用', type: 'text', multiline: true, default: '', advise: s => parseBuffRules(s.buffRules).bad.length > 0, problems: s => parseBuffRules(s.buffRules).bad },
   { key: 'buffRefreshSec', group: 'fight', label: '加強狀態剩幾秒就補放', hint: '0＝狀態消失才補放；只在開打前檢查，戰鬥中到期不補放', type: 'number', default: 0, min: 0, max: 600 },
   { key: 'reactMinMs', group: 'fight', row: 'react', label: '看完房間到開打（毫秒）最短', hint: '看到房間裡有怪（l 或抵達描述）後，等這麼久才下開打的指令，像人的反應時間；完整與只下 fight 模式都用，重看房間後的補刀也會等；走路不受影響', type: 'number', default: 800, min: 0, max: 5000 },
@@ -383,7 +383,7 @@ function parseBuffRules(text) {
 }
 
 // 依怪指定指令（mobCommands）：一行一組「怪名、怪名 = 開打 指令；kill 指令；特攻 指令」。只切第一個 =；項目之間的 ；;｜| 後面接「開打／kill／特攻」才算分隔，
-// 特攻指令自己可以有 ;（巨集）。行尾的「連開」（前面用 ；分隔）是旗標：見 fightRoom 的連開。開打與 kill 後面會接順位，只能是單一指令（和 fightCommand 同樣的限制）；「特攻 -」＝這隻不放特攻
+// 特攻指令自己可以有 ;（巨集）。行尾的「連開」（前面用 ；分隔）是旗標：見 fightRoom 的連開；「連開 關鍵字、關鍵字」＝只認這些字開下一隻（chainWords）。開打與 kill 後面會接順位，只能是單一指令（和 fightCommand 同樣的限制）；「特攻 -」＝這隻不放特攻
 const MOB_COMMAND_KEYS = { 開打: 'fight', kill: 'kill', 特攻: 'special' };
 function parseMobCommands(text) {
   const rules = [];
@@ -397,10 +397,16 @@ function parseMobCommands(text) {
     const names = line.slice(0, at).split(/[、,，]/).map(name => name.trim()).filter(Boolean);
     if (!names.length) { bad.push(`${label}「=」左邊沒有怪名`); return; }
     const rule = { names, line: index + 1 };
-    const parts = line.slice(at + 1).trim().split(/\s*[；;｜|]\s*(?=(?:開打|kill|特攻)\s|連開\s*$)/i).map(part => part.trim()).filter(Boolean);
+    const parts = line.slice(at + 1).trim().split(/\s*[；;｜|]\s*(?=(?:開打|kill|特攻)\s|連開(?:\s.*)?$)/i).map(part => part.trim()).filter(Boolean);
     const problems = [];
     parts.forEach(part => {
-      if (part === '連開') { rule.chain = true; return; }
+      const chainAt = /^連開(?:\s+(.+))?$/.exec(part);
+      if (chainAt) {
+        rule.chain = true;
+        const words = (chainAt[1] ?? '').split(/[、,，]/).map(word => word.trim()).filter(Boolean);
+        if (words.length) rule.chainWords = words;
+        return;
+      }
       const match = /^(開打|kill|特攻)\s+(.+)$/i.exec(part);
       if (!match) { problems.push(`「${part}」要寫成「開打 指令」「kill 指令」或「特攻 指令」`); return; }
       const key = MOB_COMMAND_KEYS[match[1].toLowerCase() === 'kill' ? 'kill' : match[1]];
@@ -1247,7 +1253,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
           record(here, '開打', `${mob.full}（連開 第 ${index + 1}／${up.length} 隻）`);
           state.chainOpened.add(mob.position);
           state.chainStep = null;
-          const text = await siegeWait(token, up.slice(0, index + 1), { chain: { mob, last: index === up.length - 1 } });
+          const text = await siegeWait(token, up.slice(0, index + 1), { chain: { mob, last: index === up.length - 1, words: mobCommandsFor(mobRules(), mob.full)?.chainWords } });
           if (state !== token || text === 'stopped') return;
           // 不是定到／連擊放出來結束的（順位沒有東西、有一隻倒下或死了、投降、逾時看房間）：順位可能已經變了，不再開下一隻，重看房間；
           // 這次開打沒打到的不算在打你，其他開過的交給 l 的 <戰鬥中> 判斷
@@ -1529,7 +1535,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
       const knockout = splitIds(state.settings.knockoutKeywords);
       const fight = {
         mob: chain?.mob ?? attackers[0], name: '', names: attackers.map(shortName), siege: true, all: Boolean(opener || finishing), engaged: true, wrong: false, finishing, calm: false, hostileAt: state.hostile,
-        knockout, knockedOut: false, killSent: !opener && !chain, chainMob: chain?.mob ?? null, busyOnly: attackers.every(mob => mob.state === '忙碌中'), chain: chain && !chain.last ? { bar: state.chainAfterStun ? 'waitRun' : deps.cooling?.('perform') ? 'waitStop' : 'armed', at: state.ticks } : null, buffer: '', noTarget: false, lastSpecial: opener || chain ? state.ticks : state.lastSpecialTick ?? state.ticks,
+        knockout, knockedOut: false, killSent: !opener && !chain, chainMob: chain?.mob ?? null, busyOnly: attackers.every(mob => mob.state === '忙碌中'), chain: chain && !chain.last ? { words: chain.words, bar: state.chainAfterStun ? 'waitRun' : deps.cooling?.('perform') ? 'waitStop' : 'armed', at: state.ticks } : null, buffer: '', noTarget: false, lastSpecial: opener || chain ? state.ticks : state.lastSpecialTick ?? state.ticks,
         checking: false, silentChecks: 0, endWords: finishing ? withoutKnockout(splitIds(state.settings.endKeywords), knockout) : splitIds(state.settings.endKeywords), reKills: 0, need, deaths: 0,
         waited: finishing ? Math.max(0, (state.settings.fightTimeoutSec - FINISH_LOOK_SEC) * TICKS_PER_SEC) : 0,
         resolve: outcome => resolve(outcome === 'stopped' ? 'stopped' : fight.lookText ?? null),
@@ -1670,7 +1676,11 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     if (!fight) return;
     fight.buffer = (fight.buffer + text).slice(-500);
     const settings = state.settings;
-    if (fight.chain && CHAIN_STUN.test(plain)) { chainReady(fight, '定到'); return; }
+    // 連開寫了關鍵字：只認關鍵字；沒寫：認定到的句子（CHAIN_STUN）
+    if (fight.chain?.words) {
+      const word = fight.chain.words.find(item => plain.includes(item));
+      if (word) { chainReady(fight, `看到「${word}」`); return; }
+    } else if (fight.chain && CHAIN_STUN.test(plain)) { chainReady(fight, '定到'); return; }
     // 連開這次的開打沒打到（順位上沒有東西、數到屍體）：這次等待結束，fightRoom 重看房間
     if (fight.chainMob && (NO_SUCH_TARGET.test(fight.buffer) || NOT_ALIVE.test(fight.buffer))) {
       record(deps.room() ?? '-', '連開', `順位沒有東西 ${aimText(fightCmd(), fight.chainMob)}，重看房間`);
@@ -2123,7 +2133,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     // 連開：冷卻條從停著變成在跑才算這隻的連擊放出來。送開打時已經在跑（上一隻的連擊）＝先等它停（waitStop）；
     // 上一隻是定到才開這隻的＝那一下的冷卻條可能稍後才跑起來，先等它跑（waitRun，最多 OPENER_SPECIAL_WINDOW_TICKS）再等它停
     const chain = fight.chain;
-    if (chain) {
+    if (chain && !chain.words) { // 寫了關鍵字的連開不看冷卻條
       const running = Boolean(deps.cooling?.('perform'));
       if (chain.bar === 'waitRun' && (running || state.ticks - chain.at >= OPENER_SPECIAL_WINDOW_TICKS)) chain.bar = 'waitStop';
       if (chain.bar === 'waitStop' && !running) chain.bar = 'armed';

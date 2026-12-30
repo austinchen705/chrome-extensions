@@ -4009,6 +4009,46 @@ ui('chain open: the combo firing (the #perform bar starts after it was stopped) 
   }
 });
 
+// 連開後面寫了關鍵字：只認關鍵字開下一隻，原本的定到句子與冷卻條都不算
+ui('chain open with keywords: the keyword opens the next one; the default stun line does not', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；連開 定住了');
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script: command => {
+      if (command === 'fs 1') { say(page, STUN); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 1') === 1, 4000), game.log.join('|'));
+    await sleep(1500);
+    assert.equal(countOf(game, 'fs 2'), 0, `the default stun line is not the keyword: ${game.log.join('|')}`);
+    say(page, '測試怪全身一僵，定住了！');
+    assert.ok(await waitFor(() => countOf(game, 'fs 2') === 1, 3000), `the keyword opens the next one: ${game.log.join('|')}`);
+    assert.match(await huntLog(page), /連開 看到「定住了」，開下一隻/);
+  } finally {
+    page.close();
+  }
+});
+
+ui('chain open with keywords: the combo firing (#perform bar restarts) does not open the next one', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；連開 定住了', { specialIntervalSec: 1 });
+  try {
+    const bar = performBar(page);
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script: command => {
+      if (command === 'fs 1') { say(page, '你對著測試怪說道：領教高招！'); return true; }
+      if (command === 'pt') { bar.running = true; return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 5000), game.log.join('|'));
+    await sleep(1500);
+    assert.equal(countOf(game, 'fs 2'), 0, game.log.join('|'));
+  } finally {
+    page.close();
+  }
+});
+
 ui('chain open: without 連開 a stun does not open the next monster (one at a time as before)', async () => {
   const page = await chainPage('測試怪 = 開打 fs');
   try {

@@ -30,6 +30,15 @@ test('mobCommandsFor: a name contained in the full name matches (Chinese or the 
   assert.equal(mobCommandsFor(rules, '測試怪(test mob)'), null);
 });
 
+test('parseMobCommands: 連開 followed by keywords keeps them (split by , ， 、); 連開 alone has none', () => {
+  const { rules, bad } = parseMobCommands('文泰來 = 開打 fp；連開 被你攻了個措手不及、定住了\n嘍囉 = 連開');
+  assert.deepEqual(bad, []);
+  assert.deepEqual(rules[0].chainWords, ['被你攻了個措手不及', '定住了']);
+  assert.equal(rules[0].chain, true);
+  assert.equal(rules[0].fight, 'fp');
+  assert.equal(rules[1].chainWords, undefined);
+});
+
 test('parseMobCommands: 連開 at the end of a line is a flag, not part of the special; a line with only 連開 is fine', () => {
   const { rules, bad } = parseMobCommands('幫眾 = 開打 fp；kill kp；特攻 pss；連開\n嘍囉 = 連開\n老頭 = 開打 fs');
   assert.deepEqual(bad, []);
