@@ -81,21 +81,21 @@ ui('the section is a fold with an id, lists the stored moves as skill／move wit
   const empty = await boot({});
   try {
     assert.equal(empty.$('sec-movearts').tagName, 'DETAILS');
-    assert.equal(empty.$('moveArtCount').textContent, '共 44 招（內建 44、自己的 0）');
+    assert.equal(empty.$('moveArtCount').textContent, '共 77 招（內建 77、自己的 0）');
     const builtinRows = [...empty.$('moveArtList').children];
-    assert.equal(builtinRows.length, 44, 'the built-in moves are listed too');
+    assert.equal(builtinRows.length, 77, 'the built-in moves are listed too');
     assert.ok(builtinRows.some(row => row.querySelector('span').textContent === '降龍十八掌／九龍奪珠'));
     assert.ok(builtinRows.every(row => !row.querySelector('button') && /內建/.test(row.textContent)), 'built-in moves are marked and cannot be deleted');
     assert.equal(empty.$('moveArtExport').disabled, true, 'nothing to export');
   } finally { empty.close(); }
   const page = await boot({ moveArts: STORED });
   try {
-    assert.equal(page.$('moveArtCount').textContent, '共 46 招（內建 44、自己的 2）');
+    assert.equal(page.$('moveArtCount').textContent, '共 77 招（內建 75、自己的 2）');
     assert.deepEqual([...page.$('moveArtList').children].slice(0, 2).map(row => row.querySelector('span').textContent), ['牛蛇生死搏／對牛彈琴', '全真劍法／雁行斜擊'], 'your own moves come first');
   } finally { page.close(); }
   const overriding = await boot({ moveArts: { '降龍十八掌/九龍奪珠': art('降龍十八掌', '九龍奪珠') } });
   try {
-    assert.equal(overriding.$('moveArtCount').textContent, '共 44 招（內建 43、自己的 1）', 'your own copy of a built-in move is counted once');
+    assert.equal(overriding.$('moveArtCount').textContent, '共 77 招（內建 76、自己的 1）', 'your own copy of a built-in move is counted once');
     assert.equal([...overriding.$('moveArtList').children].filter(row => row.querySelector('span').textContent === '降龍十八掌／九龍奪珠').length, 1);
   } finally { overriding.close(); }
 });
@@ -104,9 +104,9 @@ ui('delete removes just that move from the storage and the list', async () => {
   const page = await boot({ moveArts: STORED });
   try {
     page.$('moveArtList').children[0].querySelector('button').click();
-    assert.ok(await waitFor(() => page.$('moveArtCount').textContent === '共 45 招（內建 44、自己的 1）'));
+    assert.ok(await waitFor(() => page.$('moveArtCount').textContent === '共 77 招（內建 76、自己的 1）'));
     assert.deepEqual(Object.keys(page.store.moveArts), ['全真劍法/雁行斜擊']);
-    assert.equal(page.$('moveArtList').children.length, 45);
+    assert.equal(page.$('moveArtList').children.length, 77);
   } finally { page.close(); }
 });
 
@@ -133,7 +133,7 @@ ui('import adds the moves it does not have, skips the ones it has, and says how 
     assert.equal(page.$('moveArtMsg').classList.contains('msg-error'), false);
     assert.equal(page.store.moveArts['牛蛇生死搏/對牛彈琴'].at, 1, 'an existing move is not replaced');
     assert.ok(page.store.moveArts['全真劍法/雁行斜擊']);
-    assert.ok(await waitFor(() => page.$('moveArtCount').textContent === '共 46 招（內建 44、自己的 2）'));
+    assert.ok(await waitFor(() => page.$('moveArtCount').textContent === '共 77 招（內建 75、自己的 2）'));
   } finally { page.close(); }
 });
 

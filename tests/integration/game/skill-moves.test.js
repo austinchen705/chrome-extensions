@@ -106,8 +106,10 @@ ui('careers output gets a coloured list of the learned moves under it', async ()
     const rows = [...box(page).querySelectorAll('div')];
     const colourOf = needle => rows.find(row => row.textContent.includes(needle)).style.color;
     assert.notEqual(colourOf('雁行斜擊'), colourOf('三花聚頂'), 'different damage, different colour');
-    const parts = [...rows.find(row => row.textContent.includes('三花聚頂')).querySelectorAll('span')];
-    assert.deepEqual(parts.map(span => span.textContent), ['三花', '聚頂'], 'the name is cut into two-character parts');
+    // 冰雪枯枝沒有悟招圖：名字切成兩字一段；三花聚頂有內建悟招圖，照圖的顏色一字一段
+    const parts = [...rows.find(row => row.textContent.includes('冰雪枯枝')).querySelectorAll('span')];
+    assert.deepEqual(parts.map(span => span.textContent), ['冰雪', '枯枝'], 'the name is cut into two-character parts');
+    assert.deepEqual([...rows.find(row => row.textContent.includes('三花聚頂')).querySelectorAll('span')].map(span => span.textContent), ['三', '花', '聚', '頂'], 'a move with an art takes its per-character colours');
     assert.notEqual(parts[0].style.color, parts[1].style.color, 'and the parts take turns between two colours');
     assert.equal(page.w.document.querySelectorAll('[data-catworld-skills]').length, 1, 'inserted once, not once per batch');
   } finally {
