@@ -30,6 +30,21 @@ test('mobCommandsFor: a name contained in the full name matches (Chinese or the 
   assert.equal(mobCommandsFor(rules, '測試怪(test mob)'), null);
 });
 
+test('parseMobCommands: keywords split only on 、; a comma stays inside the keyword', () => {
+  const { rules } = parseMobCommands('高級幫眾 = 開打 fp；kill kp；特攻 pe；成功 被你攻了個措手不及、感到一陣噁心，龍形氣勁已灌入體內而造成；連開 定住了,別跑');
+  assert.deepEqual(rules[0].successWords, ['被你攻了個措手不及', '感到一陣噁心，龍形氣勁已灌入體內而造成']);
+  assert.deepEqual(rules[0].chainWords, ['定住了,別跑']);
+});
+
+test('parseMobCommands: 成功 takes the special-success keywords; a line with only 成功 is fine', () => {
+  const { rules, bad } = parseMobCommands('文泰來 = 開打 fp；特攻 pss；成功 被你攻了個措手不及、定住了；連開\n嘍囉 = 成功 打中了');
+  assert.deepEqual(bad, []);
+  assert.deepEqual(rules[0].successWords, ['被你攻了個措手不及', '定住了']);
+  assert.equal(rules[0].special, 'pss');
+  assert.equal(rules[0].chain, true);
+  assert.deepEqual(rules[1].successWords, ['打中了']);
+});
+
 test('parseMobCommands: 連開 followed by keywords keeps them (split by , ， 、); 連開 alone has none', () => {
   const { rules, bad } = parseMobCommands('文泰來 = 開打 fp；連開 被你攻了個措手不及、定住了\n嘍囉 = 連開');
   assert.deepEqual(bad, []);

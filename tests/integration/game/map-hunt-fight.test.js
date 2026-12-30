@@ -2587,6 +2587,27 @@ ui('special once: with 每隻怪只放一次特攻 on, a fight lasting several i
   }
 });
 
+// 特攻成功的關鍵字：只放一次開著時，看到關鍵字才算放過；沒看到就照間隔再放
+ui('special once + success keyword: the special is retried by the interval until the keyword shows, then not again', async () => {
+  const page = await boot({ scale: SCALE });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntSettings = { ...REQUIRED, specialCommand: 'pt', specialIntervalSec: 1, specialOnce: 'on', specialSuccessKeywords: '定住了', fightTimeoutSec: 600 };
+    const game = world(page, { at: 'a', looks: { c: { lines: [MOB_LINE] } }, script: command => {
+      if (command === FIGHT) { say(page, '你對著測試怪說道：領教高招！'); return true; }
+      if (command === 'pt') { say(page, countOf(game, 'pt') >= 3 ? '測試怪全身一僵，定住了！' : '你使出飛燕十八擊，被測試怪閃開了。'); return true; }
+      return command === 'gc';
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'pt') >= 3, 8000), `missed specials are retried: ${game.log.join(' ')}`);
+    await sleep(3000);
+    assert.equal(countOf(game, 'pt'), 3, `no more specials after the keyword: ${game.log.join(' ')}`);
+  } finally {
+    page.close();
+  }
+});
+
 ui('special once: a siege is not limited, the special keeps going by the interval while monsters are still fighting you', async () => {
   const page = await boot({ scale: SCALE });
   try {
@@ -4044,6 +4065,50 @@ ui('chain open with keywords: the combo firing (#perform bar restarts) does not 
     assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 5000), game.log.join('|'));
     await sleep(1500);
     assert.equal(countOf(game, 'fs 2'), 0, game.log.join('|'));
+  } finally {
+    page.close();
+  }
+});
+
+// 連開＋每隻怪只放一次特攻：每開一隻只放一次，開下一隻再放一次；全部開完等它們昏倒時不再放
+ui('chain open + special once: one special per opened monster, none while waiting for them all to go down', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；連開 定住了', { specialIntervalSec: 1, specialOnce: 'on', fightTimeoutSec: 600 });
+  try {
+    const lines = mobsLines(2);
+    const game = world(page, { at: 'a', looks: { c: { lines } }, script: command => {
+      if (command === 'fs 1' || command === 'fs 2') { say(page, '你對著測試怪說道：領教高招！'); return true; }
+      if (command === 'pt') { say(page, '你使出飛燕十八擊！'); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'pt') >= 1, 5000), game.log.join('|'));
+    await sleep(2500);
+    assert.equal(countOf(game, 'pt'), 1, `only one special for the first monster: ${game.log.join('|')}`);
+    say(page, '測試怪全身一僵，定住了！');
+    assert.ok(await waitFor(() => countOf(game, 'fs 2') === 1, 3000), game.log.join('|'));
+    assert.ok(await waitFor(() => countOf(game, 'pt') === 2, 5000), `one more special for the second monster: ${game.log.join('|')}`);
+    await sleep(3500);
+    assert.equal(countOf(game, 'pt'), 2, `no more specials while waiting for them to go down: ${game.log.join('|')}`);
+  } finally {
+    page.close();
+  }
+});
+
+ui('chain open: plain 連開 with a success keyword opens the next one on that keyword, not on the default stun line', async () => {
+  const page = await chainPage('測試怪 = 開打 fs；成功 定住了；連開');
+  try {
+    const game = world(page, { at: 'a', looks: { c: { lines: mobsLines(2) } }, script: command => {
+      if (command === 'fs 1') { say(page, STUN); return true; }
+      return false;
+    } });
+    await pick(page, MOB);
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => countOf(game, 'fs 1') === 1, 4000), game.log.join('|'));
+    await sleep(1500);
+    assert.equal(countOf(game, 'fs 2'), 0, game.log.join('|'));
+    say(page, '測試怪全身一僵，定住了！');
+    assert.ok(await waitFor(() => countOf(game, 'fs 2') === 1, 3000), game.log.join('|'));
   } finally {
     page.close();
   }
