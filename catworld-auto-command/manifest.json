@@ -88,6 +88,9 @@
         "move-fx.js",
         "skill-moves.js",
         "force-cap.js",
+        "map-3d.js",
+        "map-3d-render.js",
+        "map-3d-ui.js",
         "content.js"
       ],
       "css": [
@@ -109,6 +112,7 @@
   "web_accessible_resources": [
     {
       "resources": [
+        "vendor/three/three.module.min.js",
         "assets/characters.png",
         "assets/monsters.png",
         "assets/monsters-extra.png",

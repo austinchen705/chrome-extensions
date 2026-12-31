@@ -110,7 +110,7 @@ async function send(message) {
     if (String(e?.message || e).includes('Receiving end does not exist')) {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'character-store.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'appraise-trip.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'skill-levels.js', 'character-assets.js', 'character-animation.js', 'move-arts.js', 'move-arts-data.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'content.js']
+        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'character-store.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'appraise-trip.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'skill-levels.js', 'character-assets.js', 'character-animation.js', 'move-arts.js', 'move-arts-data.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'map-3d.js', 'map-3d-render.js', 'map-3d-ui.js', 'content.js']
       });
       await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['macro-notes.css'] });
       return await chrome.tabs.sendMessage(tab.id, message);
@@ -538,7 +538,7 @@ $('characterAssetsDelete').addEventListener('click', async () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[CA.INDEX_KEY]) showAssetsSize(changes[CA.INDEX_KEY].newValue);
 });
-const FEATURE_BOXES = { mobs: 'featureMobs', items: 'featureItems', riddles: 'featureRiddles', shop: 'featureShop', skills: 'featureSkills', hunt: 'featureHunt', masters: 'featureMasters', whisper: 'featureWhisper', forceCap: 'featureForceCap', scholar: 'featureScholar' };
+const FEATURE_BOXES = { mobs: 'featureMobs', items: 'featureItems', riddles: 'featureRiddles', shop: 'featureShop', skills: 'featureSkills', hunt: 'featureHunt', masters: 'featureMasters', whisper: 'featureWhisper', forceCap: 'featureForceCap', scholar: 'featureScholar', map3d: 'featureMap3d' };
 // 缺值＝開的功能（其他都是缺值＝關）
 const FEATURE_DEFAULT_ON = new Set(['whisper', 'forceCap', 'scholar']);
 $('whisperColor').addEventListener('change', () => { chrome.storage.local.set({ whisperColor: $('whisperColor').value }); });

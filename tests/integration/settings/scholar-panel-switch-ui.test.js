@@ -103,3 +103,29 @@ ui('unchecking saves zapFeatures.scholar false and checking again saves true, ke
     dom.window.close();
   }
 });
+
+ui('the 3D 地圖 box is off when the key is missing, saves zapFeatures.map3d and keeps the other switches', async () => {
+  const { dom, doc, store } = await boot({ zapFeatures: { hunt: true } });
+  try {
+    const map3d = doc.getElementById('featureMap3d');
+    assert.equal(map3d.checked, false);
+    map3d.checked = true;
+    fire(doc, map3d);
+    assert.ok(await waitFor(() => store.zapFeatures?.map3d === true));
+    assert.equal(store.zapFeatures.hunt, true);
+    map3d.checked = false;
+    fire(doc, map3d);
+    assert.ok(await waitFor(() => store.zapFeatures.map3d === false));
+  } finally {
+    dom.window.close();
+  }
+});
+
+ui('the 3D 地圖 box reads back a saved true', async () => {
+  const { dom, doc } = await boot({ zapFeatures: { map3d: true } });
+  try {
+    assert.equal(doc.getElementById('featureMap3d').checked, true);
+  } finally {
+    dom.window.close();
+  }
+});

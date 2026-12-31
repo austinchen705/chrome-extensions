@@ -32,6 +32,7 @@ let macroNote = null;
 let hunt = null;
 let appraise = null; // 去鑑定引擎（appraise-trip.js）：從 waiter 走到衰老頭鑑定無名物品再走回來
 let equipmentUI = null; // 「裝備」列：送出的指令要通知它（登入或換裝後自動讀取穿著）
+let map3d = null; // 3D 地圖（map-3d-ui.js）：retire 時要還原遊戲的地圖視窗
 // 設定頁開在背景分頁時自己的每秒更新會被 Chrome 降頻，所以任何功能開始或停止（面板、置頂面板裡按的也算）就主動通知它
 let panelHost = null;
 // 擴充功能重新載入後留在頁面上的舊程式（chrome.runtime.id 失效）：停掉所有計時器與送出、拿掉面板與置頂視窗，
@@ -66,6 +67,7 @@ function retire() {
   }
   panelHost?.remove();
   characterAnimation?.destroy();
+  map3d?.destroy();
 }
 let lastStateKey = null;
 function notifyStateChanged() {
@@ -2719,12 +2721,23 @@ function initPanel() {
   } catch (error) {
     console.error('[catworld] 裝備列初始化失敗', error);
   }
+  // 3D 地圖：位置與巡怪同一個入口（伺服器位置，伺服器資料關掉時退回地圖視窗上自己那一格）
+  try {
+    map3d = CatworldMap3dUI.attach({
+      location: () => CatworldMapCollect.currentRoom(document),
+      visibleArea: () => CatworldMapHuntUI.visibleArea(document),
+      alive: () => contextAlive(chrome),
+    });
+  } catch (error) {
+    console.error('[catworld] 3D 地圖初始化失敗', error);
+  }
   // 怪物／鑑定（含裝備比較）／解謎三組功能的開關，預設全關；popup 設定頁改了馬上生效
   const applyZapFeatures = features => {
     zapPanel?.setEnabled({ mobs: features?.mobs === true, items: features?.items === true });
     equipmentUI?.setEnabled(features?.items === true);
     riddleUI?.setEnabled(features?.riddles === true);
     mentorUI?.setEnabled(features?.masters === true);
+    map3d?.setEnabled(features?.map3d === true);
     whisperBlock?.setEnabled(features?.whisper !== false);
     // 書生助手那一列：缺值＝顯示；藏起來時助手開著就一起關掉（和按鈕的關閉同一條路），免得看不見卻還在跑
     const scholarShown = features?.scholar !== false;
