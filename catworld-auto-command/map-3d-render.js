@@ -50,12 +50,13 @@ function create(container, THREE, options = {}) {
 
   // 場景裡隨區域重建的東西都放在 world；自己的小人常駐在 me
   let world = null;
+  // 自己：比別的小人高大一圈的黃色方塊人，腳下一圈黃環（俯視時在一群紅色怪物裡也找得到）
   const me = new THREE.Group();
-  const meBody = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.1), material('#f2cc60'));
-  meBody.position.y = 0.26;
-  const meHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), material('#ffe08a'));
-  meHead.position.y = 0.42;
-  const halo = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.32, 32), new THREE.MeshBasicMaterial({ color: '#f2cc60', side: THREE.DoubleSide }));
+  const meBody = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.14), material('#f2cc60'));
+  meBody.position.y = 0.31;
+  const meHead = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.17, 0.17), material('#ffe08a'));
+  meHead.position.y = 0.55;
+  const halo = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 32), new THREE.MeshBasicMaterial({ color: '#f2cc60', side: THREE.DoubleSide }));
   halo.rotation.x = -Math.PI / 2;
   halo.position.y = 0.17;
   me.add(meBody, meHead, halo);

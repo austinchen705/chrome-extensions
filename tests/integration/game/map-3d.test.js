@@ -62,6 +62,7 @@ const features = (page, value) => {
   page.changeListeners.forEach(listener => listener({ zapFeatures: { newValue: value } }, 'local'));
 };
 const info = page => page.w.document.querySelector('[data-catworld-map3d-info]');
+const hoverInfo = (page, on) => info(page).dispatchEvent(new page.w.MouseEvent(on ? 'mouseenter' : 'mouseleave'));
 const infoText = page => (info(page).hidden ? '' : [...info(page).children].map(line => line.textContent).join('\n'));
 const BUILTIN = "globalThis.CatworldMapData = [['t', '測試區', 'b', ['內建怪(built in)']], ['t', '測試區', 'c', ['內建怪二(built two)']]];";
 const boot = (initialStore = {}, preload = '') => bootPage({ preload: PRELOAD + preload, initialStore: { zapFeatures: { map3d: true }, ...initialStore } });
@@ -336,7 +337,10 @@ ui('3d map: players per room come from the server lists (snapshot, single-room u
     openMap(page);
     assert.ok(await waitFor(() => lastScene(page)?.players['t/a']));
     assert.deepEqual(lastScene(page).players, { 't/a': ['p1', 'p2'], 't/b': ['p3'] });
-    assert.equal(infoText(page), '目前所在：a\n玩家 2：p1、p2\n沒有已知的怪物');
+    assert.equal(infoText(page), '目前所在：a　玩家 2', 'one line, no mob part when there are none');
+    hoverInfo(page, true);
+    assert.equal(infoText(page), '目前所在：a\n玩家 2：p1、p2\n沒有已知的怪物', 'the full list on hover');
+    hoverInfo(page, false);
 
     gmcp(page, 'map.update', { name: 't', code: 'a', players: ['p1'] });
     gmcp(page, 'map.update', { name: 't', code: 'c', players: ['p4', 'p5', 'p6'] });
@@ -367,15 +371,21 @@ ui('3d map: hovering a room shows its player IDs and mob names, leaving goes bac
     located(page, 'a');
     openMap(page);
     assert.ok(await waitFor(() => fake(page).options && lastScene(page)?.mobs['t/b']));
-    assert.equal(infoText(page), '目前所在：a\n沒有其他玩家\n沒有已知的怪物');
+    assert.equal(infoText(page), '目前所在：a', 'nothing here: just the room');
     fake(page).options.onHover('t/b');
-    assert.equal(infoText(page), '滑過：b（客）\n沒有其他玩家\n怪物：測試怪');
+    assert.equal(infoText(page), '滑過：b（客）　怪物 1', 'hovering rooms on the canvas updates the one line');
     fake(page).options.onHover('t/c');
+    assert.equal(infoText(page), '滑過：c　玩家 2');
+    hoverInfo(page, true);
     assert.equal(infoText(page), '滑過：c\n玩家 2：p1、p2\n沒有已知的怪物');
+    hoverInfo(page, false);
     fake(page).options.onHover(null);
-    assert.equal(infoText(page), '目前所在：a\n沒有其他玩家\n沒有已知的怪物');
+    assert.equal(infoText(page), '目前所在：a');
     located(page, 'b');
-    assert.ok(await waitFor(() => /怪物：測試怪/.test(infoText(page))), 'standing in the room shows its mob list without hovering');
+    assert.ok(await waitFor(() => /怪物 1/.test(infoText(page))), 'standing in the room counts its mobs');
+    hoverInfo(page, true);
+    assert.match(infoText(page), /怪物：測試怪/);
+    hoverInfo(page, false);
     toggle(page).click();
     assert.equal(infoText(page), '', 'the box belongs to 3D only');
   } finally { page.close(); }
@@ -936,5 +946,128 @@ ui('3d map: the position an orphan left on #map_table is restored when a new scr
     assert.equal(table.style.position, '');
     assert.equal(table.hasAttribute('data-catworld-map3d-position'), false);
     assert.equal(table.style.right, '10px');
+  } finally { page.close(); }
+});
+
+// ---------- 真實遊戲的視窗：position fixed、用 bottom 定位（往下拖，視窗會往上長） ----------
+// 測試替 #map_table 補上矩形：top 有 inline 值就用它，否則從 bottom 算（和瀏覽器排版一樣）；視窗高 768
+function stubBottomAnchored(page) {
+  const table = page.w.document.getElementById('map_table');
+  table.getBoundingClientRect = () => {
+    const width = parseFloat(table.style.width) || 400, height = parseFloat(table.style.height) || 300;
+    const top = table.style.top !== '' ? parseFloat(table.style.top) : 768 - parseFloat(table.style.bottom) - height;
+    return { left: 100, top, width, height, right: 100 + width, bottom: top + height };
+  };
+  return table;
+}
+const FIXED = 'position:fixed;left:100px;bottom:100px';
+
+ui('resize: a bottom-anchored fixed window does not run away: the top edge is pinned, the size grows by exactly the pointer movement, and top and bottom come back on switch-off', async () => {
+  const page = await boot();
+  try {
+    mapWindow(page, { tableStyle: FIXED });
+    const table = stubBottomAnchored(page);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => handle(page) && fake(page).scenes.length > 0));
+    mouse(page, handle(page), 'mousedown', 500, 668); // 右下角：left 100 + 400、top 368 + 300
+    for (const [x, y] of [[700, 700], [700, 700], [700, 700]]) mouse(page, page.w.document, 'mousemove', x, y);
+    assert.equal(table.style.height, '332px', 'grew by exactly the 32px the pointer moved down, however many events');
+    assert.equal(table.style.width, '600px');
+    assert.equal(table.style.top, '368px', 'the top edge stayed where it was');
+    assert.equal(table.style.bottom, 'auto');
+    mouse(page, page.w.document, 'mouseup', 700, 700);
+    assert.ok(await waitFor(() => page.store.map3dView?.height === 332));
+    features(page, { map3d: false });
+    assert.equal(table.style.top, '');
+    assert.equal(table.style.bottom, '100px');
+    assert.equal(table.style.width, '');
+    assert.equal(table.style.height, '');
+    assert.equal(table.style.position, 'fixed');
+  } finally { page.close(); }
+});
+
+ui('resize: a saved size that is bigger than the screen is clamped to the viewport and storage is not rewritten for that', async () => {
+  const page = await boot({ map3dView: { mode: 'over', width: 5000, height: 3295 } });
+  try {
+    mapWindow(page, { tableStyle: FIXED });
+    const table = stubBottomAnchored(page);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => table.style.height !== ''));
+    assert.equal(table.style.top, '368px');
+    assert.equal(table.style.height, '400px', 'innerHeight 768 - top 368');
+    assert.equal(table.style.width, '924px', 'innerWidth 1024 - left 100');
+    assert.equal(page.store.map3dView.height, 3295);
+  } finally { page.close(); }
+});
+
+ui('resize: a window that the game anchors by an inline top and left is left where it is', async () => {
+  const page = await boot();
+  try {
+    mapWindow(page, { tableStyle: 'position:fixed;left:100px;top:50px' });
+    const table = stubBottomAnchored(page);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => handle(page)));
+    mouse(page, handle(page), 'mousedown', 500, 350);
+    mouse(page, page.w.document, 'mousemove', 600, 400);
+    assert.equal(table.style.top, '50px');
+    assert.equal(table.style.height, '350px');
+    mouse(page, page.w.document, 'mouseup', 600, 400);
+    features(page, { map3d: false });
+    assert.equal(table.style.top, '50px', 'the original inline top is back');
+  } finally { page.close(); }
+});
+
+ui('resize: a top the game moved after our pin is not undone on switch-off', async () => {
+  const page = await boot();
+  try {
+    mapWindow(page, { tableStyle: FIXED });
+    const table = stubBottomAnchored(page);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => handle(page)));
+    mouse(page, handle(page), 'mousedown', 500, 668);
+    mouse(page, page.w.document, 'mousemove', 600, 700);
+    mouse(page, page.w.document, 'mouseup', 600, 700);
+    table.style.top = '20px'; // 玩家拖標題列搬動視窗
+    features(page, { map3d: false });
+    assert.equal(table.style.top, '20px', 'where the player put the window stays');
+    assert.equal(table.style.bottom, 'auto', 'and top and bottom are not both set');
+  } finally { page.close(); }
+});
+
+// ---------- 說明框不遮住畫面中央 ----------
+ui('info box: one line by default (code, mark, player count, mob count), the full list only on hover, at most three names then how many', async () => {
+  const page = await boot({ mapMonsters: { 't/a': { area: 't', room: 'a', areaName: '測試區', mobs: ['甲(a)', '乙(b)', '丙(c)', '丁(d)', '戊(e)'], seen: 1 } } });
+  try {
+    mapWindow(page);
+    gmcp(page, 'map.sync', { name: 't', players: { a: ['p1', 'p2', 'p3', 'p4', 'p5'] } });
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => lastScene(page)?.mobs['t/a'] && lastScene(page).players['t/a']));
+    assert.ok(await waitFor(() => /怪物 5/.test(infoText(page))));
+    assert.equal(infoText(page), '目前所在：a　玩家 5　怪物 5');
+    assert.equal(info(page).style.maxWidth, '45%');
+    assert.notEqual(info(page).style.pointerEvents, 'none', 'the box can be hovered');
+    hoverInfo(page, true);
+    assert.equal(infoText(page), '目前所在：a\n玩家 5：p1、p2、p3 等 5 位\n怪物：甲、乙、丙 等 5 種');
+    hoverInfo(page, false);
+    assert.equal(infoText(page), '目前所在：a　玩家 5　怪物 5');
+  } finally { page.close(); }
+});
+
+ui('info box: a room with a mark shows it in the one line, and a room with up to three names lists them all when expanded', async () => {
+  const page = await boot({ mapMonsters: { 't/b': { area: 't', room: 'b', areaName: '測試區', mobs: ['甲(a)', '乙(b)', '丙(c)'], seen: 1 } } });
+  try {
+    mapWindow(page);
+    located(page, 'b');
+    openMap(page);
+    assert.ok(await waitFor(() => lastScene(page)?.mobs['t/b']));
+    assert.ok(await waitFor(() => /怪物 3/.test(infoText(page))));
+    assert.equal(infoText(page), '目前所在：b（客）　怪物 3');
+    hoverInfo(page, true);
+    assert.equal(infoText(page), '目前所在：b（客）\n沒有其他玩家\n怪物：甲、乙、丙');
   } finally { page.close(); }
 });

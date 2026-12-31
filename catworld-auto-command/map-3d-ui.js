@@ -44,7 +44,12 @@ function restoreSize(table) {
   if (raw === null) return;
   let original = {};
   try { original = JSON.parse(raw) ?? {}; } catch { /* 壞掉的當作原本沒有 */ }
-  ['width', 'height', 'right'].forEach(name => { table.style[name] = original[name] ?? ''; });
+  // 只還原記過的屬性；top、bottom 是我們釘住的，玩家之後拖標題列搬動視窗（遊戲改了 top）就不能再蓋回去
+  ['width', 'height', 'right'].forEach(name => { if (name in original) table.style[name] = original[name]; });
+  if ('top' in original && table.style.top === original.pinnedTop && table.style.bottom === 'auto') {
+    table.style.top = original.top;
+    table.style.bottom = original.bottom;
+  }
   table.removeAttribute(SIZE_ATTR);
   if (!table.getAttribute('style')) table.removeAttribute('style');
 }
@@ -84,6 +89,7 @@ function attach(deps) {
   let selected = null; // 點選的房間鍵
   let walk = null; // 目前點選的房間的路線狀態：{ self, route }
   let hovered = null; // 繪製器回報的滑鼠指著的房間鍵
+  let infoOpen = false; // 滑鼠在說明框上：展開完整名單
   let latest = null; // 最新一份場景，載入完 three.js 後補畫
   let timer = 0;
   let pending = 0;
@@ -149,7 +155,9 @@ function attach(deps) {
     });
     info = doc.createElement('div');
     info.setAttribute(`${MARK}-info`, '');
-    info.style.cssText = 'position:absolute;left:6px;top:6px;max-width:60%;padding:4px 8px;background:rgba(13,17,23,.82);color:#e6edf3;border:1px solid #30363d;border-radius:4px;line-height:1.5;pointer-events:none';
+    info.style.cssText = 'position:absolute;left:6px;top:6px;max-width:45%;padding:4px 8px;background:rgba(13,17,23,.82);color:#e6edf3;border:1px solid #30363d;border-radius:4px;line-height:1.5;overflow-wrap:anywhere';
+    info.addEventListener('mouseenter', () => { infoOpen = true; renderInfo(); });
+    info.addEventListener('mouseleave', () => { infoOpen = false; renderInfo(); });
     info.hidden = true;
     routeBox = doc.createElement('div');
     routeBox.setAttribute(`${MARK}-route`, '');
@@ -378,20 +386,35 @@ function attach(deps) {
     if (enabled && container) refresh(true);
   }
 
-  // 視窗大小：右下角的把手，滑鼠移到哪裡右下角就跟到哪裡。視窗的左緣固定（遊戲若用 right 定位，右緣跟著 right 一起退）
-  function resizeTo(table, width, height) {
+  // 視窗大小：右下角的把手，滑鼠移到哪裡右下角就跟到哪裡。開始調整時量一次視窗的位置（start），之後都用它算：
+  // 上緣釘在原地（inline top 設成現在的位置、bottom 設 auto——遊戲的視窗可能是用 bottom 定位，不釘的話視窗會往上長、滑鼠永遠追不上，高度一路暴增），
+  // 往右、往下長；大小夾在最小 300×220 與「瀏覽器視窗扣掉左緣、上緣」之間。遊戲若改用 inline 的 right 定位，right 跟著一起退
+  const measure = table => {
     const rect = table.getBoundingClientRect();
     const right = parseFloat(table.style.right);
-    const rightAnchored = table.style.right !== '' && table.style.left === '' && Number.isFinite(right);
-    const maxWidth = rightAnchored ? rect.width + Math.max(0, right) : (doc.defaultView.innerWidth || 1e4) - rect.left;
-    const maxHeight = (doc.defaultView.innerHeight || 1e4) - rect.top;
+    return {
+      left: rect.left, top: Math.max(0, rect.top), width: rect.width, height: rect.height,
+      right: table.style.right !== '' && table.style.left === '' && Number.isFinite(right) ? Math.max(0, right) : null,
+    };
+  };
+
+  function resizeTo(table, width, height, start = measure(table)) {
+    const view = doc.defaultView;
+    const maxWidth = Math.min((view.innerWidth || 1e4) - start.left, start.right === null ? Infinity : start.width + start.right);
+    const maxHeight = (view.innerHeight || 1e4) - start.top;
     const w = Math.round(Math.max(MIN_SIZE.width, Math.min(width, maxWidth)));
     const h = Math.round(Math.max(MIN_SIZE.height, Math.min(height, maxHeight)));
-    if (!table.hasAttribute(SIZE_ATTR)) table.setAttribute(SIZE_ATTR, JSON.stringify({ width: table.style.width, height: table.style.height, right: table.style.right }));
+    const pinnedTop = `${Math.round(start.top)}px`;
+    if (!table.hasAttribute(SIZE_ATTR)) {
+      table.setAttribute(SIZE_ATTR, JSON.stringify({ width: table.style.width, height: table.style.height, right: table.style.right, top: table.style.top, bottom: table.style.bottom, pinnedTop }));
+    }
+    table.style.top = pinnedTop;
+    table.style.bottom = 'auto';
     table.style.width = `${w}px`;
     table.style.height = `${h}px`;
-    if (rightAnchored) table.style.right = `${Math.max(0, right - (w - rect.width))}px`;
+    if (start.right !== null) table.style.right = `${Math.max(0, start.right - (w - start.width))}px`;
     fitBox();
+    renderInfo();
     renderer?.refit?.();
     return { width: w, height: h };
   }
@@ -403,13 +426,12 @@ function attach(deps) {
     event.stopPropagation(); // 不讓遊戲的視窗拖曳看到
     endResize?.();
     const table = doc.getElementById('map_table');
-    const start = table.getBoundingClientRect();
-    const grab = { x: start.right - event.clientX, y: start.bottom - event.clientY };
+    const start = measure(table);
+    const grab = { x: start.left + start.width - event.clientX, y: start.top + start.height - event.clientY };
     let size = null;
     const move = moved => {
       if (moved.buttons === 0) { finish(); return; }
-      const rect = table.getBoundingClientRect();
-      size = resizeTo(table, moved.clientX + grab.x - rect.left, moved.clientY + grab.y - rect.top);
+      size = resizeTo(table, moved.clientX + grab.x - start.left, moved.clientY + grab.y - start.top, start);
     };
     const finish = () => {
       doc.removeEventListener('mousemove', move, true);
@@ -494,7 +516,9 @@ function attach(deps) {
     refresh(true);
   }
 
-  // 左上角的說明：滑過的房間（繪製器回報）有玩家與怪物名單；沒滑過就顯示自己站的房間
+  // 左上角的說明：滑過的房間（繪製器回報）或沒滑過時自己站的房間。平常只有一行（房間代號與標記、玩家數、怪物數，沒有的省略），
+  // 滑鼠移到說明框上才展開成完整的名單（玩家 ID、怪物名稱各最多三個，再多寫「等 N 位／種」），免得名單蓋住畫面中央
+  const brief = (names, unit) => (names.length > 3 ? `${names.slice(0, 3).join('、')} 等 ${names.length} ${unit}` : names.join('、'));
   function renderInfo() {
     if (!info) return;
     const key = hovered && latest?.rooms.some(room => room.key === hovered) ? hovered : latest?.self;
@@ -502,11 +526,11 @@ function attach(deps) {
     if (!room || flat || failed) { info.hidden = true; return; }
     const ids = latest.players[key] ?? [];
     const mobs = (latest.mobs[key] ?? []).map(name => name.replace(/\(.*\)$/, ''));
-    info.replaceChildren(...[
-      `${key === hovered ? '滑過' : '目前所在'}：${room.code}${room.mark ? `（${room.mark}）` : ''}`,
-      ids.length ? `玩家 ${ids.length}：${ids.join('、')}` : '沒有其他玩家',
-      mobs.length ? `怪物：${mobs.join('、')}` : '沒有已知的怪物',
-    ].map(text => Object.assign(doc.createElement('div'), { textContent: text })));
+    const head = `${key === hovered ? '滑過' : '目前所在'}：${room.code}${room.mark ? `（${room.mark}）` : ''}`;
+    const lines = infoOpen
+      ? [head, ids.length ? `玩家 ${ids.length}：${brief(ids, '位')}` : '沒有其他玩家', mobs.length ? `怪物：${brief(mobs, '種')}` : '沒有已知的怪物']
+      : [[head, ids.length ? `玩家 ${ids.length}` : '', mobs.length ? `怪物 ${mobs.length}` : ''].filter(Boolean).join('　')];
+    info.replaceChildren(...lines.map(text => Object.assign(doc.createElement('div'), { textContent: text })));
     info.hidden = false;
   }
 
@@ -592,6 +616,7 @@ function attach(deps) {
     walk = null;
     base = { html: '', area: '', version: 0, scene: null };
     hovered = null;
+    infoOpen = false;
     const table = doc.getElementById('map_table');
     if (table) restoreSize(table);
     if (table) restorePosition(table);
