@@ -1005,8 +1005,9 @@ ui('resize: a bottom-anchored fixed window does not run away: the top edge is pi
     for (const [x, y] of [[700, 700], [700, 700], [700, 700]]) mouse(page, page.w.document, 'mousemove', x, y);
     assert.equal(table.style.height, '332px', 'grew by exactly the 32px the pointer moved down, however many events');
     assert.equal(table.style.width, '600px');
-    assert.equal(table.style.top, '368px', 'the top edge stayed where it was');
-    assert.equal(table.style.bottom, 'auto');
+    assert.equal(table.style.top, '', 'no inline top: the game moves this window by its bottom');
+    assert.equal(table.style.bottom, '68px', 'the top edge stayed where it was: bottom shrank by what the height grew');
+    assert.equal(table.getBoundingClientRect().top, 368, 'the top edge is where it was');
     mouse(page, page.w.document, 'mouseup', 700, 700);
     assert.ok(await waitFor(() => page.store.map3dView?.height === 332));
     features(page, { map3d: false });
@@ -1026,7 +1027,8 @@ ui('resize: a saved size that is bigger than the screen is clamped to the viewpo
     located(page, 'a');
     openMap(page);
     assert.ok(await waitFor(() => table.style.height !== ''));
-    assert.equal(table.style.top, '368px');
+    assert.equal(table.style.top, '');
+    assert.equal(table.style.bottom, '0px', 'the top edge is where it was, the window ends at the bottom of the screen');
     assert.equal(table.style.height, '400px', 'innerHeight 768 - top 368');
     assert.equal(table.style.width, '924px', 'innerWidth 1024 - left 100');
     assert.equal(page.store.map3dView.height, 3295);
@@ -1051,7 +1053,7 @@ ui('resize: a window that the game anchors by an inline top and left is left whe
   } finally { page.close(); }
 });
 
-ui('resize: a top the game moved after our pin is not undone on switch-off', async () => {
+ui('resize: a bottom the game moved after our resize is not undone on switch-off', async () => {
   const page = await boot();
   try {
     mapWindow(page, { tableStyle: FIXED });
@@ -1062,10 +1064,10 @@ ui('resize: a top the game moved after our pin is not undone on switch-off', asy
     mouse(page, handle(page), 'mousedown', 500, 668);
     mouse(page, page.w.document, 'mousemove', 600, 700);
     mouse(page, page.w.document, 'mouseup', 600, 700);
-    table.style.top = '20px'; // 玩家拖標題列搬動視窗
+    table.style.bottom = '20px'; // 玩家拖標題列搬動視窗（遊戲改的是 bottom）
     features(page, { map3d: false });
-    assert.equal(table.style.top, '20px', 'where the player put the window stays');
-    assert.equal(table.style.bottom, 'auto', 'and top and bottom are not both set');
+    assert.equal(table.style.bottom, '20px', 'where the player put the window stays');
+    assert.equal(table.style.top, '');
   } finally { page.close(); }
 });
 
@@ -1380,5 +1382,88 @@ ui('real mobs: other rooms list the data mobs as grey 常出沒, truncated like 
     hoverInfo(page, false);
     fake(page).options.onHover('t/c');
     assert.equal(infoText(page), '滑過：c', 'no data: nothing about mobs');
+  } finally { page.close(); }
+});
+
+// ---------- 遊戲自己的拖曳（標題列）要一直能用：遊戲的程式用 inline 的 bottom 定位地圖視窗，從不設 top ----------
+// 照遊戲 catworld.js 的寫法：#map_header 按下去記 bottom 與 left，window 的 mousemove 在 target.top 有值時算 top，否則算 bottom
+function installGameDrag(page) {
+  const w = page.w, doc = w.document;
+  const view = doc.getElementById('map_table');
+  let target = null, bottom = 0, left = 0, top = 0;
+  doc.getElementById('map_header').onmousedown = event => {
+    target = view.style;
+    bottom = parseInt(target.bottom) + event.clientY;
+    left = parseInt(target.left) - event.clientX;
+    top = parseInt(target.top) - event.clientY; // 遊戲沒有替地圖設過 top：有值就是別人（我們）寫的，算出來會是 NaN 或舊值
+  };
+  w.onmousemove = event => {
+    if (!target) return;
+    if (target.top) target.top = `${top + event.clientY}px`;
+    else target.bottom = `${Math.max(0, bottom - event.clientY)}px`;
+    target.left = `${left + event.clientX}px`;
+  };
+  w.onmouseup = () => { target = null; };
+  return view;
+}
+// 在標題列按下、移到 y2：回傳遊戲讓視窗動到哪（inline bottom 與 top）
+function dragTitle(page, view, y1, y2) {
+  const header = page.w.document.getElementById('map_header');
+  header.dispatchEvent(new page.w.MouseEvent('mousedown', { clientX: 300, clientY: y1, bubbles: true }));
+  page.w.dispatchEvent(new page.w.MouseEvent('mousemove', { clientX: 300, clientY: y2 }));
+  page.w.dispatchEvent(new page.w.MouseEvent('mouseup', { clientX: 300, clientY: y2 }));
+  return { bottom: view.style.bottom, top: view.style.top };
+}
+
+ui('game drag: the title bar still moves the window before a resize, after a resize and after a saved size was applied; no inline top is ever left', async () => {
+  const page = await boot();
+  try {
+    mapWindow(page, { tableStyle: FIXED });
+    const table = stubBottomAnchored(page);
+    installGameDrag(page);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => handle(page) && fake(page).scenes.length > 0));
+    assert.deepEqual(dragTitle(page, table, 500, 450), { bottom: '150px', top: '' }, 'before: the game moves it by its bottom');
+    mouse(page, handle(page), 'mousedown', 500, 668);
+    mouse(page, page.w.document, 'mousemove', 700, 700);
+    mouse(page, page.w.document, 'mouseup', 700, 700);
+    assert.equal(table.style.top, '', 'our resize does not pin a top');
+    const afterResize = table.style.bottom;
+    const moved = dragTitle(page, table, 500, 450);
+    assert.equal(moved.top, '', 'after the resize the game still has no top');
+    assert.equal(moved.bottom, `${parseInt(afterResize) + 50}px`, 'and its drag moved the window');
+    features(page, { map3d: false });
+    assert.equal(table.style.top, '');
+    assert.equal(table.style.bottom, moved.bottom, 'what the game moved is kept');
+  } finally { page.close(); }
+});
+
+ui('game drag: with a saved size applied on load the title bar moves the window too', async () => {
+  const page = await boot({ map3dView: { mode: 'over', width: 500, height: 330 } });
+  try {
+    mapWindow(page, { tableStyle: FIXED });
+    const table = stubBottomAnchored(page);
+    installGameDrag(page);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => table.style.height === '330px'));
+    assert.equal(table.style.top, '');
+    const before = parseInt(table.style.bottom);
+    assert.deepEqual(dragTitle(page, table, 500, 450), { bottom: `${before + 50}px`, top: '' });
+  } finally { page.close(); }
+});
+
+ui('game drag: an old pinned top from 1.232.x (recorded in the size attribute) is undone when the script starts', async () => {
+  const page = await bootPage({ preload: PRELOAD });
+  try {
+    mapWindow(page, { tableStyle: 'position:fixed;left:100px;top:368px;bottom:auto;width:600px;height:332px' });
+    const table = page.w.document.getElementById('map_table');
+    table.setAttribute('data-catworld-map3d-size', JSON.stringify({ width: '', height: '', right: '', top: '', bottom: '100px', pinnedTop: '368px' }));
+    page.w.CatworldMap3dUI.attach({ doc: page.w.document, location: () => null, visibleArea: () => '' });
+    assert.equal(table.style.top, '', 'no top any more');
+    assert.equal(table.style.bottom, '100px', 'the game anchoring is back');
+    assert.equal(table.style.width, '');
+    assert.equal(table.hasAttribute('data-catworld-map3d-size'), false);
   } finally { page.close(); }
 });

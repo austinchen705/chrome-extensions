@@ -44,10 +44,14 @@ function restoreSize(table) {
   if (raw === null) return;
   let original = {};
   try { original = JSON.parse(raw) ?? {}; } catch { /* 壞掉的當作原本沒有 */ }
-  // 只還原記過的屬性；top、bottom 是我們釘住的，玩家之後拖標題列搬動視窗（遊戲改了 top）就不能再蓋回去
+  // 只還原記過的屬性
   ['width', 'height', 'right'].forEach(name => { if (name in original) table.style[name] = original[name]; });
-  if ('top' in original && table.style.top === original.pinnedTop && table.style.bottom === 'auto') {
+  if ('pinnedTop' in original) {
+    // 1.232.x 留下的：當時釘了 inline top、bottom 設 auto，遊戲的標題列拖曳因此壞掉；一律還原成原本的
     table.style.top = original.top;
+    table.style.bottom = original.bottom;
+  } else if ('bottom' in original && table.style.bottom === original.lastBottom) {
+    // 遊戲的視窗用 bottom 定位，我們改過 bottom；現在還是我們寫的值才還原，不然是玩家之後拖標題列（遊戲改了 bottom）搬動過，維持他放的位置
     table.style.bottom = original.bottom;
   }
   table.removeAttribute(SIZE_ATTR);
@@ -420,33 +424,39 @@ function attach(deps) {
     if (enabled && container) refresh(true);
   }
 
-  // 視窗大小：右下角的把手，滑鼠移到哪裡右下角就跟到哪裡。開始調整時量一次視窗的位置（start），之後都用它算：
-  // 上緣釘在原地（inline top 設成現在的位置、bottom 設 auto——遊戲的視窗可能是用 bottom 定位，不釘的話視窗會往上長、滑鼠永遠追不上，高度一路暴增），
-  // 往右、往下長；大小夾在最小 300×220 與「瀏覽器視窗扣掉左緣、上緣」之間。遊戲若改用 inline 的 right 定位，right 跟著一起退
+  // 視窗大小：右下角的把手，滑鼠移到哪裡右下角就跟到哪裡。開始調整時量一次視窗的位置（start），之後都用它算，
+  // 上緣不動、往右、往下長；大小夾在最小 300×220 與「瀏覽器視窗扣掉左緣、上緣」之間。遊戲若用 inline 的 right 定位，right 跟著一起退。
+  // **絕對不能留 inline top**：遊戲的地圖視窗是靠 bottom 定位（遊戲拖曳標題列只改 bottom，從不設 top；window.onmousemove 看到 target.top 有值就改算 top，
+  // 結果是 NaN，視窗就拖不動了）。所以上緣要不動就改 bottom：往下長多少，bottom 就少多少（bottom ＝ 視窗高 − 上緣 − 高）；
+  // 遊戲自己設了 inline top 的視窗（上緣定位）不碰 top 與 bottom
   const measure = table => {
     const rect = table.getBoundingClientRect();
     const right = parseFloat(table.style.right);
     return {
       left: rect.left, top: Math.max(0, rect.top), width: rect.width, height: rect.height,
       right: table.style.right !== '' && table.style.left === '' && Number.isFinite(right) ? Math.max(0, right) : null,
+      bottomAnchored: table.style.top === '',
     };
   };
 
   function resizeTo(table, width, height, start = measure(table)) {
     const view = doc.defaultView;
+    const viewHeight = view.innerHeight || 1e4;
     const maxWidth = Math.min((view.innerWidth || 1e4) - start.left, start.right === null ? Infinity : start.width + start.right);
-    const maxHeight = (view.innerHeight || 1e4) - start.top;
+    const maxHeight = viewHeight - start.top;
     const w = Math.round(Math.max(MIN_SIZE.width, Math.min(width, maxWidth)));
     const h = Math.round(Math.max(MIN_SIZE.height, Math.min(height, maxHeight)));
-    const pinnedTop = `${Math.round(start.top)}px`;
     if (!table.hasAttribute(SIZE_ATTR)) {
-      table.setAttribute(SIZE_ATTR, JSON.stringify({ width: table.style.width, height: table.style.height, right: table.style.right, top: table.style.top, bottom: table.style.bottom, pinnedTop }));
+      table.setAttribute(SIZE_ATTR, JSON.stringify({ width: table.style.width, height: table.style.height, right: table.style.right, bottom: table.style.bottom, lastBottom: table.style.bottom }));
     }
-    table.style.top = pinnedTop;
-    table.style.bottom = 'auto';
     table.style.width = `${w}px`;
     table.style.height = `${h}px`;
     if (start.right !== null) table.style.right = `${Math.max(0, start.right - (w - start.width))}px`;
+    if (start.bottomAnchored) {
+      table.style.bottom = `${Math.max(0, Math.round(viewHeight - start.top - h))}px`;
+      const original = JSON.parse(table.getAttribute(SIZE_ATTR));
+      table.setAttribute(SIZE_ATTR, JSON.stringify({ ...original, lastBottom: table.style.bottom })); // 關掉功能時用它分辨「還是我們寫的」與「遊戲拖過了」
+    }
     fitBox();
     renderInfo();
     renderer?.refit?.();
