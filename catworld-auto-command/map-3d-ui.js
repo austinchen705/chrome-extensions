@@ -22,8 +22,10 @@ function restoreHidden(wrapper) {
 }
 
 // deps：location()＝目前位置 { key, area, room } 或 null（content.js 傳 CatworldMapCollect.currentRoom，伺服器位置與地圖視窗後備都在裡面）、
-// visibleArea()＝地圖視窗現在顯示的區域、alive()＝擴充功能的連線還活著（失效就自己收掉）
-function attach({ doc = document, location, visibleArea, alive = () => true }) {
+// visibleArea()＝地圖視窗現在顯示的區域、alive()＝擴充功能的連線還活著（失效就自己收掉）、
+// players(區域, 房間代號[])＝其他玩家 { 房間鍵: [ID] }、mobs(區域)＝怪物 { 房間鍵: [名稱] }（資料沒變要回同一個物件）、targets()＝巡怪還沒處理的目標房間鍵陣列
+function attach(deps) {
+  const { doc = document, location, visibleArea, alive = () => true } = deps;
   doc.querySelectorAll(`[${MARK}]`).forEach(node => node.remove());
   doc.querySelectorAll(`[${HIDDEN}]`).forEach(restoreHidden);
 
@@ -33,9 +35,13 @@ function attach({ doc = document, location, visibleArea, alive = () => true }) {
   let renderer = null;
   let drawing = false; // 繪製器現在是不是在畫（setVisible 的狀態）
   let loading = false;
-  let container = null, view = null, notice = null, toggle = null;
+  let container = null, view = null, notice = null, toggle = null, info = null;
   let tablePosition = null; // 容器要靠 absolute 疊在 #map_table 上：它是 static 時才改成 relative，記著原本的 inline 值
   let lastSignature = '';
+  let base = { html: '', area: '', version: 0, scene: null }; // 文字地圖解出來的場景底（不含自己、玩家、怪物、目標）
+  let lastMobs = null;
+  let mobsVersion = 0;
+  let hovered = null; // 繪製器回報的滑鼠指著的房間鍵
   let latest = null; // 最新一份場景，載入完 three.js 後補畫
   let timer = 0;
   let pending = 0;
@@ -72,7 +78,11 @@ function attach({ doc = document, location, visibleArea, alive = () => true }) {
     toggle.addEventListener('click', () => { flat = !flat; lastSignature = ''; sync(); });
     // 點 3D 畫面不要讓遊戲輸入框失去游標，事件也不傳給遊戲的視窗
     container.addEventListener('mousedown', event => { event.preventDefault(); event.stopPropagation(); });
-    container.append(view, notice, toggle);
+    info = doc.createElement('div');
+    info.setAttribute(`${MARK}-info`, '');
+    info.style.cssText = 'position:absolute;left:6px;top:6px;max-width:60%;padding:4px 8px;background:rgba(13,17,23,.82);color:#e6edf3;border:1px solid #30363d;border-radius:4px;line-height:1.5;pointer-events:none';
+    info.hidden = true;
+    container.append(view, notice, toggle, info);
     if (tablePosition === null) {
       tablePosition = { changed: false, value: table.style.position };
       if (doc.defaultView.getComputedStyle(table).position === 'static') { table.style.position = 'relative'; tablePosition.changed = true; }
@@ -115,6 +125,7 @@ function attach({ doc = document, location, visibleArea, alive = () => true }) {
     drawing = false;
     try { broken?.dispose(); } catch { /* 已經壞了 */ }
     show(failed);
+    renderInfo();
   }
 
   function apply() {
@@ -135,7 +146,7 @@ function attach({ doc = document, location, visibleArea, alive = () => true }) {
       const render = globalThis.CatworldMap3dRender;
       const THREE = await render.loadThree();
       if (!enabled || !container) return;
-      renderer = render.create(view, THREE);
+      renderer = render.create(view, THREE, { onHover: key => { hovered = key; renderInfo(); } });
       drawing = false;
     } catch (error) {
       if (enabled) fail(error);
@@ -153,22 +164,50 @@ function attach({ doc = document, location, visibleArea, alive = () => true }) {
     const spot = location();
     const area = spot?.area ?? visibleArea();
     const html = area ? doc.getElementById(`m-${area}`)?.innerHTML ?? '' : '';
-    const signature = `${area}\u0000${spot?.key ?? ''}\u0000${html}`;
+    // 文字地圖沒變就沿用上次解出來的底（解析不便宜）；玩家、怪物、目標房間、自己的房間變了才重組場景
+    if (html !== base.html || area !== base.area) {
+      const defaultChar = doc.querySelector('#map_header [data-default-grid]')?.getAttribute('data-default-grid') || undefined;
+      base = { html, area, version: base.version + 1, scene: html ? globalThis.CatworldMap3d.buildScene(html, { area, defaultChar }) : null };
+    }
+    const rooms = base.scene?.rooms ?? [];
+    const known = new Set(rooms.map(room => room.key));
+    const self = spot && known.has(spot.key) ? spot.key : null;
+    const players = rooms.length ? deps.players?.(area, rooms.map(room => room.code)) ?? {} : {};
+    const mobs = rooms.length ? deps.mobs?.(area) ?? {} : {};
+    if (mobs !== lastMobs) { lastMobs = mobs; mobsVersion += 1; }
+    const targets = (rooms.length ? deps.targets?.() ?? [] : []).filter(key => known.has(key));
+    const signature = JSON.stringify([area, self, base.version, players, mobsVersion, targets]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
-    const defaultChar = doc.querySelector('#map_header [data-default-grid]')?.getAttribute('data-default-grid') || undefined;
-    const scene = html ? globalThis.CatworldMap3d.buildScene(html, { area, self: spot?.key ?? null, defaultChar }) : null;
-    if (!scene?.rooms.length) {
+    if (!rooms.length) {
       latest = null;
       show(NO_MAP);
       setDraw(false);
+      renderInfo();
       return;
     }
-    latest = scene;
+    latest = { ...base.scene, self, players, mobs, targets };
     show('');
+    renderInfo();
     if (renderer) apply();
     else loadRenderer();
+  }
+
+  // 左上角的說明：滑過的房間（繪製器回報）有玩家與怪物名單；沒滑過就顯示自己站的房間
+  function renderInfo() {
+    if (!info) return;
+    const key = hovered && latest?.rooms.some(room => room.key === hovered) ? hovered : latest?.self;
+    const room = key ? latest.rooms.find(item => item.key === key) : null;
+    if (!room || flat || failed) { info.hidden = true; return; }
+    const ids = latest.players[key] ?? [];
+    const mobs = (latest.mobs[key] ?? []).map(name => name.replace(/\(.*\)$/, ''));
+    info.replaceChildren(...[
+      `${key === hovered ? '滑過' : '目前所在'}：${room.code}${room.mark ? `（${room.mark}）` : ''}`,
+      ids.length ? `玩家 ${ids.length}：${ids.join('、')}` : '沒有其他玩家',
+      mobs.length ? `怪物：${mobs.join('、')}` : '沒有已知的怪物',
+    ].map(text => Object.assign(doc.createElement('div'), { textContent: text })));
+    info.hidden = false;
   }
 
   // 觀察器變動與定時器都排到這裡，合併成一次重算
@@ -217,6 +256,7 @@ function attach({ doc = document, location, visibleArea, alive = () => true }) {
       stopLoop();
       view.hidden = true;
       notice.hidden = true;
+      info.hidden = true;
       setDraw(false);
       return;
     }
@@ -234,7 +274,9 @@ function attach({ doc = document, location, visibleArea, alive = () => true }) {
     const wrapper = wrapperEl();
     if (wrapper) restoreHidden(wrapper);
     container?.remove();
-    container = view = notice = toggle = null;
+    container = view = notice = toggle = info = null;
+    base = { html: '', area: '', version: 0, scene: null };
+    hovered = null;
     const table = doc.getElementById('map_table');
     if (table && tablePosition?.changed) table.style.position = tablePosition.value;
     tablePosition = null;

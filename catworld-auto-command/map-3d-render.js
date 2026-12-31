@@ -1,5 +1,5 @@
 // 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出方塊世界（石板房間、路、單行道箭頭、標記房間的小房子與標記字、
-// 通往別區的環、固定亂數的樹與石頭、方塊小人）。介面是 create(container, THREE) → { update(scene), setVisible(visible), dispose() }，
+// 通往別區的環、固定亂數的樹與石頭、方塊小人）。介面是 create(container, THREE, { onHover(房間鍵或 null) }) → { update(scene), setVisible(visible), dispose() }，滑鼠指到的房間用 onHover 回報（說明文字由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
 // 不開陰影；最多每秒 30 張；沒有東西在動、視角沒變時不排下一張。
@@ -16,7 +16,7 @@ const FONT = '600 64px "Microsoft JhengHei", "PingFang TC", sans-serif';
 // 只有功能開著、第一次要畫時才載入（不從 CDN 載入，打包在擴充功能裡）
 const loadThree = () => import(chrome.runtime.getURL(THREE_FILE));
 
-function create(container, THREE) {
+function create(container, THREE, options = {}) {
   const doc = container.ownerDocument;
   const win = doc.defaultView;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -34,6 +34,7 @@ function create(container, THREE) {
   scene.add(sun);
 
   const materials = new Map(); // 每個顏色一份的共用材質
+  let pickables = []; // 滑鼠可以指到的房間地板與房子（userData.room＝房間鍵）
   let own = []; // 只屬於這一次建出來的世界的材質與貼圖（環、文字看板），重建時一起釋放
   const material = color => {
     if (!materials.has(color)) materials.set(color, new THREE.MeshLambertMaterial({ color }));
@@ -55,7 +56,7 @@ function create(container, THREE) {
   scene.add(me);
 
   // 文字貼圖（看板）
-  function label(text, color, size) {
+  function label(text, color, size, sink = own) {
     const textCanvas = doc.createElement('canvas');
     const ctx = textCanvas.getContext('2d');
     ctx.font = FONT;
@@ -72,7 +73,7 @@ function create(container, THREE) {
     ctx.fillText(text, width / 2, 44);
     const map = new THREE.CanvasTexture(textCanvas);
     const spriteMaterial = new THREE.SpriteMaterial({ map, depthWrite: false });
-    own.push(map, spriteMaterial);
+    sink.push(map, spriteMaterial);
     const sprite = new THREE.Sprite(spriteMaterial);
     sprite.scale.set(size * width / 84, size, 1);
     return sprite;
@@ -90,6 +91,7 @@ function create(container, THREE) {
   // 依場景描述重建整個世界（區域或地圖畫面變了才呼叫）
   function build(data) {
     disposeWorld();
+    pickables = [];
     world = new THREE.Group();
     const geometries = new Map();
     const geometry = (w, h, d) => {
@@ -114,10 +116,12 @@ function create(container, THREE) {
       used.add(`${room.row},${room.col}`);
       const floor = box(0.86, 0.16, 0.86, room.mark ? '#8a7f6a' : '#9c9488', room.x, 0.08, room.z);
       floor.userData.room = room.key;
+      pickables.push(floor);
       if (room.mark) {
         const house = box(0.56, 0.5, 0.56, '#b5651d', room.x + 0.18, 0.41, room.z - 0.18);
         const roof = box(0.66, 0.12, 0.66, '#7a2e1f', room.x + 0.18, 0.72, room.z - 0.18);
         house.userData.room = roof.userData.room = room.key;
+        pickables.push(house, roof);
         const sign = label(room.mark, ANSI[room.color] ?? '#ffffff', 0.42);
         sign.position.set(room.x + 0.18, 1.02, room.z - 0.18);
         world.add(sign);
@@ -175,8 +179,66 @@ function create(container, THREE) {
     scene.add(world);
   }
 
+  // 玩家、怪物、目標房間：資料變了就整批重建（數量不多）
+  let crowd = null;
+  let crowdOwn = [];
+  const crowdGeometries = new Map();
+  const crowdGeometry = (w, h, d) => {
+    const key = `${w}|${h}|${d}`;
+    if (!crowdGeometries.has(key)) crowdGeometries.set(key, new THREE.BoxGeometry(w, h, d));
+    return crowdGeometries.get(key);
+  };
+  function disposeCrowd() {
+    if (!crowd) return;
+    scene.remove(crowd);
+    crowdOwn.forEach(item => item.dispose());
+    crowdOwn = [];
+    crowd = null;
+  }
+  function figure(x, z, bodyColor, headColor) {
+    const body = new THREE.Mesh(crowdGeometry(0.1, 0.16, 0.08), material(bodyColor));
+    body.position.set(x, 0.24, z);
+    const head = new THREE.Mesh(crowdGeometry(0.09, 0.09, 0.09), material(headColor));
+    head.position.set(x, 0.37, z);
+    crowd.add(body, head);
+  }
+  function buildCrowd(data) {
+    disposeCrowd();
+    crowd = new THREE.Group();
+    const byKey = Object.fromEntries(data.rooms.map(room => [room.key, room]));
+    Object.entries(data.mobs ?? {}).forEach(([key, names]) => {
+      const room = byKey[key];
+      if (room) names.slice(0, 4).forEach((_, i) => figure(room.x - 0.28 + (i % 2) * 0.22, room.z + 0.12 + Math.floor(i / 2) * 0.2, '#c0392b', '#f0c27b'));
+    });
+    Object.entries(data.players ?? {}).forEach(([key, ids]) => {
+      const room = byKey[key];
+      if (!room || !ids.length) return;
+      figure(room.x + 0.26, room.z + 0.22, '#4aa3ff', '#f0d2b0');
+      if (ids.length > 1) {
+        const count = label(`×${ids.length}`, '#9ecbff', 0.22, crowdOwn);
+        count.position.set(room.x + 0.26, 0.58, room.z + 0.22);
+        crowd.add(count);
+      }
+    });
+    const glow = new THREE.MeshBasicMaterial({ color: '#ffb347' }); // 目標房間不受光影響，一直是亮的
+    crowdOwn.push(glow);
+    (data.targets ?? []).forEach(key => {
+      const room = byKey[key];
+      if (!room) return;
+      const slab = new THREE.Mesh(crowdGeometry(1.06, 0.05, 1.06), glow);
+      slab.position.set(room.x, 0.03, room.z);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 4), glow);
+      crowdOwn.push(cone.geometry);
+      cone.rotation.x = Math.PI;
+      cone.position.set(room.x, 1.45, room.z);
+      crowd.add(slab, cone);
+    });
+    scene.add(crowd);
+  }
+
   // ---------- 狀態與視角 ----------
   let layoutKey = '';
+  let crowdKey = '';
   let rooms = {};
   let visible = false;
   let dirty = true;
@@ -248,6 +310,11 @@ function create(container, THREE) {
       rooms = Object.fromEntries(data.rooms.map(room => [room.key, room]));
       build(data);
     }
+    const nextCrowd = JSON.stringify([data.players, data.mobs, data.targets]);
+    if (rebuilt || nextCrowd !== crowdKey) {
+      crowdKey = nextCrowd;
+      buildCrowd(data);
+    }
     const spot = data.self ? rooms[data.self] : null;
     me.visible = Boolean(spot);
     if (spot) {
@@ -274,8 +341,27 @@ function create(container, THREE) {
     drag = { x: event.clientX, y: event.clientY, button: event.button };
     canvas.setPointerCapture?.(event.pointerId);
   });
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  let hoverKey = null;
+  let hoverAt = 0;
+  const hoverTo = key => {
+    if (key === hoverKey) return;
+    hoverKey = key;
+    options.onHover?.(key);
+  };
+  canvas.addEventListener('pointerleave', () => hoverTo(null));
   canvas.addEventListener('pointermove', event => {
-    if (!drag) return;
+    if (!drag) {
+      if (event.timeStamp - hoverAt < 50) return;
+      hoverAt = event.timeStamp;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      hoverTo(ray.intersectObjects(pickables)[0]?.object.userData.room ?? null);
+      return;
+    }
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     drag.x = event.clientX;
     drag.y = event.clientY;
@@ -303,6 +389,8 @@ function create(container, THREE) {
     if (raf) win.cancelAnimationFrame(raf);
     raf = 0;
     disposeWorld();
+    disposeCrowd();
+    crowdGeometries.forEach(item => item.dispose());
     me.traverse(node => node.geometry?.dispose());
     halo.material.dispose();
     materials.forEach(item => item.dispose());

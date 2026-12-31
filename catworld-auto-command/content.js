@@ -2721,12 +2721,40 @@ function initPanel() {
   } catch (error) {
     console.error('[catworld] 裝備列初始化失敗', error);
   }
+  // 3D 地圖的怪物表：第一次要用時才讀（含內建資料的合併不便宜），蒐集資料一改就作廢重讀；同一份資料回傳同一個物件，3D 地圖靠它判斷有沒有變
+  let map3dRows = null; // 合併後的怪物表依區域整理：Map<區域, { 房間鍵: [怪物] }>
+  let map3dLoading = false;
+  let map3dStale = false; // 讀的途中蒐集資料又改了：讀完再讀一次
+  const map3dLoad = () => {
+    if (map3dLoading) return;
+    map3dLoading = true;
+    mapStore().then(store => {
+      const byArea = new Map();
+      CatworldMapCollect.rows(store).forEach(row => {
+        if (!byArea.has(row.area)) byArea.set(row.area, {});
+        byArea.get(row.area)[`${row.area}/${row.room}`] = row.mobs;
+      });
+      map3dRows = byArea;
+    }).catch(() => {}).finally(() => { map3dLoading = false; if (map3dStale) { map3dStale = false; map3dLoad(); } });
+  };
+  const map3dNone = {};
+  const map3dMobsOf = area => {
+    if (!map3dRows) { map3dLoad(); return map3dNone; }
+    return map3dRows.get(area) ?? map3dNone;
+  };
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.mapMonsters && (map3dRows || map3dLoading)) { map3dStale = map3dLoading; if (!map3dLoading) map3dLoad(); }
+  });
   // 3D 地圖：位置與巡怪同一個入口（伺服器位置，伺服器資料關掉時退回地圖視窗上自己那一格）
   try {
     map3d = CatworldMap3dUI.attach({
       location: () => CatworldMapCollect.currentRoom(document),
       visibleArea: () => CatworldMapHuntUI.visibleArea(document),
       alive: () => contextAlive(chrome),
+      // 每間房的其他玩家（房間鍵 → ID；伺服器名單與地圖視窗後備都在 mapPlayers 裡，自己已排除）、怪物（蒐集到的加內建的）、巡怪還沒處理的目標房間
+      players: (area, codes) => Object.fromEntries(codes.map(code => [`${area}/${code}`, mapPlayers(area, code)]).filter(([, ids]) => ids?.length)),
+      mobs: map3dMobsOf,
+      targets: () => hunt?.targetRooms() ?? [],
     });
   } catch (error) {
     console.error('[catworld] 3D 地圖初始化失敗', error);

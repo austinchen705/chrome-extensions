@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { ui, boot: bootPage, waitFor, sleep } = require('../../helpers/game-page');
+const huntWorld = require('../../helpers/map-hunt-world');
 
 const SOURCE = 'catworld-auto-command/gmcp';
 const gmcp = (page, type, data) => page.w.dispatchEvent(new page.w.MessageEvent('message', {
@@ -16,7 +17,8 @@ const PRELOAD = `
 globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], failLoad: false, failCreate: false };
 globalThis.CatworldMap3dRender = {
   loadThree: async () => { __map3d.imports += 1; if (__map3d.failLoad) throw new Error('no three'); return {}; },
-  create: () => {
+  create: (container, THREE, options) => {
+    __map3d.options = options;
     if (__map3d.failCreate) throw new Error('WebGL');
     __map3d.creates += 1;
     return {
@@ -56,7 +58,10 @@ const features = (page, value) => {
   page.store.zapFeatures = value;
   page.changeListeners.forEach(listener => listener({ zapFeatures: { newValue: value } }, 'local'));
 };
-const boot = (initialStore = {}) => bootPage({ preload: PRELOAD, initialStore: { zapFeatures: { map3d: true }, ...initialStore } });
+const info = page => page.w.document.querySelector('[data-catworld-map3d-info]');
+const infoText = page => (info(page).hidden ? '' : [...info(page).children].map(line => line.textContent).join('\n'));
+const BUILTIN = "globalThis.CatworldMapData = [['t', '測試區', 'b', ['內建怪(built in)']], ['t', '測試區', 'c', ['內建怪二(built two)']]];";
+const boot = (initialStore = {}, preload = '') => bootPage({ preload: PRELOAD + preload, initialStore: { zapFeatures: { map3d: true }, ...initialStore } });
 
 ui('3d map: with the switch off (the default) nothing is added, the game map stays as it is and three.js is never imported', async () => {
   const page = await bootPage({ preload: PRELOAD });
@@ -315,5 +320,99 @@ ui('3d map: a container left by an old (orphaned) instance is removed and the ga
     assert.equal(box(page), null);
     assert.equal(wrapper(page).style.visibility, 'visible');
     ui2.destroy();
+  } finally { page.close(); }
+});
+
+ui('3d map: players per room come from the server lists (snapshot, single-room update, area change), without the own ID, and show in the info box', async () => {
+  const page = await boot();
+  try {
+    mapWindow(page);
+    gmcp(page, 'char.id', 'me');
+    located(page, 'a');
+    gmcp(page, 'map.sync', { name: 't', players: { a: ['p1', 'p2'], b: ['me', 'p3'], c: [] } });
+    openMap(page);
+    assert.ok(await waitFor(() => lastScene(page)?.players['t/a']));
+    assert.deepEqual(lastScene(page).players, { 't/a': ['p1', 'p2'], 't/b': ['p3'] });
+    assert.equal(infoText(page), '目前所在：a\n玩家 2：p1、p2\n沒有已知的怪物');
+
+    gmcp(page, 'map.update', { name: 't', code: 'a', players: ['p1'] });
+    gmcp(page, 'map.update', { name: 't', code: 'c', players: ['p4', 'p5', 'p6'] });
+    assert.ok(await waitFor(() => lastScene(page).players['t/c']));
+    assert.deepEqual(lastScene(page).players, { 't/a': ['p1'], 't/b': ['p3'], 't/c': ['p4', 'p5', 'p6'] });
+
+    located(page, 'x', 'u');
+    assert.ok(await waitFor(() => lastScene(page).area === 'u'));
+    assert.deepEqual(lastScene(page).players, {}, 'the old area list does not leak into the new area');
+    gmcp(page, 'map.sync', { name: 'u', players: { y: ['q1'] } });
+    assert.ok(await waitFor(() => lastScene(page).players['u/y']));
+    assert.deepEqual(lastScene(page).players, { 'u/y': ['q1'] });
+    // 回到 t 區：換區時 t 的舊表作廢，在收到新的 map.sync 之前不顯示
+    located(page, 'a');
+    assert.ok(await waitFor(() => lastScene(page).area === 't'));
+    assert.deepEqual(lastScene(page).players, {});
+    gmcp(page, 'map.sync', { name: 't', players: { c: ['p7'] } });
+    assert.ok(await waitFor(() => lastScene(page).players['t/c']));
+    assert.deepEqual(lastScene(page).players, { 't/c': ['p7'] });
+  } finally { page.close(); }
+});
+
+ui('3d map: hovering a room shows its player IDs and mob names, leaving goes back to the room you stand in', async () => {
+  const page = await boot({ mapMonsters: { 't/b': { area: 't', room: 'b', areaName: '測試區', mobs: ['測試怪(test mob)'], seen: 1 } } });
+  try {
+    mapWindow(page);
+    gmcp(page, 'map.sync', { name: 't', players: { c: ['p1', 'p2'] } });
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).options && lastScene(page)?.mobs['t/b']));
+    assert.equal(infoText(page), '目前所在：a\n沒有其他玩家\n沒有已知的怪物');
+    fake(page).options.onHover('t/b');
+    assert.equal(infoText(page), '滑過：b（客）\n沒有其他玩家\n怪物：測試怪');
+    fake(page).options.onHover('t/c');
+    assert.equal(infoText(page), '滑過：c\n玩家 2：p1、p2\n沒有已知的怪物');
+    fake(page).options.onHover(null);
+    assert.equal(infoText(page), '目前所在：a\n沒有其他玩家\n沒有已知的怪物');
+    located(page, 'b');
+    assert.ok(await waitFor(() => /怪物：測試怪/.test(infoText(page))), 'standing in the room shows its mob list without hovering');
+    toggle(page).click();
+    assert.equal(infoText(page), '', 'the box belongs to 3D only');
+  } finally { page.close(); }
+});
+
+ui('3d map: mobs per room merge the collected ones with the built-in ones and follow changes of the collected data', async () => {
+  const page = await boot({ mapMonsters: { 't/b': { area: 't', room: 'b', areaName: '測試區', mobs: ['測試怪(test mob)'], seen: 1 } } }, BUILTIN);
+  try {
+    mapWindow(page);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => lastScene(page)?.mobs['t/c']));
+    assert.deepEqual(lastScene(page).mobs, { 't/b': ['內建怪(built in)', '測試怪(test mob)'], 't/c': ['內建怪二(built two)'] });
+    const value = { 't/a': { area: 't', room: 'a', areaName: '測試區', mobs: ['新怪(new mob)'], seen: 2 } };
+    page.store.mapMonsters = value;
+    page.changeListeners.forEach(listener => listener({ mapMonsters: { newValue: value } }, 'local'));
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    assert.deepEqual(lastScene(page).mobs['t/a'], ['新怪(new mob)']);
+    assert.deepEqual(lastScene(page).mobs['t/b'], ['內建怪(built in)'], 'the built-in ones stay');
+    located(page, 'x', 'u');
+    assert.ok(await waitFor(() => lastScene(page).area === 'u'));
+    assert.deepEqual(lastScene(page).mobs, {}, 'only the shown area');
+  } finally { page.close(); }
+});
+
+ui('3d map: the target rooms of a running hunt are in the scene and cleared when it stops', async () => {
+  const { SCALE, boot: bootHunt, MOB, mobsAt, world, huntText, click } = huntWorld;
+  const page = await bootHunt({ scale: SCALE, preload: PRELOAD, initialStore: { zapFeatures: { map3d: true } } });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntPicks = { t: [MOB] };
+    const game = world(page, { at: 'a' });
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).scenes.length > 0));
+    assert.deepEqual(lastScene(page).targets, [], 'not hunting: nothing is lit');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => lastScene(page).targets.length > 0), 'the target room is lit while hunting');
+    assert.deepEqual(lastScene(page).targets, ['t/c']);
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 4000), huntText(page));
+    assert.equal(game.at, 'c');
+    assert.ok(await waitFor(() => lastScene(page).targets.length === 0), 'cleared once the hunt is over');
   } finally { page.close(); }
 });

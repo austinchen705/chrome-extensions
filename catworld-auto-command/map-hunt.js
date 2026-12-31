@@ -4027,6 +4027,8 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
     return fight.wrong ? { name: fight.name, id: '' }
       : { name: fight.mob.name, id: fight.mob.id };
   };
+  // 3D 地圖標亮用（唯讀）：巡怪進行中還沒處理的目標房間鍵，沒在巡怪時是空陣列
+  const targetRooms = () => (state ? [...state.targets] : []);
   const snapshot = () => ({ on: on(), note, targets: state ? [...state.targets] : [], skipped: state ? state.skipped : [] });
 
   const exportLog = () => logLines.join('\n');
@@ -4034,7 +4036,7 @@ const besiegers = (info, token) => info.monsters.filter(mob => (fighting(mob) &&
   // 別的功能（手動紀錄）寫一行到同一份巡怪紀錄，和巡怪自己的紀錄共用上限
   const recordLine = (event, text) => record('-', event, text);
 
-  return { start, trialRun, stop, on, summary, snapshot, opponent, exportLog, noteSent, noteCommand, recordLine };
+  return { start, trialRun, stop, on, summary, snapshot, targetRooms, opponent, exportLog, noteSent, noteCommand, recordLine };
 }
 
 // 動畫與巡怪共用開戰句型；只接受行首，避免聊天引用造成誤判。
