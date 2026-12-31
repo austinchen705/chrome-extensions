@@ -1242,7 +1242,7 @@ const switchGapMs = () => Math.round(SWITCH_GAP_MS[0] + (SWITCH_GAP_MS[1] - SWIT
 // 巡怪的指令（單一指令或巡怪巨集拆出來的）另外再隔巡怪自己設的隨機間隔，和共用的 commandDelayMs 取較大的
 let huntSettings = CatworldMapHunt.normalizeSettings(undefined);
 // 巡怪紀錄「送出」行的來源；對不到的照原字串
-const SOURCE_LABELS = { hunt: '巡怪', 'hunt-home': '巡怪回家', timer: '定時', random: '隨機', macro: '巨集', user: '巨集', manual: '手動', chat: '聊天回覆', script: '劇本', emote: '表情', alias: '別名', shop: '商人', scholar: '書生', appraise: '去鑑定' };
+const SOURCE_LABELS = { hunt: '巡怪', 'hunt-home': '巡怪回家', timer: '定時', random: '隨機', macro: '巨集', user: '巨集', manual: '手動', chat: '聊天回覆', script: '劇本', emote: '表情', alias: '別名', shop: '商人', scholar: '書生', appraise: '去鑑定', map3d: '3D 地圖' };
 // 觸發規則送的指令（佇列裡的單一指令或觸發巨集拆出來的）；巡怪看 triggerBusy 決定要不要先等觸發做完再走
 const isTriggerEntry = entry => String(entry.run?.owner ?? entry.source).startsWith('trigger:');
 const TRIGGER_SETTLE_MS = 2000; // 觸發最後一個指令送出後，遊戲的結果（像房間換了）還要一點時間才回來
@@ -2755,6 +2755,9 @@ function initPanel() {
       players: (area, codes) => Object.fromEntries(codes.map(code => [`${area}/${code}`, mapPlayers(area, code)]).filter(([, ids]) => ids?.length)),
       mobs: map3dMobsOf,
       targets: () => hunt?.targetRooms() ?? [],
+      // 「走過去」：自動流程在跑就停用（和裝備列自動讀取同一組判斷）；送出走 startMacro，閒置時佇列不送單一指令，巨集在跑才算 active()
+      isBusy: () => huntRunning() || macroRuns.size > 0 || charBusy() || Boolean(captcha) || presenceOpen(),
+      send: command => startMacro(command, 'map3d'),
     });
   } catch (error) {
     console.error('[catworld] 3D 地圖初始化失敗', error);

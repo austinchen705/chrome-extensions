@@ -3,9 +3,10 @@
 // 標記字、顏色與通往別區的標記（class N6 的 <a>，parseArea 把它當空白）另外掃一遍；格子的算法和 parseArea 一致：
 // 一個 <a> 或一個字元佔一格（全形空白也算一格）。
 // 場景描述：{ area, rows, cols, rooms: [{ key, code, row, col, x, z, mark, color, exits }], roads: [{ from, to, oneWay }],
-// portals: [{ row, col, x, z, mark }], self, players, mobs, targets }
+// portals: [{ row, col, x, z, mark }], self, players, mobs, targets, route }
 // x、z 是以整張圖中心為原點的格子座標；mark 是這間房的標記字（沒有標記是空字串）；roads 每一對房間只出現一次，
-// oneWay 為 true 時只能從 from 走到 to；players、mobs、targets 由後面的功能補（房間鍵 → ID 清單、房間鍵 → 怪物名稱清單、目標房間鍵清單）。
+// oneWay 為 true 時只能從 from 走到 to；players、mobs、targets、route 由 map-3d-ui.js 補（房間鍵 → ID 清單、房間鍵 → 怪物名稱清單、
+// 巡怪目標房間鍵清單、點選的房間走過去沿途的房間鍵清單）。
 (() => {
 if (globalThis.CatworldMap3d) return;
 
@@ -97,8 +98,34 @@ function buildScene(html, options = {}) {
     players: {},
     mobs: {},
     targets: [],
+    route: [],
   };
 }
 
-globalThis.CatworldMap3d = { buildScene };
+// 一串方向 → 要送給遊戲的指令：同方向連續合併（e e s → run 2e s）；只有一步就直接送方向，不加 run；沒有步驟回空字串
+function walkCommand(steps) {
+  if (steps.length === 0) return '';
+  if (steps.length === 1) return steps[0];
+  const parts = [];
+  steps.forEach(dir => {
+    const last = parts[parts.length - 1];
+    if (last?.dir === dir) last.n += 1;
+    else parts.push({ dir, n: 1 });
+  });
+  return `run ${parts.map(part => (part.n > 1 ? part.n : '') + part.dir).join(' ')}`;
+}
+
+// 場景裡從 from 走到 to 的路線（和巡怪同一份出口資料、同一個 route）：{ steps, rooms, command }，rooms 是沿途的房間鍵（不含起點）；
+// 起點或終點不在場景裡、或單行道讓路走不通回 null；起點就是終點時 steps、rooms 是空的、command 是空字串
+function routeTo(scene, from, to) {
+  const graph = { rooms: Object.fromEntries(scene.rooms.map(room => [room.key, room])) };
+  const steps = globalThis.CatworldMapRoute.route(graph, from, to);
+  if (!steps) return null;
+  const rooms = [];
+  let at = from;
+  steps.forEach(dir => { at = graph.rooms[at].exits[dir]; rooms.push(at); });
+  return { steps, rooms, command: walkCommand(steps) };
+}
+
+globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand };
 })();

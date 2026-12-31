@@ -38,3 +38,21 @@ test('self must be a room of this area', () => {
   assert.equal(globalThis.CatworldMap3d.buildScene(html, { self: 't/a' }).self, 't/a');
   assert.equal(globalThis.CatworldMap3d.buildScene(html, { self: 'u/a' }).self, null);
 });
+
+test('walkCommand merges same directions in a row, sends one step bare and nothing for no step', () => {
+  const { walkCommand } = globalThis.CatworldMap3d;
+  assert.equal(walkCommand(['s', 's', 'e']), 'run 2s e');
+  assert.equal(walkCommand(['e', 'e', 'e', 'e', 'e']), 'run 5e');
+  assert.equal(walkCommand(['n', 'e', 'n']), 'run n e n');
+  assert.equal(walkCommand(['se']), 'se');
+  assert.equal(walkCommand([]), '');
+});
+
+test('routeTo follows the exits of the scene: rooms on the way without the start, one-way roads respected', () => {
+  const scene = globalThis.CatworldMap3d.buildScene('<a class="H7" id="m-t-a">□</a>─<a class="H7" id="m-t-b">□</a>→<a class="H7" id="m-t-c">□</a>');
+  const { routeTo } = globalThis.CatworldMap3d;
+  assert.deepEqual(routeTo(scene, 't/a', 't/c'), { steps: ['e', 'e'], rooms: ['t/b', 't/c'], command: 'run 2e' });
+  assert.deepEqual(routeTo(scene, 't/a', 't/a'), { steps: [], rooms: [], command: '' });
+  assert.equal(routeTo(scene, 't/c', 't/a'), null);
+  assert.equal(routeTo(scene, 't/a', 't/zzz'), null);
+});

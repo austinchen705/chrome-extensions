@@ -1,5 +1,5 @@
 // 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出方塊世界（石板房間、路、單行道箭頭、標記房間的小房子與標記字、
-// 通往別區的環、固定亂數的樹與石頭、方塊小人）。介面是 create(container, THREE, { onHover(房間鍵或 null) }) → { update(scene), setVisible(visible), dispose() }，滑鼠指到的房間用 onHover 回報（說明文字由 map-3d-ui.js 畫），
+// 通往別區的環、固定亂數的樹與石頭、方塊小人）。介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), dispose() }，滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
 // 不開陰影；最多每秒 30 張；沒有東西在動、視角沒變時不排下一張。
@@ -9,6 +9,7 @@ if (globalThis.CatworldMap3dRender) return;
 const THREE_FILE = 'vendor/three/three.module.min.js';
 const FRAME_MS = 1000 / 30;
 const MOVE_SEC = 0.22;
+const CLICK_PX = 5; // 按下到放開移動不超過這麼多像素才算點一下，再多就是拖曳旋轉或平移
 // ansi.css 的 XTerm 色碼
 const ANSI = { N0: '#666666', N1: '#cd0000', N2: '#00cd00', N3: '#cdcd00', N4: '#0000ee', N5: '#cd00cd', N6: '#00cdcd', N7: '#e5e5e5', H0: '#7f7f7f', H1: '#ff0000', H2: '#00ff00', H3: '#ffff00', H4: '#5c5cff', H5: '#ff00ff', H6: '#00ffff', H7: '#ffffff' };
 const FONT = '600 64px "Microsoft JhengHei", "PingFang TC", sans-serif';
@@ -233,6 +234,15 @@ function create(container, THREE, options = {}) {
       cone.position.set(room.x, 1.45, room.z);
       crowd.add(slab, cone);
     });
+    const trail = new THREE.MeshBasicMaterial({ color: '#4ad1ff' });
+    crowdOwn.push(trail);
+    (data.route ?? []).forEach(key => {
+      const room = byKey[key];
+      if (!room) return;
+      const slab = new THREE.Mesh(crowdGeometry(0.98, 0.04, 0.98), trail);
+      slab.position.set(room.x, 0.025, room.z);
+      crowd.add(slab);
+    });
     scene.add(crowd);
   }
 
@@ -310,7 +320,7 @@ function create(container, THREE, options = {}) {
       rooms = Object.fromEntries(data.rooms.map(room => [room.key, room]));
       build(data);
     }
-    const nextCrowd = JSON.stringify([data.players, data.mobs, data.targets]);
+    const nextCrowd = JSON.stringify([data.players, data.mobs, data.targets, data.route]);
     if (rebuilt || nextCrowd !== crowdKey) {
       crowdKey = nextCrowd;
       buildCrowd(data);
@@ -338,11 +348,19 @@ function create(container, THREE, options = {}) {
   let drag = null;
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('pointerdown', event => {
-    drag = { x: event.clientX, y: event.clientY, button: event.button };
+    drag = { x: event.clientX, y: event.clientY, x0: event.clientX, y0: event.clientY, button: event.button };
     canvas.setPointerCapture?.(event.pointerId);
   });
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
+  // 滑鼠底下的房間鍵（地板或房子），沒有或畫布還沒有大小回 null
+  const pick = event => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.intersectObjects(pickables)[0]?.object.userData.room ?? null;
+  };
   let hoverKey = null;
   let hoverAt = 0;
   const hoverTo = key => {
@@ -355,11 +373,7 @@ function create(container, THREE, options = {}) {
     if (!drag) {
       if (event.timeStamp - hoverAt < 50) return;
       hoverAt = event.timeStamp;
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-      ray.setFromCamera(ndc, camera);
-      hoverTo(ray.intersectObjects(pickables)[0]?.object.userData.room ?? null);
+      hoverTo(pick(event));
       return;
     }
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
@@ -376,7 +390,12 @@ function create(container, THREE, options = {}) {
     invalidate();
   });
   const endDrag = () => { drag = null; };
-  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointerup', event => {
+    const click = drag && drag.button === 0 && Math.hypot(event.clientX - drag.x0, event.clientY - drag.y0) <= CLICK_PX;
+    drag = null;
+    const key = click ? pick(event) : null;
+    if (key) options.onSelect?.(key);
+  });
   canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener('wheel', event => {
     event.preventDefault();

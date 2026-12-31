@@ -416,3 +416,127 @@ ui('3d map: the target rooms of a running hunt are in the scene and cleared when
     assert.ok(await waitFor(() => lastScene(page).targets.length === 0), 'cleared once the hunt is over');
   } finally { page.close(); }
 });
+
+// ---------- 點房間、顯示路線、按「走過去」才送出 ----------
+const panel = page => page.w.document.querySelector('[data-catworld-map3d-route]');
+const go = page => page.w.document.querySelector('[data-catworld-map3d-go]');
+const clear = page => page.w.document.querySelector('[data-catworld-map3d-clear]');
+const panelText = page => (panel(page) && !panel(page).hidden ? panel(page).textContent : '');
+const select = (page, key) => fake(page).options.onSelect(key);
+// 3D 已經畫出來、站在 area t 的 a（或指定的房間）
+async function ready(page, at = 'a') {
+  mapWindow(page);
+  located(page, at);
+  openMap(page);
+  assert.ok(await waitFor(() => fake(page).options && lastScene(page)?.self === `t/${at}`));
+}
+
+ui('3d walk: clicking a room shows the run command and the 走過去 button, and sends nothing', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    select(page, 't/c');
+    assert.match(panelText(page), /c/);
+    assert.match(panelText(page), /run 2e/);
+    assert.equal(go(page).disabled, false);
+    await sleep(500);
+    assert.deepEqual(page.sent, [], 'clicking only selects');
+    assert.deepEqual(lastScene(page).route, ['t/b', 't/c'], 'the route is in the scene for the highlight');
+  } finally { page.close(); }
+});
+
+ui('3d walk: pressing 走過去 sends the run command through the send queue, once', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    select(page, 't/c');
+    go(page).click();
+    assert.ok(await waitFor(() => page.sent.length > 0));
+    await sleep(300);
+    assert.deepEqual(page.sent, ['run 2e']);
+    assert.ok(await waitFor(() => panelText(page) === ''), 'the selection is cleared after sending');
+  } finally { page.close(); }
+});
+
+ui('3d walk: a single step is sent as the bare direction, same directions in a row are merged', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    select(page, 't/b');
+    assert.match(panelText(page), /\be\b/);
+    assert.doesNotMatch(panelText(page), /run/);
+    go(page).click();
+    assert.ok(await waitFor(() => page.sent.length === 1));
+    assert.deepEqual(page.sent, ['e']);
+  } finally { page.close(); }
+});
+
+ui('3d walk: a room that cannot be reached (one-way the other way) says 走不到那裡 in the warning colour, has no button and sends nothing', async () => {
+  const page = await boot();
+  try {
+    await ready(page, 'c');
+    select(page, 't/a');
+    assert.match(panelText(page), /走不到那裡/);
+    assert.equal(go(page), null);
+    assert.equal(panel(page).querySelector('[data-catworld-map3d-warn]').style.color, 'rgb(255, 179, 71)');
+    await sleep(500);
+    assert.deepEqual(page.sent, []);
+    assert.deepEqual(lastScene(page).route ?? [], []);
+  } finally { page.close(); }
+});
+
+ui('3d walk: the room you stand in and an unknown own position have no button either', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    select(page, 't/a');
+    assert.match(panelText(page), /已經在這裡/);
+    assert.equal(go(page), null);
+  } finally { page.close(); }
+  const lost = await boot({ gmcpLocation: false });
+  try {
+    mapWindow(lost, { anchorAt: 'nowhere' });
+    openMap(lost);
+    assert.ok(await waitFor(() => lost.w.__map3d.options));
+    select(lost, 't/c');
+    assert.match(panelText(lost), /不知道你在哪/);
+    assert.equal(go(lost), null);
+    assert.deepEqual(lost.sent, []);
+  } finally { lost.close(); }
+});
+
+ui('3d walk: the clear button drops the selection, a new area drops it too', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    select(page, 't/c');
+    clear(page).click();
+    assert.equal(panelText(page), '');
+    assert.deepEqual(lastScene(page).route ?? [], []);
+    select(page, 't/c');
+    located(page, 'x', 'u');
+    assert.ok(await waitFor(() => lastScene(page).area === 'u'));
+    assert.equal(panelText(page), '');
+  } finally { page.close(); }
+});
+
+ui('3d walk: while the hunt runs the button is disabled and pressing it sends nothing; it works again afterwards', async () => {
+  const { SCALE, boot: bootHunt, MOB, mobsAt, world, huntText, click } = huntWorld;
+  const page = await bootHunt({ scale: SCALE, preload: PRELOAD, initialStore: { zapFeatures: { map3d: true } } });
+  try {
+    page.store.mapMonsters = mobsAt('d');
+    page.store.mapHuntPicks = { t: [MOB] };
+    const game = world(page, { at: 'a' });
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).options && lastScene(page)?.self === 't/a'));
+    select(page, 't/c');
+    assert.equal(go(page).disabled, false, 'idle: the button works');
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => go(page).disabled === true), 'busy: disabled');
+    go(page).click();
+    assert.ok(!game.log.some(command => command.startsWith('run')), 'nothing from the 3D map reaches the game');
+    assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
+    select(page, 't/b');
+    assert.ok(await waitFor(() => go(page).disabled === false), 'enabled again');
+  } finally { page.close(); }
+});
