@@ -95,6 +95,7 @@ const MOVE_NAME_COLORS = {
   打隨棍: ['#ff00ff', '#ff0000', '#e5e5e5'],
   打蛇隨棍: ['#ff00ff', '#00ff00', '#ff0000', '#e5e5e5'], // 技能資料裡的寫法多一個蛇
   對牛彈琴: ['#ff00ff', '#ffffff', '#e5e5e5', '#e5e5e5'], // 悟招訊息裡的『對牛彈琴』：H5、H7、N7、N7
+  冰雪枯枝: ['#ffffff', '#ffffff', '#cdcd00', '#cdcd00'], // 雪山劍法第一招（不會有悟招訊息），照 qskill：H7、H7、N3、N3
 };
 const tierOf = damage => TIERS.find(tier => damage >= tier.min) ?? TIERS.at(-1);
 // 傷害類型欄有時混著一長段說明（「傷勢。\n本來無效的一招…」），只留第一句
