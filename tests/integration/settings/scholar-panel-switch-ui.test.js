@@ -129,3 +129,30 @@ ui('the 3D 地圖 box reads back a saved true', async () => {
     dom.window.close();
   }
 });
+
+ui('the 第一人稱用方向鍵移動 trial box sits next to the 3D 地圖 box, is off by default, saves zapFeatures.map3dKeys and keeps the other switches', async () => {
+  const { dom, doc, store } = await boot({ zapFeatures: { map3d: true } });
+  try {
+    const keys = doc.getElementById('featureMap3dKeys');
+    assert.equal(keys.checked, false);
+    assert.equal(keys.closest('label').previousElementSibling, doc.getElementById('featureMap3d').closest('label'));
+    keys.checked = true;
+    fire(doc, keys);
+    assert.ok(await waitFor(() => store.zapFeatures?.map3dKeys === true));
+    assert.equal(store.zapFeatures.map3d, true);
+    keys.checked = false;
+    fire(doc, keys);
+    assert.ok(await waitFor(() => store.zapFeatures.map3dKeys === false));
+  } finally {
+    dom.window.close();
+  }
+});
+
+ui('the trial box reads back a saved true', async () => {
+  const { dom, doc } = await boot({ zapFeatures: { map3dKeys: true } });
+  try {
+    assert.equal(doc.getElementById('featureMap3dKeys').checked, true);
+  } finally {
+    dom.window.close();
+  }
+});

@@ -2745,6 +2745,8 @@ function initPanel() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.mapMonsters && (map3dRows || map3dLoading)) { map3dStale = map3dLoading; if (!map3dLoading) map3dLoad(); }
   });
+  let map3dKeysOn = false; // zapFeatures.map3dKeys：第一人稱用方向鍵移動（試用）
+  const map3dBusy = () => huntRunning() || macroRuns.size > 0 || charBusy() || Boolean(captcha) || presenceOpen();
   // 3D 地圖：位置與巡怪同一個入口（伺服器位置，伺服器資料關掉時退回地圖視窗上自己那一格）
   try {
     map3d = CatworldMap3dUI.attach({
@@ -2756,8 +2758,11 @@ function initPanel() {
       mobs: map3dMobsOf,
       targets: () => hunt?.targetRooms() ?? [],
       // 「走過去」：自動流程在跑就停用（和裝備列自動讀取同一組判斷）；送出走 startMacro，閒置時佇列不送單一指令，巨集在跑才算 active()
-      isBusy: () => huntRunning() || macroRuns.size > 0 || charBusy() || Boolean(captcha) || presenceOpen(),
+      isBusy: map3dBusy,
       send: command => startMacro(command, 'map3d'),
+      // 第一人稱的方向鍵（試用，設定頁勾了才有）：有出口的方向走一步，走法和「走過去」一樣；自動流程在跑就不送
+      keysOn: () => map3dKeysOn,
+      step: ({ direction }) => (!map3dBusy() ? startMacro(direction, 'map3d') : false),
     });
   } catch (error) {
     console.error('[catworld] 3D 地圖初始化失敗', error);
@@ -2769,6 +2774,7 @@ function initPanel() {
     riddleUI?.setEnabled(features?.riddles === true);
     mentorUI?.setEnabled(features?.masters === true);
     map3d?.setEnabled(features?.map3d === true);
+    map3dKeysOn = features?.map3dKeys === true;
     whisperBlock?.setEnabled(features?.whisper !== false);
     // 書生助手那一列：缺值＝顯示；藏起來時助手開著就一起關掉（和按鈕的關閉同一條路），免得看不見卻還在跑
     const scholarShown = features?.scholar !== false;

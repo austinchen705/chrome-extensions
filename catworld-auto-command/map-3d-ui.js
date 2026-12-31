@@ -13,6 +13,8 @@ const REFRESH_MS = 400; // 站著不動、地圖也沒變時什麼都不做；�
 const WARN = '#ffb347';
 const SIZE_ATTR = 'data-catworld-map3d-size'; // 調整大小前 #map_table 原本的 inline width、height、right（JSON），關掉功能時只還原這三個，遊戲自己搬動視窗寫的 top 等不動
 const PREF_KEY = 'map3dView'; // { mode: 'over' | 'first', width, height }：上次選的視角與視窗大小（各裝置自己的版面偏好，不進設定備份）
+const KEY_NOTE_MS = 1800; // 「這個方向沒有路」顯示多久
+const STEP_WAIT_MS = 1500; // 送出一步之後，等伺服器回報新位置的最長時間；這段期間再按 ↑ ↓ 不重複送（同一個房間的出口會再送同一步）
 const MIN_SIZE = { width: 300, height: 220 };
 // 八個方向（順時針）與面向：dx、dz 是格子座標的單位向量（北是 z 變小），yaw 是 three.js 相機朝向該方向的 Y 軸旋轉
 const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
@@ -43,7 +45,8 @@ function restoreSize(table) {
 // visibleArea()＝地圖視窗現在顯示的區域、alive()＝擴充功能的連線還活著（失效就自己收掉）、
 // players(區域, 房間代號[])＝其他玩家 { 房間鍵: [ID] }、mobs(區域)＝怪物 { 房間鍵: [名稱] }（資料沒變要回同一個物件）、targets()＝巡怪還沒處理的目標房間鍵陣列、
 // isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）、
-// step({ forward, facing })＝第一人稱按 ↑（forward 為 true）或 ↓ 時呼叫，facing 是目前面向的方向（本身沒做任何事，給之後送移動指令用）
+// keysOn()＝設定頁「第一人稱用方向鍵移動（試用）」有沒有勾、step({ forward, facing, direction })＝第一人稱按 ↑（forward 為 true）或 ↓ 且那個方向（direction）有出口時呼叫，
+// 由呼叫端決定送不送（忙碌時不送，回 false）；送出後位置要等伺服器回報才會動，這裡不先動小人
 function attach(deps) {
   const { doc = document, location, visibleArea, alive = () => true } = deps;
   doc.querySelectorAll(`[${MARK}]`).forEach(node => node.remove());
@@ -57,12 +60,14 @@ function attach(deps) {
   let renderer = null;
   let drawing = false; // 繪製器現在是不是在畫（setVisible 的狀態）
   let loading = false;
-  let container = null, view = null, notice = null, toggle = null, info = null, routeBox = null, modeButton = null, compass = null, handle = null;
+  let container = null, view = null, notice = null, toggle = null, info = null, routeBox = null, modeButton = null, compass = null, handle = null, keyNote = null;
   let pref = { mode: 'over', width: null, height: null };
   let prefLoaded = false;
   let facing = 's'; // 第一人稱面向的方向（繪製器只照這個播動畫）
   let compassYaw = yawOf('s'); // 羅盤用的累計角度（不繞回來，轉一格就轉 45°，不會倒轉一大圈）
   let lastSelf = null;
+  let stepSent = null; // { from, until }：剛送出的一步，位置還沒更新
+  let keyNoteTimer = 0;
   let tablePosition = null; // 容器要靠 absolute 疊在 #map_table 上：它是 static 時才改成 relative，記著原本的 inline 值
   let lastSignature = '';
   let base = { html: '', area: '', version: 0, scene: null }; // 文字地圖解出來的場景底（不含自己、玩家、怪物、目標）
@@ -119,6 +124,10 @@ function attach(deps) {
       if (pref.mode === 'first') container.focus({ preventScroll: true });
     });
     container.addEventListener('keydown', onKey);
+    keyNote = doc.createElement('div');
+    keyNote.setAttribute(`${MARK}-keynote`, '');
+    keyNote.style.cssText = `position:absolute;left:12px;right:12px;top:30%;text-align:center;color:${WARN};text-shadow:0 0 6px #000;font-size:16px;pointer-events:none`;
+    keyNote.hidden = true;
     compass = doc.createElement('div');
     compass.setAttribute(`${MARK}-compass`, '');
     compass.style.cssText = 'position:absolute;right:8px;bottom:8px;width:92px;height:92px;border-radius:50%;background:rgba(13,17,23,.82);pointer-events:none;font:600 13px sans-serif';
@@ -138,7 +147,7 @@ function attach(deps) {
     routeBox.setAttribute(`${MARK}-route`, '');
     routeBox.style.cssText = 'position:absolute;left:6px;bottom:6px;max-width:60%;padding:4px 8px;background:rgba(13,17,23,.88);color:#e6edf3;border:1px solid #30363d;border-radius:4px;line-height:1.6';
     routeBox.hidden = true;
-    container.append(view, notice, toggle, modeButton, info, routeBox, compass);
+    container.append(view, notice, toggle, modeButton, info, routeBox, compass, keyNote);
     handle = doc.createElement('div');
     handle.setAttribute(`${MARK}-handle`, '');
     handle.title = '拖曳調整地圖視窗的大小';
@@ -310,10 +319,27 @@ function attach(deps) {
     const at = ORDER.indexOf(facing);
     if (event.key === 'ArrowLeft') face(ORDER[(at + 7) % 8]);
     else if (event.key === 'ArrowRight') face(ORDER[(at + 1) % 8]);
-    else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') deps.step?.({ forward: event.key === 'ArrowUp', facing });
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') walkByKey(event.key === 'ArrowUp');
     else return;
     event.preventDefault();
     event.stopPropagation();
+  }
+
+  // ↑ 往面向的出口走、↓ 往後退：試用勾了、那個方向有出口才呼叫 deps.step；沒有出口提示一下
+  function walkByKey(forward) {
+    if (!deps.keysOn?.()) return;
+    const here = latest?.self ? latest.rooms.find(room => room.key === latest.self) : null;
+    if (!here) return;
+    if (stepSent && stepSent.from === latest.self && Date.now() < stepSent.until) return;
+    const direction = forward ? facing : ORDER[(ORDER.indexOf(facing) + 4) % 8];
+    if (!here.exits[direction]) {
+      keyNote.textContent = '這個方向沒有路';
+      keyNote.hidden = false;
+      clearTimeout(keyNoteTimer);
+      keyNoteTimer = setTimeout(() => { if (keyNote) keyNote.hidden = true; }, KEY_NOTE_MS);
+      return;
+    }
+    if (deps.step?.({ forward, facing, direction }) !== false) stepSent = { from: latest.self, until: Date.now() + STEP_WAIT_MS };
   }
 
   function savePref() {
@@ -528,6 +554,7 @@ function attach(deps) {
       info.hidden = true;
       routeBox.hidden = true;
       compass.hidden = true;
+      keyNote.hidden = true;
       setDraw(false);
       return;
     }
@@ -547,7 +574,9 @@ function attach(deps) {
     endResize?.();
     container?.remove();
     handle?.remove();
-    container = view = notice = toggle = info = routeBox = modeButton = compass = handle = null;
+    clearTimeout(keyNoteTimer);
+    stepSent = null;
+    container = view = notice = toggle = info = routeBox = modeButton = compass = handle = keyNote = null;
     lastSelf = null;
     selected = null;
     walk = null;

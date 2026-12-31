@@ -734,3 +734,143 @@ ui('resize: a window the game had not sized and a bad saved size are left alone'
     assert.equal(table.hasAttribute('data-catworld-map3d-size'), false);
   } finally { page.close(); }
 });
+
+// ---------- 第一人稱用方向鍵移動（試用）：zapFeatures.map3dKeys ----------
+const keysOn = { map3d: true, map3dKeys: true };
+const keyNote = page => page.w.document.querySelector('[data-catworld-map3d-keynote]');
+const container3d = page => page.w.document.querySelector('[data-catworld-map3d]');
+// 第一人稱、焦點在 3D 視窗、面向東（初始面向南，← 兩次：南 → 東南 → 東）
+async function walker(page, at = 'a') {
+  await firstPerson(page, at);
+  container3d(page).dispatchEvent(new page.w.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  key(page, container3d(page), 'ArrowLeft');
+  key(page, container3d(page), 'ArrowLeft');
+  assert.equal(compass(page).dataset.facing, 'e');
+}
+// 「真的有送」的對照：站在 a 面向東按 ↑ 送出 e；之後 located 到 b，讓後面的按鍵不被「等位置更新」擋住
+async function proveSending(page) {
+  key(page, container3d(page), 'ArrowUp');
+  assert.ok(await waitFor(() => page.sent.length === 1), 'the control press sends');
+  assert.deepEqual(page.sent, ['e']);
+  located(page, 'b');
+  assert.ok(await waitFor(() => lastScene(page).self === 't/b'));
+  await sleep(100);
+}
+
+ui('arrow keys: with the trial on, in first person with focus in the 3D window, up sends the direction you face once and does not move the figure by itself', async () => {
+  const page = await boot({ zapFeatures: keysOn });
+  try {
+    await walker(page);
+    assert.equal(key(page, container3d(page), 'ArrowUp').defaultPrevented, true);
+    assert.ok(await waitFor(() => page.sent.length > 0));
+    key(page, container3d(page), 'ArrowUp'); // 位置還沒更新就再按：不重複送
+    await sleep(400);
+    assert.deepEqual(page.sent, ['e']);
+    assert.equal(lastScene(page).self, 't/a', 'the move only shows when the server reports the new room');
+    assert.equal(compass(page).dataset.facing, 'e');
+  } finally { page.close(); }
+});
+
+ui('arrow keys: down sends the opposite direction, and a press after the server reported the move goes through again', async () => {
+  const page = await boot({ zapFeatures: keysOn });
+  try {
+    await walker(page);
+    await proveSending(page); // 在 b，面向東（走過來）
+    key(page, container3d(page), 'ArrowDown');
+    assert.ok(await waitFor(() => page.sent.length === 2));
+    assert.deepEqual(page.sent, ['e', 'w']);
+  } finally { page.close(); }
+});
+
+ui('arrow keys: with the trial off up and down send nothing, and the box can be switched on and off while the page is open', async () => {
+  const page = await boot({ zapFeatures: { map3d: true } });
+  try {
+    await walker(page);
+    key(page, container3d(page), 'ArrowUp');
+    await sleep(400);
+    assert.deepEqual(page.sent, [], 'trial off');
+    assert.equal(keyNote(page).hidden, true, 'and no message either');
+    features(page, keysOn);
+    await proveSending(page);
+    features(page, { map3d: true });
+    key(page, container3d(page), 'ArrowUp');
+    key(page, container3d(page), 'ArrowDown');
+    await sleep(400);
+    assert.deepEqual(page.sent, ['e'], 'switched off again: nothing more');
+  } finally { page.close(); }
+});
+
+ui('arrow keys: focus in the game input leaves the keys to the game', async () => {
+  const page = await boot({ zapFeatures: keysOn });
+  try {
+    await walker(page);
+    await proveSending(page);
+    const input = page.w.document.getElementById('input');
+    input.focus();
+    assert.equal(key(page, input, 'ArrowUp').defaultPrevented, false);
+    assert.equal(key(page, input, 'ArrowDown').defaultPrevented, false);
+    await sleep(400);
+    assert.deepEqual(page.sent, ['e']);
+  } finally { page.close(); }
+});
+
+ui('arrow keys: a direction without an exit says 這個方向沒有路 in the warning colour, briefly, and sends nothing', async () => {
+  const page = await boot({ zapFeatures: keysOn });
+  try {
+    await walker(page);
+    await proveSending(page); // 在 b
+    located(page, 'c'); // c 沒有任何出口
+    assert.ok(await waitFor(() => lastScene(page).self === 't/c'));
+    key(page, container3d(page), 'ArrowUp');
+    assert.equal(keyNote(page).hidden, false);
+    assert.match(keyNote(page).textContent, /這個方向沒有路/);
+    assert.equal(keyNote(page).style.color, 'rgb(255, 179, 71)');
+    key(page, container3d(page), 'ArrowDown');
+    await sleep(400);
+    assert.deepEqual(page.sent, ['e']);
+    assert.ok(await waitFor(() => keyNote(page).hidden === true, 4000), 'the message goes away by itself');
+  } finally { page.close(); }
+});
+
+ui('arrow keys: left and right only turn, even with the trial on', async () => {
+  const page = await boot({ zapFeatures: keysOn });
+  try {
+    await walker(page);
+    await proveSending(page);
+    key(page, container3d(page), 'ArrowRight');
+    key(page, container3d(page), 'ArrowLeft');
+    key(page, container3d(page), 'ArrowLeft');
+    await sleep(400);
+    assert.deepEqual(page.sent, ['e']);
+  } finally { page.close(); }
+});
+
+ui('arrow keys: overhead never sends, even with the trial on', async () => {
+  const page = await boot({ zapFeatures: keysOn });
+  try {
+    await walker(page);
+    await proveSending(page);
+    modeButton(page).click(); // 俯視
+    key(page, container3d(page), 'ArrowUp');
+    key(page, container3d(page), 'ArrowDown');
+    await sleep(400);
+    assert.deepEqual(page.sent, ['e']);
+  } finally { page.close(); }
+});
+
+ui('arrow keys: while the character is busy (status 忙碌) up and down send nothing, and work again afterwards', async () => {
+  const page = await boot({ zapFeatures: keysOn });
+  try {
+    await walker(page);
+    await proveSending(page); // 在 b，面向東
+    // 狀態欄寫「忙碌」就是 charBusy()；用它而不用真人驗證視窗，因為視窗開著時送出佇列本來就不送，測不出 3D 這一層有沒有擋
+    const status = page.w.document.body.appendChild(Object.assign(page.w.document.createElement('div'), { id: 'status', textContent: '忙碌' }));
+    key(page, container3d(page), 'ArrowUp');
+    await sleep(400);
+    assert.deepEqual(page.sent, ['e'], 'busy: nothing');
+    status.textContent = '正常';
+    key(page, container3d(page), 'ArrowUp');
+    assert.ok(await waitFor(() => page.sent.length === 2), 'idle again');
+    assert.deepEqual(page.sent, ['e', 'e']);
+  } finally { page.close(); }
+});
