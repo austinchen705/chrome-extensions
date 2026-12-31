@@ -294,3 +294,10 @@ test('look: an inventory (i) printed after the room is not read as people or mon
   assert.deepEqual(info.monsters.map(mob => mob.id), ['red pupil']);
   assert.deepEqual([...info.exits].sort(), ['e', 'n']);
 });
+
+test('parseLook turns the compound up and down exits into their short commands and keeps the plain ones', () => {
+  const exits = text => P.parseLook(text).exits;
+  assert.deepEqual(exits('這裡明顯的出口是 north、northup 和 down。\n'), ['n', 'nu', 'd']);
+  assert.deepEqual(exits('這裡明顯的出口是 southdown、eastup、westdown、up 和 southup。\n'), ['sd', 'eu', 'wd', 'u', 'su']);
+  assert.deepEqual(exits('這裡唯一的出口是 northdown。\n'), ['nd']);
+});

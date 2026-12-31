@@ -58,7 +58,8 @@ function restoreSize(table) {
 // visibleArea()＝地圖視窗現在顯示的區域、alive()＝擴充功能的連線還活著（失效就自己收掉）、
 // players(區域, 房間代號[])＝其他玩家 { 房間鍵: [ID] }、mobs(區域)＝怪物 { 房間鍵: [名稱] }（資料沒變要回同一個物件）、targets()＝巡怪還沒處理的目標房間鍵陣列、
 // isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）、
-// keysOn()＝設定頁「第一人稱用方向鍵移動（試用）」有沒有勾、step({ forward, facing, direction })＝第一人稱按 ↑（forward 為 true）或 ↓ 且那個方向（direction）有出口時呼叫，
+// exits(區域)＝走進房間時記下的出口 { 房間鍵: [出口指令…] }（只有出口行有上下樓的房間；資料沒變要回同一個物件）、
+// keysOn()＝設定頁「第一人稱用方向鍵移動（試用）」有沒有勾、step({ forward, facing, direction, command })＝第一人稱按 ↑（forward 為 true）或 ↓ 且那個方向（direction）有出口時呼叫（command＝實際要送的指令，記下的出口是上下樓時和 direction 不同），
 // 由呼叫端決定送不送（忙碌時不送，回 false）；送出後位置要等伺服器回報才會動，這裡不先動小人
 function attach(deps) {
   const { doc = document, location, visibleArea, alive = () => true } = deps;
@@ -84,6 +85,9 @@ function attach(deps) {
   let keyNoteTimer = 0;
   let lastSignature = '';
   let base = { html: '', area: '', version: 0, scene: null }; // 文字地圖解出來的場景底（不含自己、玩家、怪物、目標）
+  let lastExits = null;
+  let exitsVersion = 0;
+  let leveled = { key: '', scene: null }; // base.scene 加上記下來的上下樓出口（withExits），底或出口表變了才重做
   let lastMobs = null;
   let mobsVersion = 0;
   let selected = null; // 點選的房間鍵
@@ -149,6 +153,13 @@ function attach(deps) {
     compass.style.cssText = 'position:absolute;right:8px;bottom:8px;width:92px;height:92px;border-radius:50%;background:rgba(13,17,23,.82);pointer-events:none;font:600 13px sans-serif';
     compass.hidden = true;
     compass.append(Object.assign(doc.createElement('div'), { textContent: '▲', style: 'position:absolute;left:0;right:0;top:1px;text-align:center;color:#f2cc60;font-size:11px;line-height:1' }));
+    // 上／下：羅盤中央的兩格，不跟著轉；房間有任何往上（往下）的出口就是綠色
+    [['up', '上', -12], ['down', '下', 12]].forEach(([level, text, x]) => {
+      const cell = Object.assign(doc.createElement('div'), { textContent: text });
+      cell.setAttribute(`${MARK}-level`, level);
+      cell.style.cssText = `position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) translate(${x}px,0);font-size:12px`;
+      compass.append(cell);
+    });
     ORDER.forEach(dir => {
       const label = Object.assign(doc.createElement('div'), { textContent: dir.toUpperCase() });
       label.setAttribute(`${MARK}-dir`, dir);
@@ -264,7 +275,12 @@ function attach(deps) {
       const defaultChar = doc.querySelector('#map_header [data-default-grid]')?.getAttribute('data-default-grid') || undefined;
       base = { html, area, version: base.version + 1, scene: html ? globalThis.CatworldMap3d.buildScene(html, { area, defaultChar }) : null };
     }
-    const rooms = base.scene?.rooms ?? [];
+    const exitTable = base.scene ? deps.exits?.(area) ?? {} : {};
+    if (exitTable !== lastExits) { lastExits = exitTable; exitsVersion += 1; }
+    const leveledKey = `${base.version}:${exitsVersion}`;
+    if (base.scene && leveled.key !== leveledKey) leveled = { key: leveledKey, scene: globalThis.CatworldMap3d.withExits(base.scene, exitTable) };
+    const scene = base.scene ? leveled.scene : null;
+    const rooms = scene?.rooms ?? [];
     const known = new Set(rooms.map(room => room.key));
     const self = spot && known.has(spot.key) ? spot.key : null;
     const players = rooms.length ? deps.players?.(area, rooms.map(room => room.code)) ?? {} : {};
@@ -273,16 +289,16 @@ function attach(deps) {
     const targets = (rooms.length ? deps.targets?.() ?? [] : []).filter(key => known.has(key));
     // 走到相鄰的房間時，面向轉到走的方向（沒有出口對得上，像被傳送，就維持原本的面向）
     if (self !== lastSelf) {
-      const from = lastSelf && base.scene?.rooms.find(room => room.key === lastSelf);
+      const from = lastSelf && scene?.rooms.find(room => room.key === lastSelf);
       const moved = from && self ? Object.entries(from.exits).find(([, to]) => to === self)?.[0] : null;
       if (moved) face(moved);
       lastSelf = self;
     }
     if (selected && !known.has(selected)) selected = null;
-    const route = selected && self ? globalThis.CatworldMap3d.routeTo(base.scene, self, selected) : null;
+    const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, players, mobsVersion, targets, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, players, mobsVersion, targets, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -296,7 +312,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...base.scene, self, players, mobs, targets, route: route?.rooms ?? [] };
+    latest = { ...scene, self, players, mobs, targets, route: route?.rooms ?? [] };
     show('');
     renderInfo();
     renderRoute();
@@ -319,6 +335,12 @@ function attach(deps) {
     const here = latest?.self ? latest.rooms.find(room => room.key === latest.self) : null;
     compass.hidden = pref.mode !== 'first' || flat || failed !== '' || !latest;
     compass.dataset.facing = facing;
+    [['up', true], ['down', false]].forEach(([level, up]) => {
+      const cell = compass.querySelector(`[${MARK}-level="${level}"]`);
+      const open = Boolean(here?.updown?.some(item => item.up === up));
+      cell.dataset.open = String(open);
+      cell.style.color = open ? '#7bd88f' : '#484f58';
+    });
     const cos = Math.cos(compassYaw), sin = Math.sin(compassYaw);
     compass.querySelectorAll(`[${MARK}-dir]`).forEach(label => {
       const dir = label.getAttribute(`${MARK}-dir`);
@@ -351,14 +373,16 @@ function attach(deps) {
     if (!here) return;
     if (stepSent && stepSent.from === latest.self && Date.now() < stepSent.until) return;
     const direction = forward ? facing : ORDER[(ORDER.indexOf(facing) + 4) % 8];
-    if (!here.exits[direction]) {
+    // 地圖上沒畫、但記下來有帶這個方向的上下樓（northup 這類）也算有路
+    if (!here.exits[direction] && !here.updown.some(item => item.dir === direction)) {
       keyNote.textContent = '這個方向沒有路';
       keyNote.hidden = false;
       clearTimeout(keyNoteTimer);
       keyNoteTimer = setTimeout(() => { if (keyNote) keyNote.hidden = true; }, KEY_NOTE_MS);
       return;
     }
-    if (deps.step?.({ forward, facing, direction }) !== false) stepSent = { from: latest.self, until: Date.now() + STEP_WAIT_MS };
+    const command = globalThis.CatworldMap3d.stepCommand(here, direction); // 記下的出口是 northup 就送 nu，沒有記錄照舊
+    if (deps.step?.({ forward, facing, direction, command }) !== false) stepSent = { from: latest.self, until: Date.now() + STEP_WAIT_MS };
   }
 
   function savePref() {
@@ -512,7 +536,7 @@ function attach(deps) {
   function walkNow() {
     if (deps.isBusy?.()) { updateGo(); return; }
     const key = location()?.key; // 按下的當下再讀一次位置，不用上次重算時的
-    const route = key && selected && base.scene?.rooms.some(room => room.key === key) ? globalThis.CatworldMap3d.routeTo(base.scene, key, selected) : null;
+    const route = key && selected && leveled.scene?.rooms.some(room => room.key === key) ? globalThis.CatworldMap3d.routeTo(leveled.scene, key, selected) : null;
     if (!route?.command || deps.send?.(route.command) === false) return;
     selected = null;
     refresh(true);
@@ -619,6 +643,7 @@ function attach(deps) {
     base = { html: '', area: '', version: 0, scene: null };
     hovered = null;
     infoOpen = false;
+    leveled = { key: '', scene: null };
     const table = doc.getElementById('map_table');
     if (table) restoreSize(table);
     if (table) restorePosition(table);

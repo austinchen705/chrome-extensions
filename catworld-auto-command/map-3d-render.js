@@ -135,6 +135,28 @@ function create(container, THREE, options = {}) {
         world.add(sign);
       }
     });
+    // 上下樓（出口行記下來的 up、down、帶方向的 northup 等）：往上是房間上的石階（單純的 up 是木梯），往下是地板的洞加往下的階梯；
+    // 帶方向的畫在房間那一側、朝那個方向，單純的上下畫在房間左上角
+    data.rooms.forEach(room => (room.updown ?? []).forEach(item => {
+      const [dx, dz] = item.dir ? DIRS[item.dir] : [0, -1];
+      const length = Math.hypot(dx, dz);
+      const ux = dx / length, uz = dz / length;
+      const cx = item.dir ? room.x + ux * 0.27 : room.x - 0.24, cz = item.dir ? room.z + uz * 0.27 : room.z - 0.2;
+      const yaw = Math.atan2(ux, uz);
+      const part = (width, height, depth, color, along, y) => {
+        const mesh = box(width, height, depth, color, cx + ux * along, y, cz + uz * along);
+        mesh.rotation.y = yaw;
+        mesh.userData.room = room.key;
+        pickables.push(mesh);
+      };
+      if (item.up) {
+        const color = item.dir ? '#b3a88f' : '#8b5a2b';
+        for (let i = 0; i < 4; i += 1) part(0.3, 0.06 * (i + 1), 0.1, color, (i - 1.5) * 0.1, 0.16 + 0.03 * (i + 1));
+      } else {
+        part(0.34, 0.012, 0.34, '#120f0b', 0, 0.166);
+        [['#4a4338', 0.3], ['#322d25', 0.22], ['#1d1a15', 0.14]].forEach(([color, width], i) => part(width, 0.012, 0.09, color, (i - 1) * 0.1, 0.173 + 0.0 * i));
+      }
+    }));
     data.roads.forEach(({ from, to, oneWay }) => {
       const a = byKey[from], b = byKey[to];
       if (!a || !b) return;

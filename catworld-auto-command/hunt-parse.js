@@ -247,5 +247,5 @@ function parseIds(text) {
   });
 }
 
-globalThis.CatworldHuntParse = { ROOM_TITLE, parseTime, parseFinger, parseLook, parseLoad, parseInventory, parseIds, quantityOf, stripCount, parseAliases, judgeAlias, suggestAliases, parseBuffs };
+globalThis.CatworldHuntParse = { ROOM_TITLE, parseExits, parseTime, parseFinger, parseLook, parseLoad, parseInventory, parseIds, quantityOf, stripCount, parseAliases, judgeAlias, suggestAliases, parseBuffs };
 })();

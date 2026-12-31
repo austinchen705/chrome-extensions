@@ -56,3 +56,39 @@ test('routeTo follows the exits of the scene: rooms on the way without the start
   assert.equal(routeTo(scene, 't/c', 't/a'), null);
   assert.equal(routeTo(scene, 't/a', 't/zzz'), null);
 });
+
+test('upDownOf reads short and full up and down exits, with or without a compass direction', () => {
+  const { upDownOf } = globalThis.CatworldMap3d;
+  assert.deepEqual(upDownOf('u'), { cmd: 'u', dir: null, up: true });
+  assert.deepEqual(upDownOf('d'), { cmd: 'd', dir: null, up: false });
+  assert.deepEqual(upDownOf('nu'), { cmd: 'nu', dir: 'n', up: true });
+  assert.deepEqual(upDownOf('sd'), { cmd: 'sd', dir: 's', up: false });
+  assert.deepEqual(upDownOf('nwu'), { cmd: 'nwu', dir: 'nw', up: true });
+  assert.deepEqual(upDownOf('northup'), { cmd: 'northup', dir: 'n', up: true });
+  assert.deepEqual(upDownOf('southeastdown'), { cmd: 'southeastdown', dir: 'se', up: false });
+  assert.deepEqual(upDownOf('up'), { cmd: 'up', dir: null, up: true });
+  for (const plain of ['n', 'ne', 'e', 'out', 'enter', 'ud', '', 'nn']) assert.equal(upDownOf(plain), null, plain);
+});
+
+test('stepCommand swaps a grid direction for the recorded compound exit only when the room has no plain exit that way', () => {
+  const { buildScene, stepCommand, routeTo } = globalThis.CatworldMap3d;
+  const html = '<a class="H7" id="m-t-a">□</a>─<a class="H7" id="m-t-b">□</a>─<a class="H7" id="m-t-c">□</a>';
+  const scene = exits => buildScene(html, { exits });
+  const roomA = sc => sc.rooms.find(room => room.key === 't/a');
+  assert.equal(stepCommand(roomA(scene({})), 'e'), 'e', 'no record');
+  assert.equal(stepCommand(roomA(scene({ 't/a': ['eu'] })), 'e'), 'eu');
+  assert.equal(stepCommand(roomA(scene({ 't/a': ['east', 'eastup'] })), 'e'), 'e', 'a plain exit is there too (full name)');
+  assert.equal(stepCommand(roomA(scene({ 't/a': ['e', 'eu'] })), 'e'), 'e');
+  assert.equal(stepCommand(roomA(scene({ 't/a': ['eastup'] })), 'e'), 'eastup', 'the recorded spelling is what gets sent');
+  assert.equal(stepCommand(roomA(scene({ 't/a': ['nu'] })), 'e'), 'e', 'another direction');
+  assert.deepEqual(routeTo(scene({ 't/a': ['eu'], 't/b': ['wd', 'e'] }), 't/a', 't/c'), { steps: ['eu', 'e'], rooms: ['t/b', 't/c'], command: 'run eu e' });
+  assert.equal(routeTo(scene({ 't/a': ['eu'] }), 't/a', 't/b').command, 'eu');
+});
+
+test('a scene room carries its recorded exits as up and down entries and null when nothing is recorded', () => {
+  const scene = globalThis.CatworldMap3d.buildScene('<a class="H7" id="m-t-a">□</a>─<a class="H7" id="m-t-b">□</a>', { exits: { 't/a': ['e', 'nu', 'd'] } });
+  assert.deepEqual(scene.rooms[0].updown, [{ cmd: 'nu', dir: 'n', up: true }, { cmd: 'd', dir: null, up: false }]);
+  assert.deepEqual(scene.rooms[0].recorded, ['e', 'nu', 'd']);
+  assert.deepEqual(scene.rooms[1].updown, []);
+  assert.equal(scene.rooms[1].recorded, null);
+});

@@ -3,7 +3,7 @@
 // 標記字、顏色與通往別區的標記（class N6 的 <a>，parseArea 把它當空白）另外掃一遍；格子的算法和 parseArea 一致：
 // 一個 <a> 或一個字元佔一格（全形空白也算一格）。
 // 場景描述：{ area, rows, cols, rooms: [{ key, code, row, col, x, z, mark, color, exits }], roads: [{ from, to, oneWay }],
-// portals: [{ row, col, x, z, mark }], self, players, mobs, targets, route }
+// portals: [{ row, col, x, z, mark }], self, players, mobs, targets, route }；rooms 另有 recorded、updown（上下樓出口，見 withExits）
 // x、z 是以整張圖中心為原點的格子座標；mark 是這間房的標記字（沒有標記是空字串）；roads 每一對房間只出現一次，
 // oneWay 為 true 時只能從 from 走到 to；players、mobs、targets、route 由 map-3d-ui.js 補（房間鍵 → ID 清單、房間鍵 → 怪物名稱清單、
 // 巡怪目標房間鍵清單、點選的房間走過去沿途的房間鍵清單）。
@@ -61,7 +61,7 @@ function roadsOf(rooms) {
 // html：區域那一塊的 innerHTML；options.self＝自己所在房間的鍵（區域/房間，不在這張圖裡就是 null）、
 // options.defaultChar＝這個區域沒標記的房間顯示的字（地圖標題列的 data-default-grid，沒給就是 □）
 function buildScene(html, options = {}) {
-  const { self = null, defaultChar = DEFAULT_CHAR, area = '' } = options;
+  const { self = null, defaultChar = DEFAULT_CHAR, area = '', exits = {} } = options;
   const graph = globalThis.CatworldMapRoute.parseArea(html);
   const { anchors, rows, cols } = scanAnchors(html);
   const byKey = new Map();
@@ -89,7 +89,7 @@ function buildScene(html, options = {}) {
     };
   });
   const byRoom = Object.fromEntries(rooms.map(room => [room.key, room]));
-  return {
+  return withExits({
     area: area || (rooms[0]?.key.split('/')[0] ?? ''),
     rows, cols, rooms,
     roads: roadsOf(byRoom),
@@ -99,7 +99,7 @@ function buildScene(html, options = {}) {
     mobs: {},
     targets: [],
     route: [],
-  };
+  }, exits);
 }
 
 // 一串方向 → 要送給遊戲的指令：同方向連續合併（e e s → run 2e s）；只有一步就直接送方向，不加 run；沒有步驟回空字串
@@ -115,17 +115,47 @@ function walkCommand(steps) {
   return `run ${parts.map(part => (part.n > 1 ? part.n : '') + part.dir).join(' ')}`;
 }
 
+// 出口指令（短的 u、d、nu、sd、nwu…，或遊戲出口行的全名 up、northup…）是不是「上下樓」：{ cmd, dir, up }，dir 是帶的方向（n、ne…；單純的上下是 null），
+// up 為 true＝往上；不是上下樓回 null
+const FULL = { north: 'n', south: 's', east: 'e', west: 'w', northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw' };
+function upDownOf(cmd) {
+  const text = String(cmd ?? '').toLowerCase();
+  let m = /^(?:(n|s|e|w|ne|nw|se|sw)?(u|d))$/.exec(text);
+  if (m) return { cmd: String(cmd), dir: m[1] ?? null, up: m[2] === 'u' };
+  m = /^(north|south|east|west|northeast|northwest|southeast|southwest)?(up|down)$/.exec(text);
+  return m ? { cmd: String(cmd), dir: m[1] ? FULL[m[1]] : null, up: m[2] === 'up' } : null;
+}
+
+// 場景加上記下來的出口（exits：{ 房間鍵: [出口指令…] }，只有出口行裡有上下樓的房間才記）：每間房多 recorded（記下的全部出口，沒記錄是 null）與 updown（其中的上下樓）
+function withExits(scene, exits = {}) {
+  return {
+    ...scene,
+    rooms: scene.rooms.map(room => {
+      const recorded = Array.isArray(exits[room.key]) ? exits[room.key].map(String) : null;
+      return { ...room, recorded, updown: (recorded ?? []).map(upDownOf).filter(Boolean) };
+    }),
+  };
+}
+
+// 地圖上畫的是 dir 方向相連，實際要送的指令：這間房記下的出口裡沒有單純的 dir、卻有帶這個方向的上下樓（northup 這類），就送那個（記下來的寫法）；沒有記錄照舊
+function stepCommand(room, dir) {
+  if (!room?.recorded) return dir;
+  if (room.recorded.some(cmd => cmd.toLowerCase() === dir || FULL[cmd.toLowerCase()] === dir)) return dir;
+  return room.updown.find(item => item.dir === dir)?.cmd ?? dir;
+}
+
 // 場景裡從 from 走到 to 的路線（和巡怪同一份出口資料、同一個 route）：{ steps, rooms, command }，rooms 是沿途的房間鍵（不含起點）；
-// 起點或終點不在場景裡、或單行道讓路走不通回 null；起點就是終點時 steps、rooms 是空的、command 是空字串
+// steps 是實際要送的指令（有記下帶上下的出口就用它，見 stepCommand）；起點或終點不在場景裡、或單行道讓路走不通回 null；起點就是終點時 steps、rooms 是空的、command 是空字串
 function routeTo(scene, from, to) {
   const graph = { rooms: Object.fromEntries(scene.rooms.map(room => [room.key, room])) };
-  const steps = globalThis.CatworldMapRoute.route(graph, from, to);
-  if (!steps) return null;
+  const dirs = globalThis.CatworldMapRoute.route(graph, from, to);
+  if (!dirs) return null;
   const rooms = [];
+  const steps = [];
   let at = from;
-  steps.forEach(dir => { at = graph.rooms[at].exits[dir]; rooms.push(at); });
+  dirs.forEach(dir => { steps.push(stepCommand(graph.rooms[at], dir)); at = graph.rooms[at].exits[dir]; rooms.push(at); });
   return { steps, rooms, command: walkCommand(steps) };
 }
 
-globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand };
+globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand };
 })();

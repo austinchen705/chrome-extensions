@@ -904,6 +904,7 @@ const captchaObserver = new MutationObserver(allRecords => {
   if (scholarHelper.on) scholarStep(addedText);
   noteManualOutput(addedText);
   watchManualOutdoor(addedText);
+  watchExits(addedText);
   // 停止關鍵字閒置時也作用（只看新出現的、不是自己打的回聲）
   const keywordHit = stopKeywords.enabled ? stopKeywordWatcher.feed(addedText, stopKeywords.words) : null;
   if (keywordHit && Date.now() - lastStopKeywordAt > STOP_KEYWORD_COOLDOWN_MS) {
@@ -2158,6 +2159,73 @@ function watchManualOutdoor(text) {
     if (key && !hunt?.on()) markHuntOutdoor(key, watch.text).catch(() => {});
   }, MANUAL_OUTDOOR_SETTLE_MS);
 }
+// 走進房間時出口行（「這裡明顯的出口是 …」「這裡唯一的出口是 …」）有上下樓（up、down、帶方向的 northup…），記給目前的房間：map3dExits＝{ "區域/房間": [出口指令…] }，
+// 記下那間房的全部出口（要分得出單純的 north 和 northup，3D 地圖才知道地圖上往北的路要送 nu），出口行裡沒有上下樓的房間不記（原本記過的拿掉）。
+// 全域（地圖資料，和 mapMonsters 一樣不分角色）。和手動記戶外格子一樣等 MAP3D_EXITS_SETTLE_MS，讓位置跟上；這段時間內出現不只一段出口行（run 連走好幾間）分不出是哪一間，整批不記
+const MAP3D_EXITS_KEY = 'map3dExits';
+const MAP3D_EXITS_MAX = 3000; // 最多記這麼多間，超過就丟最舊的
+const MAP3D_EXITS_SETTLE_MS = 600;
+const MAP3D_EXIT_LINE = /^[ \t]*這裡(?:明顯的出口是|唯一的出口是)[^\n]*/gm;
+let exitWatch = null; // { line, count, timer }
+function watchExits(text) {
+  if (!text) return;
+  const lines = text.match(MAP3D_EXIT_LINE) ?? [];
+  if (!exitWatch && !lines.length) return;
+  exitWatch ??= { line: '', count: 0, timer: null };
+  exitWatch.count += lines.length;
+  if (lines.length) exitWatch.line = lines[lines.length - 1];
+  clearTimeout(exitWatch.timer);
+  const watch = exitWatch;
+  watch.timer = setTimeout(() => {
+    exitWatch = null;
+    const key = CatworldMapCollect.currentRoom(document)?.key;
+    if (key && watch.count === 1) recordMap3dExits(key, CatworldHuntParse.parseExits(watch.line)).catch(error => console.error('[catworld] 記錄出口失敗', error));
+  }, MAP3D_EXITS_SETTLE_MS);
+}
+let map3dExitWrite = Promise.resolve();
+function recordMap3dExits(key, exits) {
+  if (!exits.length) return Promise.resolve();
+  const leveled = exits.some(cmd => CatworldMap3d.upDownOf(cmd));
+  map3dExitWrite = map3dExitWrite.catch(() => {}).then(async () => {
+    const stored = (await chrome.storage.local.get(MAP3D_EXITS_KEY))[MAP3D_EXITS_KEY];
+    const table = stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...stored } : {};
+    if (!leveled && !(key in table)) return;
+    if (leveled && JSON.stringify(table[key]) === JSON.stringify(exits)) return;
+    delete table[key]; // 重新放到最後，最舊的在最前面
+    if (leveled) table[key] = exits;
+    Object.keys(table).slice(0, Math.max(0, Object.keys(table).length - MAP3D_EXITS_MAX)).forEach(old => { delete table[old]; });
+    await chrome.storage.local.set({ [MAP3D_EXITS_KEY]: table });
+    setMap3dExitTable(table);
+  });
+  return map3dExitWrite;
+}
+// 3D 地圖用的出口表（依區域整理，同一份資料回同一個物件，3D 地圖靠它判斷有沒有變）：第一次要用時才讀，儲存一改（別的分頁、自己剛寫的）就換
+let map3dExitAreas = null; // Map<區域, { 房間鍵: [出口指令] }>
+let map3dExitLoading = false;
+function setMap3dExitTable(table) {
+  const byArea = new Map();
+  Object.entries(table && typeof table === 'object' ? table : {}).forEach(([key, exits]) => {
+    if (!Array.isArray(exits)) return;
+    const area = key.slice(0, key.indexOf('/'));
+    if (!byArea.has(area)) byArea.set(area, {});
+    byArea.get(area)[key] = exits.filter(cmd => typeof cmd === 'string');
+  });
+  map3dExitAreas = byArea;
+}
+const map3dNoExits = {};
+function map3dExitsOf(area) {
+  if (!map3dExitAreas) {
+    if (!map3dExitLoading) {
+      map3dExitLoading = true;
+      chrome.storage.local.get(MAP3D_EXITS_KEY).then(data => { if (!map3dExitAreas) setMap3dExitTable(data[MAP3D_EXITS_KEY]); }).catch(error => console.error('[catworld] 3D 地圖讀出口資料失敗', error)).finally(() => { map3dExitLoading = false; });
+    }
+    return map3dNoExits;
+  }
+  return map3dExitAreas.get(area) ?? map3dNoExits;
+}
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && changes[MAP3D_EXITS_KEY]) setMap3dExitTable(changes[MAP3D_EXITS_KEY].newValue);
+});
 // 手動蒐集的觀察器在巡怪、掃描進行中暫停（見 map-collect.js 的 setSuspended）
 CatworldMapCollect.setSuspended(() => hunt?.on() ?? false);
 // 不能 fight 的怪：巡怪開打時同步查這份；儲存改了（選怪清單手動標、別的分頁）就換掉
@@ -2762,12 +2830,13 @@ function initPanel() {
       players: (area, codes) => Object.fromEntries(codes.map(code => [`${area}/${code}`, mapPlayers(area, code)]).filter(([, ids]) => ids?.length)),
       mobs: map3dMobsOf,
       targets: () => hunt?.targetRooms() ?? [],
+      exits: map3dExitsOf,
       // 「走過去」：巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行就停用（定時、隨機不算；automationBusy，裝備列自動讀取與商人自動 list 也用它）；送出走 startMacro，閒置時佇列不送單一指令，巨集在跑才算 active()
       isBusy: automationBusy,
       send: command => startMacro(command, 'map3d'),
       // 第一人稱的方向鍵（試用，設定頁勾了才有）：有出口的方向走一步，走法和「走過去」一樣；忙碌（同一個 automationBusy）就不送
       keysOn: () => map3dKeysOn,
-      step: ({ direction }) => (!automationBusy() ? startMacro(direction, 'map3d') : false),
+      step: ({ direction, command }) => (!automationBusy() ? startMacro(command ?? direction, 'map3d') : false),
     });
   } catch (error) {
     console.error('[catworld] 3D 地圖初始化失敗', error);

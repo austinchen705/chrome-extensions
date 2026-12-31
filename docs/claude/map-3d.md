@@ -28,6 +28,11 @@
   - **鍵盤**：容器可聚焦（`tabindex=0`）；第一人稱時，在容器上按下滑鼠（或切到第一人稱）才把焦點給 3D 視窗；方向鍵只在第一人稱、事件目標就是容器時才攔（`preventDefault`）。焦點在遊戲輸入框時事件根本不會到容器，遊戲照常用方向鍵；俯視不攔。← → 每次轉 45°（八個方向），只動畫面、不送任何指令；↑ ↓ 見下面的試用。
 - **方向鍵移動（試用）**：設定頁「第一人稱用方向鍵移動（試用）」（`featureMap3dKeys`，存在 `zapFeatures.map3dKeys`，缺值＝關，和 `whisper`、`scholar` 一樣是 `zapFeatures` 的子選項，所以已在 `helpers` 備份區塊）。勾了之後，第一人稱、焦點在 3D 視窗時，↑ 往面向的方向、↓ 往相反的方向：該方向沒有出口就顯示「這個方向沒有路」（警告色，1.8 秒）、不送；有出口就呼叫 `deps.step({ forward, facing, direction })`，`content.js` 在不忙碌（同一個 `map3dBusy`）時 `startMacro(direction, 'map3d')` 送一個方向，忙碌回 false（不送）。沒勾時 ↑ ↓ 什麼都不做、也不提示（勾選的判斷只在 `map-3d-ui.js` 的 `deps.keysOn()`）。**不先動小人**：新位置要等伺服器回報（`room.location`），畫面才跟著動。**防連送**：送出一步之後，位置還沒變就再按會用同一個房間的出口再送一次同一步，所以送出後記下出發的房間，那個房間仍是目前位置、而且 1.5 秒內（`STEP_WAIT_MS`）再按 ↑ ↓ 一律忽略；位置一變就恢復。
 
+- **上下樓**：遊戲的 2D 地圖沒有上下樓的符號（只有單行道的 ↑↓），伺服器位置 `room.location` 也沒有出口，所以只能從走進房間時的出口行（「這裡明顯的出口是 …」「這裡唯一的出口是 …」，`hunt-parse.js` 的 `parseExits` 解析，已經把 northup、southdown 等全名轉成 nu、sd 等縮寫，其餘照原樣小寫）記下來，**去過的房間才有**。
+  - **記錄**（`content.js` 的 `watchExits`／`recordMap3dExits`，每批新輸出都看，不論 3D 地圖開不開）：出口行出現後等 600 毫秒（讓位置跟上），用 `CatworldMapCollect.currentRoom` 的房間記；這段時間內出現不只一段出口行（`run` 連走好幾間）分不出是哪一間，整批不記。存在 `chrome.storage.local.map3dExits`＝`{ "區域/房間": [出口指令…] }`，**只記出口行裡有上下樓的房間**，記下那間房的全部出口（要分得出單純的 north 和 northup）；之後再走進去發現沒有上下樓了就拿掉。全域（地圖資料，和 `mapMonsters` 一樣不分角色）、最多 3000 間（超過丟最舊的），歸在設定備份的 `data` 區塊。
+  - **場景**：`CatworldMap3d.withExits` 給每間房加 `recorded`（記下的全部出口，沒記錄是 null）與 `updown`（`[{ cmd, dir, up }]`，`upDownOf` 認短的 u、d、nu、sd、nwu… 與全名 up、northup…；`dir` 是帶的方向，單純的上下是 null）。`attach` 的 `deps.exits(區域)` 提供，資料沒變回同一個物件。
+  - **畫面**：往上是房間上的石階（單純的 up 是木梯），往下是地板的洞加往下的階梯；帶方向的畫在房間那一側、朝那個方向，單純的上下畫在房間左上角。第一人稱羅盤中央多「上」「下」兩格（不跟著轉，`data-catworld-map3d-level`、`data-open`），房間有任何往上（往下）的出口就是綠色。
+  - **走路**：地圖畫的是往 X 方向相連、但這間房記下的出口裡沒有單純的 X、卻有帶 X 的上下樓（northup 這類）時，`stepCommand` 改送記下來的那個指令（紅花會往陳家洛要 `nu`）。`routeTo` 的 `steps`／`command` 用實際要送的指令（`run eu e`、單步 `eu`），方向鍵的 `deps.step({ …, command })` 也一樣；第一人稱按 ↑ ↓ 時，地圖沒畫這個方向、但記下有帶這個方向的上下樓也算有路，不會誤報「這個方向沒有路」。沒有記錄照舊。
 - **視窗大小**：右下角（`#map_table` 的子節點 `[data-catworld-map3d-handle]`）的把手，滑鼠移到哪裡右下角就跟到哪裡；**上緣釘在原地**：遊戲的視窗是 `position: fixed`，真實遊戲頁量到 `bottom` 來自遊戲的樣式表（沒有 inline top），視窗是靠 `bottom` 定位，不釘的話往下拖視窗會往上長、滑鼠永遠追不上、高度一路暴增（實際發生過）。所以開始調整時量一次視窗的位置（之後都用這個起點算，不用即時的矩形），把 inline `top` 設成那個位置、`bottom` 設 `auto`，視窗往右、往下長；大小 ＝ 滑鼠位置扣掉起點。大小夾在最小 300×220 與「瀏覽器視窗扣掉左緣、上緣」之間（記住的大小套用時同樣夾；夾過不為了這件事重寫儲存，下次拖曳結束才存）。遊戲若改用 inline 的 `right` 定位，`right` 跟著退。調整前把 `#map_table` 原本 inline 的 `width`、`height`、`right`、`top`、`bottom` 與我們釘上去的 `top` 存在它的 `data-catworld-map3d-size` 屬性（JSON），關掉功能時只還原記過的屬性；`top`、`bottom` 只在 `top` 還是我們釘的值、`bottom` 還是 `auto` 時才還原——玩家拖標題列搬動視窗（遊戲改了 `top`）之後就維持玩家放的位置，不蓋回去。調整過的視窗，容器改成填滿標題列以下的全部（文字地圖那一塊還是原本的大小，不去改它，遊戲自己的版面與後備位置不受影響）、並呼叫繪製器 `refit()`。放開滑鼠才存。
 - **儲存鍵 `map3dView`**：`{ mode: 'over' | 'first', width, height }`，全域（不分角色），開關開著時讀一次（壞資料當作沒記過；讀回來之前玩家已經操作過就不蓋掉），視窗大小在地圖視窗出現後套用。和 `macroWindowSize`、`pipSize` 一樣是各裝置自己的版面偏好，**在 `settings-backup.js` 的 `EXCLUDED_KEYS`**，不匯出、不同步（`settings-backup.md` 的守門測試掃得到 `PREF_KEY`）。
 
@@ -38,7 +43,7 @@
   - jsdom 排不出版、畫不出 WebGL：射線的命中、拖曳旋轉的手感、真實遊戲頁裡容器有沒有蓋對位置、遊戲怎麼定位 `#map_table`（只處理了左緣固定與 inline `right` 兩種）都只能在真實遊戲頁與 headless Chrome 截圖驗證。
   - 單一步直接送方向（`e`）而不是 `run e`；遊戲的 `run` 是否接受單一步沒有在文件裡找到依據。
 - **測試**：
-  - `tests/unit/map-3d.test.js`：場景層與 `parseArea` 在真實樣本上一致、標記與顏色、通往別區的標記、`walkCommand`、`routeTo`。
+  - `tests/unit/map-3d.test.js`：場景層與 `parseArea` 在真實樣本上一致、標記與顏色、通往別區的標記、`walkCommand`、`routeTo`、`upDownOf`、`stepCommand`、`withExits`；`tests/unit/hunt-parse.test.js`：出口行的上下樓縮寫。
   - `tests/integration/game/map-3d.test.js`（整個 content script 在 jsdom，假繪製器）：開關與遊戲地圖的隱藏與還原（含 inline 原值、孤兒殘留）、「2D」、場景內容與換區、位置後備、視窗關著不畫、站著不動不重畫、WebGL／three.js 失敗、玩家與怪物與目標房間（含跑一次真的巡怪）、說明框、點房間與「走過去」（含忙碌、走不到、已經在、不知道位置、取消）、俯視與第一人稱切換與記住、轉向與羅盤、鍵盤與焦點、視窗大小與還原、方向鍵試用（該送與不該送各一組）。
   - `tests/integration/settings/map-3d-settings-ui.test.js`：「3D 地圖」與試用勾選會存進 `zapFeatures`。
   - `tests/unit/settings-backup.test.js`：新的儲存鍵一定要分類。

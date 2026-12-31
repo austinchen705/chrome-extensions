@@ -1090,3 +1090,126 @@ ui('info box: a room with a mark shows it in the one line, and a room with up to
     assert.equal(infoText(page), '目前所在：b（客）\n沒有其他玩家\n怪物：甲、乙、丙');
   } finally { page.close(); }
 });
+
+// ---------- 上下樓：出口行裡的 up、down 與帶方向的（northup 等） ----------
+const exitsLine = (page, words) => page.output(`<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 ${words}。\n</span>`);
+const levelCell = (page, which) => compass(page).querySelector(`[data-catworld-map3d-level="${which}"]`);
+const updown = (page, key) => lastScene(page).rooms.find(room => room.key === key).updown;
+
+ui('up/down: arriving in a room records its exits when it has an up or down one, and the scene carries them', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    exitsLine(page, 'east、northup 和 down');
+    assert.ok(await waitFor(() => page.store.map3dExits?.['t/a'], 3000), 'recorded under the room you stand in');
+    assert.deepEqual(JSON.parse(JSON.stringify(page.store.map3dExits['t/a'])), ['e', 'nu', 'd'], 'all exits, so a plain one can be told from the compound one');
+    assert.ok(await waitFor(() => updown(page, 't/a').length === 2));
+    assert.deepEqual(updown(page, 't/a'), [{ cmd: 'nu', dir: 'n', up: true }, { cmd: 'd', dir: null, up: false }]);
+    assert.deepEqual(updown(page, 't/b'), [], 'other rooms have none');
+  } finally { page.close(); }
+});
+
+ui('up/down: a room with only plain exits records nothing, and a room that lost its stairs is forgotten', async () => {
+  const page = await boot({ map3dExits: { 't/a': ['e', 'u'] } });
+  try {
+    await ready(page);
+    assert.equal(updown(page, 't/a').length, 1);
+    exitsLine(page, 'east');
+    assert.ok(await waitFor(() => page.store.map3dExits['t/a'] === undefined, 3000));
+    assert.ok(await waitFor(() => updown(page, 't/a').length === 0));
+    located(page, 'b');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/b'));
+    exitsLine(page, 'west 和 east');
+    await sleep(900);
+    assert.deepEqual(JSON.parse(JSON.stringify(page.store.map3dExits)), {});
+  } finally { page.close(); }
+});
+
+ui('up/down: several exit lines inside the settle window (a run through rooms) are not attributed to the room you end in', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    exitsLine(page, 'east 和 up');
+    exitsLine(page, 'west 和 down');
+    await sleep(1000);
+    assert.equal(page.store.map3dExits?.['t/a'], undefined);
+    exitsLine(page, 'east 和 up'); // 對照：只有一段出口行就會記
+    assert.ok(await waitFor(() => page.store.map3dExits?.['t/a'], 3000), 'a single arrival is recorded');
+  } finally { page.close(); }
+});
+
+ui('up/down: the first-person compass has 上 and 下 cells, green when the room has any up or down exit', async () => {
+  const page = await boot({ map3dExits: { 't/a': ['e', 'nd'] } });
+  try {
+    await firstPerson(page);
+    assert.equal(levelCell(page, 'up').dataset.open, 'false');
+    assert.equal(levelCell(page, 'down').dataset.open, 'true', 'a compound down exit counts');
+    assert.equal(levelCell(page, 'down').style.color, 'rgb(123, 216, 143)');
+    assert.equal(levelCell(page, 'up').style.color, 'rgb(72, 79, 88)');
+    located(page, 'b');
+    assert.ok(await waitFor(() => levelCell(page, 'down').dataset.open === 'false'));
+  } finally { page.close(); }
+});
+
+ui('up/down walking: when the map joins two rooms eastward but the room only has eastup, the run text and the sent command use eu', async () => {
+  const page = await boot({ map3dExits: { 't/a': ['eu'] } });
+  try {
+    await ready(page);
+    select(page, 't/b');
+    assert.match(panelText(page), /\beu\b/);
+    assert.doesNotMatch(panelText(page), /run/);
+    select(page, 't/c');
+    assert.match(panelText(page), /run eu e/);
+    go(page).click();
+    assert.ok(await waitFor(() => page.sent.length === 1));
+    assert.deepEqual(page.sent, ['run eu e']);
+  } finally { page.close(); }
+});
+
+ui('up/down walking: a single step sends the compound exit bare', async () => {
+  const page = await boot({ map3dExits: { 't/a': ['eu'] } });
+  try {
+    await ready(page);
+    select(page, 't/b');
+    go(page).click();
+    assert.ok(await waitFor(() => page.sent.length === 1));
+    assert.deepEqual(page.sent, ['eu']);
+  } finally { page.close(); }
+});
+
+ui('up/down walking: with no record, a record of another room, or a plain east exit next to the compound one, the plain direction is sent', async () => {
+  for (const exits of [{}, { 't/b': ['eu'] }, { 't/a': ['e', 'eu'] }]) {
+    const page = await boot({ map3dExits: exits });
+    try {
+      await ready(page);
+      select(page, 't/b');
+      assert.match(panelText(page), /\be\b/);
+      assert.doesNotMatch(panelText(page), /eu/);
+      go(page).click();
+      assert.ok(await waitFor(() => page.sent.length === 1));
+      assert.deepEqual(page.sent, ['e'], JSON.stringify(exits));
+    } finally { page.close(); }
+  }
+});
+
+ui('up/down walking: the arrow keys send the compound exit too, and in a room whose only northward exit is northup there is a step and no warning', async () => {
+  const page = await boot({ zapFeatures: keysOn, map3dExits: { 't/a': ['eu', 'nu'] } });
+  try {
+    await walker(page); // 面向東
+    key(page, container3d(page), 'ArrowUp');
+    assert.ok(await waitFor(() => page.sent.length === 1));
+    assert.deepEqual(page.sent, ['eu']);
+    located(page, 'b');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/b'));
+    located(page, 'a');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/a'));
+    await sleep(1600); // 等過「剛送出一步」的保護時間
+    key(page, container3d(page), 'ArrowRight'); // 從 b 走回 a 之後面向西：西 → 西北 → 北
+    key(page, container3d(page), 'ArrowRight');
+    assert.equal(compass(page).dataset.facing, 'n');
+    key(page, container3d(page), 'ArrowUp');
+    assert.ok(await waitFor(() => page.sent.length === 2));
+    assert.deepEqual(page.sent, ['eu', 'nu']);
+    assert.equal(keyNote(page).hidden, true, 'no 這個方向沒有路 for a way that exists');
+  } finally { page.close(); }
+});
