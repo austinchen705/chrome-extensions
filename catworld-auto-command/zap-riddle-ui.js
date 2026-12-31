@@ -94,7 +94,8 @@ function attach(root, { readStats, startSteps, readInventory, readBags, characte
   let fullPage = false;
   let tab = 'page'; // 六脈神劍那一頁：page（網站文字）或 items（物品清單）
   let owned = null; // 讀過身上後：{ 物品名: { have, qty, id } }
-  let buyMacros = {}; // 物品名 → 購買指令（所有角色共用）
+  let buyMacros = {}; // 玩家自己存的：物品名 → 購買指令（所有角色共用）；實際用的是 effectiveBuy()（內建預設墊底）
+  const effectiveBuy = () => S.effectiveBuyMacros(buyMacros, S.BUY_DEFAULTS);
   let running = false; // 正在跑購買指令
   let stopped = false; // 按了停止：後面的都不送
 
@@ -200,7 +201,7 @@ function attach(root, { readStats, startSteps, readInventory, readBags, characte
     for (const name of names) {
       if (stopped) break;
       say(`執行：${name}…`);
-      ok = await runMacro(S.buyMacroText(buyMacros[name]));
+      ok = await runMacro(S.buyMacroText(effectiveBuy()[name]));
       if (!ok || stopped) break;
     }
     running = false;
@@ -231,7 +232,7 @@ function attach(root, { readStats, startSteps, readInventory, readBags, characte
     runMissing.addEventListener('click', () => {
       if (running) return;
       if (!owned) { say('先按「讀身上」，才知道缺什麼', 'warn'); return; }
-      const names = S.missingToRun(globalThis.CatworldScholarItems, owned, buyMacros);
+      const names = S.missingToRun(globalThis.CatworldScholarItems, owned, effectiveBuy());
       if (!names.length) { say('沒有要跑的：缺的物品都沒有填指令，或都已經有了', 'warn'); return; }
       runNames(names);
     });
@@ -239,16 +240,15 @@ function attach(root, { readStats, startSteps, readInventory, readBags, characte
     stop.addEventListener('click', () => { stopped = true; stopMacros(); });
     read.disabled = running;
     main.append(el('div', { className: 'rd-actions' }, read, runMissing, stop));
+    const macros = effectiveBuy();
     globalThis.CatworldScholarItems.forEach(([name, category, ways]) => {
       const mine = owned?.[name];
       const mark = !mine ? '' : mine.have ? `${mine.qty ? `✓ ×${mine.qty}　` : '✓ '}${(mine.bags ?? []).map(entry => `袋子 ${entry.bag} ×${entry.qty}　`).join('')}` : '缺　';
-      const field = typable(el('input', { className: 'rd-buy', type: 'text', value: buyMacros[name] ?? '', placeholder: '購買指令（; 分隔，可寫 @巨集 N）' }));
+      const field = typable(el('input', { className: 'rd-buy', type: 'text', value: macros[name] ?? '', placeholder: '購買指令（; 分隔，可寫 @巨集 N）' }));
       const go = el('button', { className: 'rd-btn', textContent: '執行', hidden: !field.value.trim(), disabled: running });
       field.addEventListener('input', () => { go.hidden = !field.value.trim(); });
       field.addEventListener('change', () => {
-        buyMacros = { ...buyMacros };
-        if (field.value.trim()) buyMacros[name] = field.value.trim();
-        else delete buyMacros[name];
+        buyMacros = S.setBuyMacro(buyMacros, name, field.value, S.BUY_DEFAULTS);
         go.hidden = !field.value.trim();
         saveBuyMacros();
       });

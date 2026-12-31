@@ -10,6 +10,9 @@ const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 const cellText = html => html.replace(/<[^>]*>/g, '').replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
   .replace(/&([a-z]+);/gi, (whole, name) => ENTITIES[name.toLowerCase()] ?? whole).replace(/\s+/g, ' ').trim();
 
+// 攻略站寫錯的物品名 → 遊戲 i 裡顯示的名字（對照身上物品、書生要的東西都靠名字）
+const GAME_NAMES = { 拈麵人: '捏麵人', 詩籤: '籤詩', 全真內功心法上冊: '全真內功心法（上）', 生誘的鑰匙: '生銹的鑰匙' };
+
 // 取得方式的文字 → 類別：買（販賣也算）、解謎、鑑定、撿、其餘殺怪
 function categoryOf(how) {
   if (/買|販賣/.test(how)) return 'buy';
@@ -32,7 +35,7 @@ function parseScholarItems(html) {
       return;
     }
     for (let i = 0; i + 1 < cells.length; i += 2) {
-      const [name, how] = [cells[i], cells[i + 1]];
+      const [name, how] = [GAME_NAMES[cells[i]] ?? cells[i], cells[i + 1]];
       if (!name || !how || name === '物品名') continue;
       if (!items.has(name)) items.set(name, []);
       items.get(name).push([region, how]);

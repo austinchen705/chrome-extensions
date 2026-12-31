@@ -99,8 +99,9 @@ function isOutdoor(lookText) {
 // 只比對這種前綴，免得「三字經」被當成「三」加「字經」。同一樣有好幾疊就加總
 const QTY_PREFIX = /^([零一二三四五六七八九十兩]+)[^零一二三四五六七八九十兩\s]$/;
 // 身上的哪幾行是這一樣：回 [{ item（parseInventory 的一筆，含給指令用的 ref）, qty }]
-function ownedLines(owned, name) {
+function ownedLines(owned, listName) {
   const Parse = globalThis.CatworldHuntParse;
+  const name = String(listName).normalize('NFKC'); // parseInventory 的名稱是 NFKC（全形括號變半形），清單名也照轉才對得起來
   const lines = [];
   owned.forEach(item => {
     const own = item.name.replace(/^[*ˇ]+/, ''); // 又標記又穿著的行，parseInventory 會把 ˇ 留在名稱前
@@ -195,5 +196,71 @@ function missingToRun(listItems, owned, macros) {
   return listItems.map(([name]) => name).filter(name => owned?.[name] && !owned[name].have && buyMacroText(macros?.[name]));
 }
 
-globalThis.CatworldScholar = { parseSpirit, parseSkillCount, canStart, classifyLine, addSighting, endSighting, annotateSighting, isOutdoor, matchInventory, parseBag, locateItem, findOwned, matchRequest, buyMacroText, missingToRun, BUY_KEY: 'scholarBuyMacros', SIGHTINGS_KEY: 'scholarSightings', OUTDOOR_KEY: 'mapOutdoor', ITEM_IDS_KEY: 'scholarItemIds', CAP };
+// 購買指令的內建預設（物品名 → 指令，照清單順序）：玩家沒填的那一列用它；玩家自己的值（含清空的 ''）優先
+const BUY_DEFAULTS = Object.freeze({
+  "唐詩三百首": "ride;run e s w s;k teacher",
+  "熊皮": "ride;run e 10n",
+  "棍法入門": "ride;run e n 2e;k luyuleg",
+  "虎皮": "run e 9n",
+  "粗布衣": "ride;run e n 2e;k beggar",
+  "狼皮": "ride;run e 7n;k wildwolf",
+  "燒酒螺": "ride;nw;buy 4",
+  "紙皮水袋": "ride;buy 4",
+  "三字經": "ride;buy 5",
+  "桃符紙": "ride;run 2e;get seal",
+  "高級探測器": "ride;buy 7",
+  "捏麵人": "ride;run e 5n 2o sw w t s 4w 3n w t 3n 2e;buy 1",
+  "哈密瓜": "ride;run e 5n 2o sw nw t e t 5n w n;buy 5",
+  "籤詩": "ride;run e 5n 2o se t 2e s e t 2s 5w s w u;nod woman",
+  "貂皮衣": "ride;run e 5n 2o 2ne t 4e s 3e t 3n w;buy 10",
+  "紅燒螃蟹": "ride;run e 5n 2o 2ne t 4e s 3e t e;buy 4",
+  "萬巒豬腳": "ride;run e 5n 2o se t 2e nd 3n t 6s 3e s e;buy 3",
+  "五行入門術": "ride;run e 5n 2o 2se t 6e n t 2w sw 2s e;buy 4",
+  "薄荷水": "ride;run e 5n 2o 2se w t 3e 2s t 2s ne 3e s;buy 1",
+  "玄鐵石": "ride;run e 5n 2o sw nw t e ne t 3w nw n;ask fisherman about 信物;@wait 1;run s se 2e;give woman briefs;run 2w nw 2n w;wear suit;@wait 1;diving lake;say 芝麻開門;@wait 2;get stone",
+  "糌粑": "ride;run e 5n 2o sw 2w t w 2n nd ne nd e t e s w n;buy 6",
+  "串羊肉": "ride;run e 5n 2o sw 2w t w 2n nd ne nd e t e s w n;buy 4",
+  "鐵槳": "ride;run e 5n 2o sw w t s 2w su s t;k fisherman",
+  "灰布僧衣": "ride;run e 5n 2o sw w t s 2w su s t nu wu nu;ask scholar about 通過;say 對;talk 魑魅魍魎, 四小鬼各自肚腸。;@wait 1;run 7e 5n;k monk",
+  "僧鞋": "ride;run e 5n 2o sw w t s 2w su s t nu wu nu;ask scholar about 通過;say 對;talk 魑魅魍魎, 四小鬼各自肚腸。;@wait 1;run 7e 8n;k bonze",
+  "血藍鑰匙": "ride;run e 4n e;climb 階梯;run su nu wu n e 3n nw;open door;run 3n;ask koang about 東方不敗",
+  "血紅鑰匙": "ride;run e 4n e;climb 階梯;run su nu wu n e 2n e;open door;s;ask zon about 日月神教",
+  "菱形鐵片": "ride;run e 4n e;climb 階梯;run su nu wu n e 3n e;open door;n;ask oang about 任我行",
+  "方形鐵片": "ride;run e 4n e;climb 階梯;run su nu wu n e 3n w;open door;s;ask son about 地牢",
+  "竹掃把": "ride;run e 4n e;climb 階梯;run su nu wu n e n;k boy",
+  "包袱": "ride;run e 5n o 2s nw w t w 2n 4w 3u;ask yueh about 令狐沖",
+  "竹劍": "ride;run e 5n o 2s nw w t w 2n 4w 2u n;k trainee",
+  "鐵單刀": "ride;run e 5n o 2s nw w t w 2n 4w u;ask ten about 淫賊;k ten",
+  "茅山老鵝": "ride;run e 5n 2o 2se t 5e n;climb stair;run n 2ne e eu nd w;buy 6",
+  "受傷的雪兔": "ride;run e 5n 2o sw 2w t w 2n nd ne nd e t se 2s 2e se e s 3se s 3se ne se ne e se ne se ne e se 2s se eu se eu;capture trap",
+  "全真內功心法（上）": "ride;run e 5n o 2s e s t 3sw 2su wu 2su wu w s w;k taoist",
+  "生銹的鑰匙": "ride;run e 5n 2o t s e 2s t 3sw 2su wu s 2w;worship tomb;run e 2s w s;jump well;@等待 2;run e s 2e n;swimming;run 2e ne e ne;search key",
+  "護身符": "ride;run e 5n 2o t 2n 2e eu t;enter hole;run w 2n nu n w 3n e n",
+  "內丹": "ride;run e 5n 2o t 2n 2e eu t;enter hole;run w 2n w nw w wu;climb cliff;run s se",
+  "帶頭大哥信函": "ride;run e 5n 2o sw t e su t s se e 3e;@wait 1;enter;run 2s 3e",
+  "蛇膽": "ride;run e 5n 2o sw 2w t w 2n nd ne nd e t se 2s 2e se e s 3se s 3se ne se ne e;enter door;buy 1",
+  "鹿皮": "ride;run e 5n 2o sw 2w t w 2n nd ne nd e t se 2s 2e se e s 3se s 3se ne se ne e se ne se ne e se 2s se eu se eu 2e 2eu 2ed n;climb cliff;w;k deer",
+  "鹿茸": "ride;run e 5n 2o sw 2w t w 2n nd ne nd e t se 2s 2e se e s 3se s 3se ne se ne e;enter door;buy 2",
+  "豹皮": "ride;run e 5n 2o sw 2w t w 2n nd ne nd e t se 2s 2e se e s 3se s 3se ne se ne nw n ne",
+  "論語": "run e 5n 2o sw t su 3w t 5n;squeeze 狹道;push stone",
+  "吹泡瓶": "ride;run e 5n 2o sw w t s 2w 4n w t;push stone;@等待 1;run 7s 2w;buy 6",
+  "白金盔甲": "ride;run e 5n 2o se t 2e s e t 2s 4w n",
+  "菩提子": "ride;run e 5n 2o se t 2e nd 3n t 6s 3e s w;buy 2",
+  "長白山人蔘": "ride;run e 5n 2o se t 2e nd 3n t 6s 3e s w;buy 1",
+});
+// 實際要用的購買指令：內建預設墊底，玩家存的蓋上去
+function effectiveBuyMacros(own, defaults = BUY_DEFAULTS) {
+  return { ...defaults, ...own };
+}
+// 改一列後玩家要存的值：和預設一樣就不存（之後預設更新會跟著換）；清空時有預設就存 ''（不然預設會跑回來），沒有預設就刪掉
+function setBuyMacro(own, name, value, defaults = BUY_DEFAULTS) {
+  const next = { ...own };
+  const text = String(value ?? '').trim();
+  if (text === (defaults[name] ?? '')) delete next[name];
+  else if (!text) next[name] = '';
+  else next[name] = text;
+  return next;
+}
+
+globalThis.CatworldScholar = { parseSpirit, parseSkillCount, canStart, classifyLine, addSighting, endSighting, annotateSighting, isOutdoor, matchInventory, parseBag, locateItem, findOwned, matchRequest, buyMacroText, missingToRun, effectiveBuyMacros, setBuyMacro, BUY_DEFAULTS, BUY_KEY: 'scholarBuyMacros', SIGHTINGS_KEY: 'scholarSightings', OUTDOOR_KEY: 'mapOutdoor', ITEM_IDS_KEY: 'scholarItemIds', CAP };
 })();

@@ -26,6 +26,7 @@ const FEIYAN = fixture('learn-feiyan');
 const QUANZHEN = fixture('learn-quanzhen');
 const TAIJI = fixture('learn-taiji');
 const XIANGLONG = fixture('learn-xianglong');
+const DULONG = fixture('learn-dulong');
 // 整條流程：整塊文字 → 招式比對 → 悟招圖（遊戲頁的做法）
 const learn = spans => {
   const text = A.blockText(spans);
@@ -117,6 +118,10 @@ test('buildArt replaces the name in 「X停下腳步」 (金烏刀法) and 「�
   assert.deepEqual({ skill: xianglong.skill, move: xianglong.move }, { skill: '降龍十八掌', move: '九龍奪珠' });
   assert.ok(texts(xianglong).some(text => text.includes('只見  你  狂聲大笑')));
   assert.ok(!JSON.stringify(xianglong).includes('妮姬'));
+  const dulong = learn(DULONG);
+  assert.deepEqual({ skill: dulong.skill, move: dulong.move }, { skill: '毒龍鞭法', move: '毒龍出洞' });
+  assert.ok(texts(dulong).some(text => text.includes('迷霧之中 「你」領略了一招「毒龍出洞')));
+  assert.ok(!JSON.stringify(dulong).includes('測試甲'));
 });
 
 test('buildArt with no recognised pattern: the own name is replaced and stored, no own name means null', () => {

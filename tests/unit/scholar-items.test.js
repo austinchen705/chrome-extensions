@@ -34,8 +34,15 @@ test('known items carry the region and how from the page', () => {
 
 test('the same item in several regions is one row with every way', () => {
   assert.deepEqual(byName('桃符紙').ways.map(([region]) => region), ['長安', '華山']);
-  assert.deepEqual(byName('詩籤').ways.map(([region]) => region), ['江凌', '不夜天']);
+  assert.deepEqual(byName('籤詩').ways.map(([region]) => region), ['江凌', '不夜天']);
   assert.deepEqual(byName('五行入門術').ways.map(([region]) => region), ['蘇州', '桃花島']);
+});
+
+test('names the site misspells use the name the game shows in i', () => {
+  for (const [site, game] of [['拈麵人', '捏麵人'], ['詩籤', '籤詩'], ['全真內功心法上冊', '全真內功心法（上）'], ['生誘的鑰匙', '生銹的鑰匙']]) {
+    assert.equal(byName(site), undefined, site);
+    assert.ok(byName(game), game);
+  }
 });
 
 test('categories follow the how text: buy, riddle, identify, pick, else kill; several ways take the easiest', () => {
@@ -63,6 +70,13 @@ test('scholar-items-data.js is what the generator makes from the saved page (run
 });
 
 // ---- matchInventory ----
+test('matchInventory matches a list name with full-width brackets (i shows them, parseInventory turns them half-width)', () => {
+  const text = '你身上帶著下列這些東西( 載重 36% ):\n    全真內功心法（上）(force book)\n';
+  const match = S.matchInventory([['全真內功心法（上）']], text).find(item => item.name === '全真內功心法（上）');
+  assert.equal(match.have, true);
+  assert.equal(match.id, 'force book');
+});
+
 const list = [['玄鐵石'], ['白金盔甲'], ['蠻牛'], ['三字經'], ['人蔘'], ['小石頭'], ['苜蓿草'], ['高麗人蔘茶']];
 const find = (text, name) => S.matchInventory(list, text).find(match => match.name === name);
 
@@ -106,4 +120,27 @@ test('missingToRun keeps list order and only rows that are missing and have a co
   const owned = { 甲: { have: false }, 乙: { have: true }, 丙: { have: false } };
   assert.deepEqual(S.missingToRun(list, owned, { 甲: 'x', 乙: 'y', 丙: ' ', 丁: 'z' }), ['甲']);
   assert.deepEqual(S.missingToRun(list, null, { 甲: 'x' }), [], 'not read yet');
+});
+// ---- 購買指令的內建預設 ----
+test('effectiveBuyMacros: built-in defaults fill rows the player has not set; the own value wins, an empty own value hides the default', () => {
+  const defaults = { 燒酒螺: 'ride;nw;buy 4', 三字經: 'ride;buy 5' };
+  assert.deepEqual(S.effectiveBuyMacros({}, defaults), defaults);
+  assert.deepEqual(S.effectiveBuyMacros({ 燒酒螺: 'nw;buy 1', 熊皮: 'kill bear' }, defaults), { 燒酒螺: 'nw;buy 1', 三字經: 'ride;buy 5', 熊皮: 'kill bear' });
+  assert.equal(S.effectiveBuyMacros({ 三字經: '' }, defaults).三字經, '');
+});
+
+test('setBuyMacro: a value equal to the default is not stored; clearing a row with a default stores empty, without a default removes it', () => {
+  const defaults = { 三字經: 'ride;buy 5' };
+  assert.deepEqual(S.setBuyMacro({}, '三字經', ' ride;buy 5 ', defaults), {});
+  assert.deepEqual(S.setBuyMacro({}, '三字經', 'buy 1', defaults), { 三字經: 'buy 1' });
+  assert.deepEqual(S.setBuyMacro({ 三字經: 'buy 1' }, '三字經', ' ', defaults), { 三字經: '' });
+  assert.deepEqual(S.setBuyMacro({ 熊皮: 'kill bear' }, '熊皮', '', defaults), {});
+});
+
+test('BUY_DEFAULTS only names items on the list and every one makes a macro', () => {
+  const names = new Set(items.map(item => item.name));
+  const keys = Object.keys(S.BUY_DEFAULTS);
+  assert.ok(keys.length >= 40, String(keys.length));
+  assert.deepEqual(keys.filter(name => !names.has(name)), []);
+  assert.deepEqual(keys.filter(name => !S.buyMacroText(S.BUY_DEFAULTS[name])), []);
 });

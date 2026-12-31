@@ -26,7 +26,7 @@ const waitFor = async (condition, ms = 3000) => {
 const riddles = [{ id: 'a/獨孤九劍', category: 'a', name: '獨孤九劍', condition: '無', difficulty: '易', reward: '技能', hint: '', page: 'qu1.htm', shared: [] }];
 const pages = { 'qu1.htm': { preamble: '', text: '', steps: [{ no: 1, text: '第一步', commands: 'run site' }, { no: 2, text: '第二步', commands: '' }, { no: 3, text: '第三步', commands: 'run site3' }] } };
 
-function boot({ shared, personal = {}, calls = [], started = [], sharedGate = null, changeListeners = [], sharedNow = () => shared, startResult = true, inventory = null, who = '小貓', store = {}, runMacro = null, stopMacros = () => {}, readBags = null }) {
+function boot({ shared, personal = {}, calls = [], started = [], sharedGate = null, changeListeners = [], sharedNow = () => shared, startResult = true, inventory = null, who = '小貓', store = {}, runMacro = null, stopMacros = () => {}, readBags = null, buyDefaults = {} }) {
   const dom = new JSDOM('<html><body></body></html>', { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   w.chrome = {
@@ -43,7 +43,10 @@ function boot({ shared, personal = {}, calls = [], started = [], sharedGate = nu
       },
     },
   };
-  ['zap-riddles.js', 'hunt-parse.js', 'scholar-items-data.js', 'scholar.js', 'zap-riddle-ui.js'].forEach(file => w.eval(fs.readFileSync(path.join(root, file), 'utf8')));
+  ['zap-riddles.js', 'hunt-parse.js', 'scholar-items-data.js', 'scholar.js'].forEach(file => w.eval(fs.readFileSync(path.join(root, file), 'utf8')));
+  // 內建的購買指令預設：測試預設不帶（不然缺的物品都會有指令），要測預設的測試自己給
+  w.CatworldScholar.BUY_DEFAULTS = buyDefaults;
+  w.eval(fs.readFileSync(path.join(root, 'zap-riddle-ui.js'), 'utf8'));
   const host = w.document.createElement('div');
   const shadow = host.attachShadow({ mode: 'open' });
   shadow.innerHTML = '<div class="panel"><div class="head"></div><div class="body"></div></div>';
@@ -369,5 +372,20 @@ ui('read body with a bag that does not answer: the message says so in warn', asy
     assert.ok(await waitFor(() => /沒有回應/.test(message(page.dom.shadow).textContent)));
     assert.match(message(page.dom.shadow).textContent, /袋子 bag 2 沒有回應/);
     assert.equal(levelOfNote(message(page.dom.shadow)), 'warn');
+  } finally { page.restore(); }
+});
+ui('built-in buy commands fill rows the player has not set; clearing one keeps it empty instead of bringing the default back', async () => {
+  const store = {};
+  const page = await openItems({ store, buyDefaults: { 燒酒螺: 'ride;nw;buy 4' } });
+  try {
+    assert.equal(page.row('燒酒螺').querySelector('.rd-buy').value, 'ride;nw;buy 4');
+    assert.equal(page.runButton('燒酒螺').hidden, false);
+    page.runButton('燒酒螺').click();
+    assert.ok(await waitFor(() => page.dom.started.includes('i')));
+    assert.deepEqual(page.dom.started, ['ride;nw;buy 4', 'i']);
+    assert.equal(store.scholarBuyMacros, undefined, 'running the default stores nothing');
+    page.fill('燒酒螺', '');
+    assert.equal(page.runButton('燒酒螺').hidden, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(store.scholarBuyMacros)), { 燒酒螺: '' });
   } finally { page.restore(); }
 });
