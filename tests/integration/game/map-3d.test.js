@@ -1250,3 +1250,44 @@ ui('motion: a change made while the map window was never opened is applied when 
     assert.equal(fake(page).motions.at(-1), false);
   } finally { page.close(); }
 });
+
+// ---------- 自己的立牌（角色動畫的圖） ----------
+const localAssets = names => message => (message?.type === 'CHARACTER_ASSETS_PROBE' ? { ok: true, local: names } : {});
+const spriteOf = page => { const sprite = lastScene(page).selfSprite; return sprite ? JSON.parse(JSON.stringify(sprite)) : null; };
+const animationRoot = page => page.w.document.getElementById('catworld-character-panel').shadowRoot;
+const bootWithArt = (store, local) => bootPage({ preload: PRELOAD, initialStore: { zapFeatures: { map3d: true }, ...store }, respond: localAssets(local) });
+
+ui('self sprite: with the character animation on and the image available the scene gets the idle cell of the current weapon row, null otherwise', async () => {
+  const page = await bootWithArt({ characterAnimationEnabled: true }, ['characters']);
+  try {
+    await ready(page);
+    assert.ok(await waitFor(() => spriteOf(page) !== null), 'the sprite arrives');
+    assert.deepEqual(spriteOf(page), { url: 'assets/characters.png', cols: 8, rows: 6, col: 0, row: 0 });
+  } finally { page.close(); }
+  const off = await bootWithArt({}, ['characters']);
+  try {
+    await ready(off);
+    await sleep(500);
+    assert.equal(spriteOf(off), null, 'animation off: the block figure');
+  } finally { off.close(); }
+  const none = await bootWithArt({ characterAnimationEnabled: true }, []);
+  try {
+    await ready(none);
+    await sleep(500);
+    assert.equal(spriteOf(none), null, 'no image there: the block figure');
+  } finally { none.close(); }
+});
+
+ui('self sprite: it follows the weapon and the switch of the character animation while the page is open', async () => {
+  const page = await bootWithArt({ characterAnimationEnabled: true }, ['characters']);
+  try {
+    await ready(page);
+    assert.ok(await waitFor(() => spriteOf(page) !== null));
+    const select = animationRoot(page).querySelector('select[aria-label="武器"]');
+    select.value = '刀';
+    select.dispatchEvent(new page.w.Event('change', { bubbles: true }));
+    assert.ok(await waitFor(() => spriteOf(page)?.row === 1), 'another weapon is another row');
+    page.changeListeners.forEach(listener => listener({ characterAnimationEnabled: { newValue: false } }, 'local'));
+    assert.ok(await waitFor(() => spriteOf(page) === null), 'animation switched off: back to the block figure');
+  } finally { page.close(); }
+});

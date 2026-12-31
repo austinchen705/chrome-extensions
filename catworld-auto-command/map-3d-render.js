@@ -1,5 +1,5 @@
 // 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出像素風的方塊世界（草地、石板房間、土路、單行道箭頭、依標記字蓋的各種小房子與標記字、
-// 通往別區的環、固定亂數的樹與石頭、方塊小人、上下樓的階梯與洞）。貼圖全部執行時用 canvas 畫成 16×16 再用最近點取樣放大，沒有任何圖檔；
+// 通往別區的環、固定亂數的樹與石頭、方塊小人、上下樓的階梯與洞）。自己在俯視時用角色動畫的圖（scene.selfSprite）做成面向鏡頭的立牌，沒有圖就用方塊小人。貼圖全部執行時用 canvas 畫成 16×16 再用最近點取樣放大，沒有任何圖檔；
 // 天空是漸層的大球、第一人稱時有緩緩飄動的方塊雲；不開真陰影，小人與樹腳下用圓形的假陰影；樹會輕輕搖（頂點著色器裡算，不用每張更新矩陣）。
 // 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), refit(), dispose() }，
 // 滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
@@ -59,6 +59,7 @@ function create(container, THREE, options = {}) {
 
   const materials = new Map(); // 每種顏色、貼圖加色調各一份的共用材質
   const textures = new Map(); // 像素貼圖
+  let houseParts = new Map(); // 房間鍵 → 那間房的房子與看板（第一人稱站在裡面時不畫，不然牆佔滿整個畫面）
   let pickables = []; // 滑鼠可以指到的房間地板與房子（userData.room＝房間鍵）
   let own = []; // 只屬於這一次建出來的世界的材質與貼圖（環、文字看板），重建時一起釋放
   const timeUniform = { value: 0 }; // 樹搖用的時間（動態效果關掉時固定是 0）
@@ -186,6 +187,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   let world = null;
   // 自己：比別的小人高大一圈的黃色方塊人（腿、手臂、頭），腳下一圈黃環與圓形假陰影（俯視時在一群紅色怪物裡也找得到）
   const me = new THREE.Group();
+  const meVoxel = new THREE.Group(); // 方塊小人；有角色圖時換成立牌（meCard）
+  me.add(meVoxel);
   const meParts = [
     [0.2, 0.3, 0.14, '#f2cc60', 0, 0.36, 0], [0.17, 0.17, 0.17, '#ffe08a', 0, 0.6, 0],
     [0.07, 0.2, 0.07, '#9a7b25', -0.06, 0.26, 0], [0.07, 0.2, 0.07, '#9a7b25', 0.06, 0.26, 0],
@@ -194,7 +197,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   meParts.forEach(([w, h, d, color, x, y, z]) => {
     const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material(color));
     part.position.set(x, y + 0.02, z);
-    me.add(part);
+    meVoxel.add(part);
   });
   const halo = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 32), new THREE.MeshBasicMaterial({ color: '#f2cc60', side: THREE.DoubleSide }));
   halo.rotation.x = -Math.PI / 2;
@@ -202,6 +205,54 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   me.add(halo, blob(0, FLOOR + 0.004, 0, 0.3));
   me.visible = false;
   scene.add(me);
+
+  // 自己的立牌：角色動畫的圖（八欄六列的圖集）裁出一格，貼在面向鏡頭的 Sprite 上，腳底站在房間地板。
+  // 圖的網址可能是擴充功能的檔案或存下來的 data URL：先 fetch 成 blob 再畫到 canvas（直接當材質會因為跨來源讓 WebGL 拒收），都是本機資料，不碰網路
+  const bitmaps = new Map(); // 網址 → Promise<ImageBitmap>
+  let card = null; // { sprite, texture, material, key }
+  let cardKey = '';
+  let cardToken = 0;
+  function clearCard() {
+    if (!card) return;
+    me.remove(card.sprite);
+    card.texture.dispose();
+    card.material.dispose();
+    card = null;
+  }
+  function setSelfSprite(info) {
+    const key = info ? `${info.url}|${info.col}|${info.row}` : '';
+    if (key === cardKey) return;
+    cardKey = key;
+    const token = ++cardToken;
+    if (!info) { clearCard(); meVoxel.visible = true; return; }
+    if (!bitmaps.has(info.url)) bitmaps.set(info.url, fetch(info.url).then(response => response.blob()).then(blob => win.createImageBitmap(blob)));
+    bitmaps.get(info.url).then(bitmap => {
+      if (token !== cardToken) return;
+      const cw = bitmap.width / info.cols, ch = bitmap.height / info.rows;
+      const cell = doc.createElement('canvas');
+      cell.width = Math.round(cw);
+      cell.height = Math.round(ch);
+      cell.getContext('2d').drawImage(bitmap, info.col * cw, info.row * ch, cw, ch, 0, 0, cell.width, cell.height);
+      clearCard();
+      const texture = new THREE.CanvasTexture(cell);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const spriteMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true });
+      const sprite = new THREE.Sprite(spriteMaterial);
+      sprite.center.set(0.5, 0.06);
+      sprite.scale.set(1.3, 1.3, 1);
+      sprite.position.y = FLOOR;
+      me.add(sprite);
+      card = { sprite, texture, material: spriteMaterial };
+      meVoxel.visible = false;
+      invalidate();
+    }).catch(error => {
+      if (token !== cardToken) return;
+      console.warn('[catworld] 3D 地圖的角色圖載入失敗，改用方塊小人', error);
+      clearCard();
+      meVoxel.visible = true;
+      bitmaps.delete(info.url);
+    });
+  }
 
   // 文字貼圖（看板）
   function label(text, color, size, sink = own) {
@@ -240,6 +291,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   function build(data) {
     disposeWorld();
     pickables = [];
+    houseParts = new Map();
     world = new THREE.Group();
     const geometries = new Map();
     // uv 的倍數：長長的路要讓貼圖沿著路重複，不然會被拉得很糊
@@ -286,13 +338,16 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
         const sign = label(room.mark, ANSI[room.color] ?? '#ffffff', 0.42);
         sign.position.set(room.x + 0.18, FLOOR + top + 0.32, room.z - 0.18);
         world.add(sign);
+        houseParts.get(room.key).push(sign);
       }
     });
 
     // 標記字 → 房子的種類：每種用共用的貼圖材質、幾個方塊疊出來（階梯狀的屋頂），回傳房子的高度（掛標記字用）
     function buildHouse(room) {
       const bx = room.x + 0.18, bz = room.z - 0.18;
-      const pick = mesh => { mesh.userData.room = room.key; pickables.push(mesh); return mesh; };
+      const parts = houseParts.get(room.key) ?? [];
+      houseParts.set(room.key, parts);
+      const pick = mesh => { mesh.userData.room = room.key; pickables.push(mesh); parts.push(mesh); return mesh; };
       // 相對房子中心、相對地板頂面的方塊
       const part = (w, h, d, mat, x, y, z) => pick(box(w, h, d, mat, bx + x, FLOOR + y + h / 2, bz + z));
       const wall = (w, h, d, tint) => part(w, h, d, textured('plaster', tint), 0, 0, 0);
@@ -538,13 +593,18 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     crowdOwn = [];
     crowd = null;
   }
-  // 其他玩家與怪物的方塊小人：身體、頭、兩條腿、兩隻手臂（衣服一種顏色、褲子深一點），腳下有圓形假陰影
+  // 其他玩家與怪物的方塊小人：身體、頭、兩條腿、兩隻手臂、兩顆眼睛（臉朝南，預設的相機看得到），腳下有圓形假陰影；
+  // 衣服的顏色依 ID／名稱雜湊在一組色裡挑（玩家偏藍、怪物偏紅，一眼分得出來，同一個人每次都一樣）
+  const PLAYER_CLOTHES = ['#4aa3ff', '#3b82d6', '#5fb0e8', '#6a8fe0', '#2f9bb0', '#7a9be8'];
+  const MOB_CLOTHES = ['#c0392b', '#d35a2f', '#a93226', '#b5473a', '#cf4a4a', '#e0623a'];
+  const hashOf = text => [...String(text)].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7);
   function figure(x, z, bodyColor, headColor) {
-    const parts = [[0.1, 0.16, 0.08, bodyColor, 0, 0.24], [0.09, 0.09, 0.09, headColor, 0, 0.37], [0.035, 0.1, 0.045, '#3a3040', -0.03, 0.17], [0.035, 0.1, 0.045, '#3a3040', 0.03, 0.17],
-      [0.03, 0.13, 0.04, bodyColor, -0.075, 0.25], [0.03, 0.13, 0.04, bodyColor, 0.075, 0.25]];
-    parts.forEach(([w, h, d, color, dx, y]) => {
+    const parts = [[0.1, 0.16, 0.08, bodyColor, 0, 0.24, 0], [0.09, 0.09, 0.09, headColor, 0, 0.37, 0], [0.035, 0.1, 0.045, '#3a3040', -0.03, 0.17, 0], [0.035, 0.1, 0.045, '#3a3040', 0.03, 0.17, 0],
+      [0.03, 0.13, 0.04, bodyColor, -0.075, 0.25, 0], [0.03, 0.13, 0.04, bodyColor, 0.075, 0.25, 0],
+      [0.018, 0.02, 0.01, '#241a1a', -0.022, 0.385, 0.048], [0.018, 0.02, 0.01, '#241a1a', 0.022, 0.385, 0.048]];
+    parts.forEach(([w, h, d, color, dx, y, dz]) => {
       const mesh = new THREE.Mesh(crowdGeometry(w, h, d), material(color));
-      mesh.position.set(x + dx, y + 0.01, z);
+      mesh.position.set(x + dx, y + 0.01, z + dz);
       crowd.add(mesh);
     });
     crowd.add(blob(x, FLOOR + 0.004, z, 0.13));
@@ -555,12 +615,12 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const byKey = Object.fromEntries(data.rooms.map(room => [room.key, room]));
     Object.entries(data.mobs ?? {}).forEach(([key, names]) => {
       const room = byKey[key];
-      if (room) names.slice(0, 4).forEach((_, i) => figure(room.x - 0.28 + (i % 2) * 0.22, room.z + 0.12 + Math.floor(i / 2) * 0.2, '#c0392b', '#f0c27b'));
+      if (room) names.slice(0, 4).forEach((name, i) => figure(room.x - 0.28 + (i % 2) * 0.22, room.z + 0.12 + Math.floor(i / 2) * 0.2, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b'));
     });
     Object.entries(data.players ?? {}).forEach(([key, ids]) => {
       const room = byKey[key];
       if (!room || !ids.length) return;
-      figure(room.x + 0.26, room.z + 0.22, '#4aa3ff', '#f0d2b0');
+      figure(room.x + 0.26, room.z + 0.22, PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], '#f0d2b0');
       if (ids.length > 1) {
         const count = label(`×${ids.length}`, '#9ecbff', 0.22, crowdOwn);
         count.position.set(room.x + 0.26, 0.58, room.z + 0.22);
@@ -615,9 +675,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   function placeCamera() {
     if (mode === 'first') {
       const bob = tween ? Math.sin(tween.t * Math.PI * 2) * 0.015 : 0;
-      // 有標記字的房間，房子蓋在右上角的一塊，眼睛往左下角站一點，不然站在房子的牆裡
-      const away = lastData?.self && rooms[lastData.self]?.mark ? 0.24 : 0;
-      camera.position.set(me.position.x - away, EYE + bob, me.position.z + away);
+      camera.position.set(me.position.x, EYE + bob, me.position.z);
       camera.rotation.set(-0.06, yaw, 0, 'YXZ');
       sky.position.copy(camera.position);
       return;
@@ -707,6 +765,14 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     scene.add(tags);
   }
 
+  // 第一人稱站在有房子的房間裡，那間的房子不畫（眼睛就在房子的牆邊，牆會佔滿畫面）
+  function applyHouses() {
+    houseParts.forEach((parts, key) => {
+      const hidden = mode === 'first' && lastData?.self === key;
+      parts.forEach(part => { part.visible = !hidden; });
+    });
+  }
+
   function setMode(next) {
     if (next === mode) return;
     mode = next;
@@ -717,6 +783,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     camera.updateProjectionMatrix();
     me.visible = mode === 'over' && Boolean(lastData?.self);
     drag = null;
+    applyHouses();
     buildTags();
     invalidate();
   }
@@ -761,6 +828,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const spot = data.self ? rooms[data.self] : null;
     lastData = data;
     me.visible = Boolean(spot) && mode === 'over';
+    applyHouses();
+    setSelfSprite(data.selfSprite ?? null);
     buildTags();
     if (spot) {
       const next = new THREE.Vector3(spot.x, 0, spot.z);
@@ -848,6 +917,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     disposeWorld();
     disposeCrowd();
     lastData = null;
+    cardToken += 1;
+    clearCard();
+    bitmaps.forEach(promise => promise.then(bitmap => bitmap.close?.()).catch(() => {}));
     buildTags();
     crowdGeometries.forEach(item => item.dispose());
     me.traverse(node => { if (node.geometry !== blobGeometry) node.geometry?.dispose(); });

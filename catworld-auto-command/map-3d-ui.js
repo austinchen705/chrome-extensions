@@ -58,6 +58,7 @@ function restoreSize(table) {
 // visibleArea()＝地圖視窗現在顯示的區域、alive()＝擴充功能的連線還活著（失效就自己收掉）、
 // players(區域, 房間代號[])＝其他玩家 { 房間鍵: [ID] }、mobs(區域)＝怪物 { 房間鍵: [名稱] }（資料沒變要回同一個物件）、targets()＝巡怪還沒處理的目標房間鍵陣列、
 // isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）、
+// selfSprite()＝自己的立牌圖 { url, cols, rows, col, row }（角色動畫現在的外觀與武器，沒有圖或動畫關著回 null，繪製器就畫方塊小人）、
 // exits(區域)＝走進房間時記下的出口 { 房間鍵: [出口指令…] }（只有出口行有上下樓的房間；資料沒變要回同一個物件）、
 // keysOn()＝設定頁「第一人稱用方向鍵移動（試用）」有沒有勾、step({ forward, facing, direction, command })＝第一人稱按 ↑（forward 為 true）或 ↓ 且那個方向（direction）有出口時呼叫（command＝實際要送的指令，記下的出口是上下樓時和 direction 不同），
 // 由呼叫端決定送不送（忙碌時不送，回 false）；送出後位置要等伺服器回報才會動，這裡不先動小人
@@ -279,6 +280,8 @@ function attach(deps) {
     }
     const exitTable = base.scene ? deps.exits?.(area) ?? {} : {};
     if (exitTable !== lastExits) { lastExits = exitTable; exitsVersion += 1; }
+    const sprite = deps.selfSprite?.() ?? null;
+    const spriteKey = sprite ? `${sprite.url.length}:${sprite.url.slice(-40)}:${sprite.col}:${sprite.row}` : ''; // 網址可能是很長的 data URL，簽章只放頭尾的特徵
     const leveledKey = `${base.version}:${exitsVersion}`;
     if (base.scene && leveled.key !== leveledKey) leveled = { key: leveledKey, scene: globalThis.CatworldMap3d.withExits(base.scene, exitTable) };
     const scene = base.scene ? leveled.scene : null;
@@ -300,7 +303,7 @@ function attach(deps) {
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, exitsVersion, players, mobsVersion, targets, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, targets, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -314,7 +317,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...scene, self, players, mobs, targets, route: route?.rooms ?? [] };
+    latest = { ...scene, selfSprite: sprite, self, players, mobs, targets, route: route?.rooms ?? [] };
     show('');
     renderInfo();
     renderRoute();

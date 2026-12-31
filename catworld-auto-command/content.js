@@ -2523,6 +2523,7 @@ document.addEventListener('submit', event => {
 // 面板最上方的「數值」區塊（stats-block.js）
 let statsBlock = null;
 let characterAnimation = null;
+let characterAnimationOn = false; // 設定頁「顯示角色動畫」有沒有勾（3D 地圖的立牌只在勾了時用角色圖）
 function readInnScene(text, scene) {
   for (const match of text.matchAll(/^(?:>[ \t]*)?([^\s<>]{1,40})[ \t]+-[ \t]*\r?$/gm)) {
     scene = { '天福樓': 'tianfu-hall', '天福樓二樓': 'tianfu-upstairs', '客店': 'roadside-inn', '客房': 'guest-room', '窩夫樓': 'inn-spring', '窩夫樓二樓': 'inn-spring' }[match[1]];
@@ -2687,7 +2688,8 @@ function initPanel() {
       const seq = ++mountSeq;
       let local = [];
       let stored = {};
-      if ((await chrome.storage.local.get('characterAnimationEnabled')).characterAnimationEnabled === true) {
+      characterAnimationOn = (await chrome.storage.local.get('characterAnimationEnabled')).characterAnimationEnabled === true;
+      if (characterAnimationOn) {
         // 本機有哪些圖整個分頁生命週期不會變，問一次就好（下載中每存一張索引都會觸發這裡）
         if (!localNames) localNames = (await chrome.runtime.sendMessage({ type: assets.PROBE_MESSAGE }).catch(() => null))?.local ?? null;
         local = localNames ?? [];
@@ -2719,6 +2721,7 @@ function initPanel() {
     characterStore.onChanged((changes, area) => {
       if (area !== 'local') return;
       if (changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);
+      if (changes.characterAnimationEnabled) characterAnimationOn = changes.characterAnimationEnabled.newValue === true;
       if (changes.characterAssets || changes.characterAnimationEnabled?.newValue === true) mountCharacterAnimation().catch(() => {});
     });
   } catch (error) {
@@ -2831,6 +2834,8 @@ function initPanel() {
       mobs: map3dMobsOf,
       targets: () => hunt?.targetRooms() ?? [],
       exits: map3dExitsOf,
+      // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
+      selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
       // 「走過去」：巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行就停用（定時、隨機不算；automationBusy，裝備列自動讀取與商人自動 list 也用它）；送出走 startMacro，閒置時佇列不送單一指令，巨集在跑才算 active()
       isBusy: automationBusy,
       send: command => startMacro(command, 'map3d'),

@@ -11,8 +11,9 @@
   - **天空與雲**：天空是很大的反面球（漸層貼圖，天頂的藍到天邊的淡色，跟著相機走），第一人稱的霧用天邊的顏色，遠處地面融進天空；雲是幾團白色方塊，**只在第一人稱**畫（俯視時相機高過雲，會擋住地圖），在自己頭頂的範圍內緩緩飄、飄出去從另一邊回來。光是半球光加一盞斜上方的平行光。
   - **假陰影**：小人（含自己）與樹腳下是圓形的漸層貼圖平面（`blob`，樹的用一個 InstancedMesh）。
   - **樹**：樹幹與兩層樹冠用 InstancedMesh（樹冠每棵綠得不太一樣，`setColorAt`），會輕輕搖：在頂點著色器裡依實例位置錯開相位、越高搖得越多（`swaying`，`onBeforeCompile` 加 `uTime`），不用每張更新矩陣。
-  - **依標記字蓋的房子**（`buildHouse`，幾個方塊疊出階梯狀的屋頂，材質共用）：客（兩層樓、旗與燈籠）、藥（綠頂、藥罐）、當（灰石牆、大門）、錢（金頂、門上的銅錢）、武（寬矮的大廳、紅柱、旗）、驛（長屋、馬欄、乾草）、書（藍頂、台階）、廟（台基、紅柱、翹角金頂）、賭（紅牆黑頂、燈籠）、鑑（紫頂、水晶）、商（櫃台、紅白遮陽棚、木箱）、防（石牆、盾牌）、益、鏢，沒有對應的用一般的房子；標記字的看板掛在房子上方。第一人稱站在有標記字的房間時，眼睛往房子的反方向挪一點，不站在牆裡。
-  - **小人**：自己（黃色，比別人大一圈、腳下有環）與其他玩家、怪物都有身體、頭、腿、手臂。
+  - **依標記字蓋的房子**（`buildHouse`，幾個方塊疊出階梯狀的屋頂，材質共用）：客（兩層樓、旗與燈籠）、藥（綠頂、藥罐）、當（灰石牆、大門）、錢（金頂、門上的銅錢）、武（寬矮的大廳、紅柱、旗）、驛（長屋、馬欄、乾草）、書（藍頂、台階）、廟（台基、紅柱、翹角金頂）、賭（紅牆黑頂、燈籠）、鑑（紫頂、水晶）、商（櫃台、紅白遮陽棚、木箱）、防（石牆、盾牌）、益、鏢，沒有對應的用一般的房子；標記字的看板掛在房子上方。第一人稱站在有房子的房間時，**那一間的房子與看板不畫**（眼睛就在房子的牆邊，牆會佔滿畫面；`applyHouses`），走出去就看得到。
+  - **小人**：其他玩家與怪物是方塊小人，有身體、頭、腿、手臂與兩顆眼睛，衣服顏色依 ID（多人同房是 ID 串起來）或怪物名稱雜湊在一組色裡挑，玩家偏藍、怪物偏紅，同一個人每次都一樣。
+  - **自己的立牌**：俯視時，角色動畫有圖就用它的圖做成面向鏡頭的 Sprite（`scene.selfSprite = { url, cols, rows, col, row }`，圖集八欄六列，取目前外觀與武器那一列的待機＝第一欄），腳底站在房間地板、腳下保留黃環；沒有圖就是方塊小人（黃色，比別人大一圈，腿、手臂、頭）。來源是 `character-animation.js` 的 `selfSprite()`（唯讀，回目前 `.cw-character-sprite` 的圖與武器列；泡湯、鞭等單張特殊圖與疲態圖回 null），`content.js` 在「顯示角色動畫」勾著時經 `deps.selfSprite` 給 3D 地圖；外觀、武器、開關變了，下一次重算（400 毫秒）就跟著換。**不另外下載**：用的是角色動畫已經有的網址（擴充功能的檔案或存下來的 data URL），繪製器先 `fetch` 成 blob、`createImageBitmap`、裁出那一格畫進 canvas 再當材質（直接當材質會因為跨來源被 WebGL 拒收）；載入失敗就維持方塊小人。
 - **動態效果**：設定頁「3D 地圖動態效果（樹搖、雲飄）」（`featureMap3dMotion`，存在 `zapFeatures.map3dMotion`，**缺值＝開**，緊接在「3D 地圖」勾選後面），`content.js` 的 `applyZapFeatures` 呼叫 `map3d.setMotion`，`map-3d-ui.js` 記著、繪製器建好就套用（`renderer.setMotion`）。開著而且視窗看得到時，繪製器持續畫（每秒最多 30 張：樹搖靠時間、雲飄靠每張的時間差）；關掉時時間歸零、畫最後一張靜止的，之後閒置不排下一張（和以前一樣）；視窗關著、按了「2D」一張都不畫，不論開關。
 - **怎麼取代地圖視窗**：3D 容器（`[data-catworld-map3d]`）是 `#map_table` 的子節點、絕對定位疊在 `#map_wrapper` 上（`#map_table` 是 static 時才改 `position: relative`，記著原本的 inline 值）。遊戲原本的文字地圖只用 `#map_wrapper` 的 `visibility: hidden` 藏起來，**絕對不能**移除它、改 `display`（會讓格子失去版面）、改它的 innerHTML：巡怪讀 `document.getElementById('m-區域').innerHTML`（`content.js` 的 `areaHtml`），`map-collect.js` 的 `currentRoom`（伺服器位置關掉時的後備）用格子的 `getBoundingClientRect` 找蓋住 `#map_anchor` 的房間，兩者都要照常。容器不蓋標題列（`#map_header` 是遊戲的拖曳把手，也放標怪物的選單）。藏起來之前 wrapper 的 inline `visibility` 原值存在 wrapper 的 `data-catworld-map3d-hidden` 屬性（值＝原值），關掉功能或按「2D」時照這個還原；新程式啟動時（`attach`）會移除舊程式（擴充功能重新載入後留在頁面上的孤兒，見 `orphan-instances.md`）留下的容器、把手，並照屬性還原 wrapper 的 `visibility`、`#map_table` 的大小與 `position`（`#map_table` 原本是 static 時才被改成 `relative`，原本的 inline 值存在它的 `data-catworld-map3d-position` 屬性，關掉功能時照這個還原）；`sync()` 與 `refresh()` 都先看 `alive()`，失效的孤兒自己 `setEnabled(false)`，不會再碰共用的屬性與節點；擴充功能的連線失效（`alive()` 為 false）時自己 `setEnabled(false)`。容器的 `mousedown` 會 `preventDefault` 並停止傳遞：不讓遊戲輸入框失去游標、事件不傳給遊戲的視窗。
 - **「2D」按鈕**：容器右上角，臨時換回遊戲原本的文字地圖（`pointer-events: none` 讓點擊穿到遊戲的地圖），按鈕變成「3D」，再按回來；不存檔，關掉總開關也重設。
@@ -53,6 +54,7 @@
 - **測試**：
   - `tests/unit/map-3d.test.js`：場景層與 `parseArea` 在真實樣本上一致、標記與顏色、通往別區的標記、`walkCommand`、`routeTo`、`upDownOf`、`stepCommand`、`withExits`；`tests/unit/hunt-parse.test.js`：出口行的上下樓縮寫。
   - `tests/integration/game/map-3d.test.js`（整個 content script 在 jsdom，假繪製器）：開關與遊戲地圖的隱藏與還原（含 inline 原值、孤兒殘留）、「2D」、場景內容與換區、位置後備、視窗關著不畫、站著不動不重畫、WebGL／three.js 失敗、玩家與怪物與目標房間（含跑一次真的巡怪）、說明框、點房間與「走過去」（含忙碌、走不到、已經在、不知道位置、取消）、俯視與第一人稱切換與記住、轉向與羅盤、鍵盤與焦點、視窗大小與還原、方向鍵試用（該送與不該送各一組）。
+  - 自己的立牌（有圖、動畫關著、沒圖、換武器、關閉動畫）也在 `tests/integration/game/map-3d.test.js`。
   - `tests/integration/settings/map-3d-settings-ui.test.js`：「3D 地圖」、動態效果（缺值＝開）與試用勾選會存進 `zapFeatures`，動態效果勾選緊接在「3D 地圖」後面。
   - `tests/unit/settings-backup.test.js`：新的儲存鍵一定要分類。
   - 實際畫面用 headless Chrome（`--use-angle=swiftshader`）截圖確認，README 的截圖也是這樣產生的（用真實的 `map-route.js`、`map-3d*.js` 與 `tests/fixtures/map/` 的樣本）。

@@ -479,7 +479,13 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   motion.addEventListener('change', () => setMotion(motion.checked));
   setMotion(!doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   setWeapon('劍'); render();
-  return { setWeapon, setAppearance, setMount, render, setMotion, specialAttack };
+  // 3D 地圖用（唯讀）：目前外觀與武器那一列的待機圖（圖集第一欄）：{ url, cols, rows, col, row }；沒有圖、或現在是單張的特殊圖（泡湯、鞭、疲態）回 null
+  function selfSprite() {
+    if (sprite.dataset.vitalArt === 'true' || sprite.dataset.bath === 'true') return null;
+    const match = /url\("(.*)"\)/.exec(sprite.style.backgroundImage ?? '');
+    return match ? { url: match[1], cols: 8, rows: 6, col: 0, row: Math.max(0, WEAPONS.indexOf(select.value)) } : null;
+  }
+  return { setWeapon, setAppearance, setMount, render, setMotion, specialAttack, selfSprite };
 }
 // 動畫留在遊戲頁，主控制面板收合或移入置頂視窗都不會帶走它。
 function attachFloating(root, ...urls) {
