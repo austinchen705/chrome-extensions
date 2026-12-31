@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CatWorld Auto Command",
-  "version": "1.231.2",
+  "version": "1.232.0",
   "description": "Configurable commands with immediate stop on verification prompts.",
   "permissions": [
     "storage",
