@@ -62,6 +62,8 @@ const features = (page, value) => {
   page.store.zapFeatures = value;
   page.changeListeners.forEach(listener => listener({ zapFeatures: { newValue: value } }, 'local'));
 };
+// 遊戲印出的房間畫面：出口行加後面的怪物行（※名稱(ID)）；3D 地圖只把這裡看到的怪畫成小人
+const roomView = (page, exits, mobs = []) => page.output(`<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 ${exits}。\n${mobs.map(mob => `  ※${mob}\n`).join('')}</span>`);
 const info = page => page.w.document.querySelector('[data-catworld-map3d-info]');
 const hoverInfo = (page, on) => info(page).dispatchEvent(new page.w.MouseEvent(on ? 'mouseenter' : 'mouseleave'));
 const infoText = page => (info(page).hidden ? '' : [...info(page).children].map(line => line.textContent).join('\n'));
@@ -340,7 +342,7 @@ ui('3d map: players per room come from the server lists (snapshot, single-room u
     assert.deepEqual(lastScene(page).players, { 't/a': ['p1', 'p2'], 't/b': ['p3'] });
     assert.equal(infoText(page), '目前所在：a　玩家 2', 'one line, no mob part when there are none');
     hoverInfo(page, true);
-    assert.equal(infoText(page), '目前所在：a\n玩家 2：p1、p2\n沒有已知的怪物', 'the full list on hover');
+    assert.equal(infoText(page), '目前所在：a\n玩家 2：p1、p2', 'the full list on hover');
     hoverInfo(page, false);
 
     gmcp(page, 'map.update', { name: 't', code: 'a', players: ['p1'] });
@@ -371,19 +373,27 @@ ui('3d map: hovering a room shows its player IDs and mob names, leaving goes bac
     gmcp(page, 'map.sync', { name: 't', players: { c: ['p1', 'p2'] } });
     located(page, 'a');
     openMap(page);
-    assert.ok(await waitFor(() => fake(page).options && lastScene(page)?.mobs['t/b']));
+    assert.ok(await waitFor(() => fake(page).options && lastScene(page)?.knownMobs['t/b']));
     assert.equal(infoText(page), '目前所在：a', 'nothing here: just the room');
     fake(page).options.onHover('t/b');
-    assert.equal(infoText(page), '滑過：b（客）　怪物 1', 'hovering rooms on the canvas updates the one line');
+    assert.equal(infoText(page), '滑過：b（客）　常出沒 1', 'hovering other rooms on the canvas updates the one line, with the data mobs as 常出沒');
+    assert.equal(info(page).querySelector('span').style.color, 'rgb(139, 148, 158)', 'in grey');
     fake(page).options.onHover('t/c');
     assert.equal(infoText(page), '滑過：c　玩家 2');
     hoverInfo(page, true);
-    assert.equal(infoText(page), '滑過：c\n玩家 2：p1、p2\n沒有已知的怪物');
+    assert.equal(infoText(page), '滑過：c\n玩家 2：p1、p2');
+    hoverInfo(page, false);
+    fake(page).options.onHover('t/b');
+    hoverInfo(page, true);
+    assert.equal(infoText(page), '滑過：b（客）\n沒有其他玩家\n常出沒：測試怪');
+    assert.equal(info(page).lastElementChild.style.color, 'rgb(139, 148, 158)');
     hoverInfo(page, false);
     fake(page).options.onHover(null);
     assert.equal(infoText(page), '目前所在：a');
     located(page, 'b');
-    assert.ok(await waitFor(() => /怪物 1/.test(infoText(page))), 'standing in the room counts its mobs');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/b'));
+    roomView(page, 'west 和 east', ['測試怪(test mob)']);
+    assert.ok(await waitFor(() => /怪物 1/.test(infoText(page))), 'standing in the room counts the mobs it printed');
     hoverInfo(page, true);
     assert.match(infoText(page), /怪物：測試怪/);
     hoverInfo(page, false);
@@ -398,17 +408,18 @@ ui('3d map: mobs per room merge the collected ones with the built-in ones and fo
     mapWindow(page);
     located(page, 'a');
     openMap(page);
-    assert.ok(await waitFor(() => lastScene(page)?.mobs['t/c']));
-    assert.deepEqual(lastScene(page).mobs, { 't/b': ['測試怪(test mob)', '內建怪(built in)'], 't/c': ['內建怪二(built two)'] }, 'collected first, then the built-in ones');
+    assert.ok(await waitFor(() => lastScene(page)?.knownMobs['t/c']));
+    assert.deepEqual(lastScene(page).knownMobs, { 't/b': ['測試怪(test mob)', '內建怪(built in)'], 't/c': ['內建怪二(built two)'] }, 'collected first, then the built-in ones');
+    assert.deepEqual(lastScene(page).mobs, {}, 'but none of them is drawn: only mobs seen in your own room are');
     const value = { 't/a': { area: 't', room: 'a', areaName: '測試區', mobs: ['新怪(new mob)'], seen: 2 } };
     page.store.mapMonsters = value;
     page.changeListeners.forEach(listener => listener({ mapMonsters: { newValue: value } }, 'local'));
-    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
-    assert.deepEqual(lastScene(page).mobs['t/a'], ['新怪(new mob)']);
-    assert.deepEqual(lastScene(page).mobs['t/b'], ['內建怪(built in)'], 'the built-in ones stay');
+    assert.ok(await waitFor(() => lastScene(page).knownMobs['t/a']));
+    assert.deepEqual(lastScene(page).knownMobs['t/a'], ['新怪(new mob)']);
+    assert.deepEqual(lastScene(page).knownMobs['t/b'], ['內建怪(built in)'], 'the built-in ones stay');
     located(page, 'x', 'u');
     assert.ok(await waitFor(() => lastScene(page).area === 'u'));
-    assert.deepEqual(lastScene(page).mobs, {}, 'only the shown area');
+    assert.deepEqual(lastScene(page).knownMobs, {}, 'only the shown area');
   } finally { page.close(); }
 });
 
@@ -914,8 +925,8 @@ ui('3d map: collected mobs come first, built-in ones after them, nothing twice, 
     mapWindow(page);
     located(page, 'a');
     openMap(page);
-    assert.ok(await waitFor(() => lastScene(page)?.mobs['t/c']));
-    assert.deepEqual(lastScene(page).mobs, { 't/b': ['內建怪(built in)', '測試怪(test mob)'], 't/c': ['新怪(new mob)'] });
+    assert.ok(await waitFor(() => lastScene(page)?.knownMobs['t/c']));
+    assert.deepEqual(lastScene(page).knownMobs, { 't/b': ['內建怪(built in)', '測試怪(test mob)'], 't/c': ['新怪(new mob)'] });
   } finally { page.close(); }
 });
 
@@ -1066,7 +1077,8 @@ ui('info box: one line by default (code, mark, player count, mob count), the ful
     gmcp(page, 'map.sync', { name: 't', players: { a: ['p1', 'p2', 'p3', 'p4', 'p5'] } });
     located(page, 'a');
     openMap(page);
-    assert.ok(await waitFor(() => lastScene(page)?.mobs['t/a'] && lastScene(page).players['t/a']));
+    assert.ok(await waitFor(() => lastScene(page)?.knownMobs['t/a'] && lastScene(page).players['t/a']));
+    roomView(page, 'east', ['甲(a)', '乙(b)', '丙(c)', '丁(d)', '戊(e)']);
     assert.ok(await waitFor(() => /怪物 5/.test(infoText(page))));
     assert.equal(infoText(page), '目前所在：a　玩家 5　怪物 5');
     assert.equal(info(page).style.maxWidth, '45%');
@@ -1084,7 +1096,9 @@ ui('info box: a room with a mark shows it in the one line, and a room with up to
     mapWindow(page);
     located(page, 'b');
     openMap(page);
-    assert.ok(await waitFor(() => lastScene(page)?.mobs['t/b']));
+    assert.ok(await waitFor(() => lastScene(page)?.knownMobs['t/b']));
+    assert.equal(infoText(page), '目前所在：b（客）', 'the data mobs are not claimed for the room you stand in');
+    roomView(page, 'west 和 east', ['甲(a)', '乙(b)', '丙(c)']);
     assert.ok(await waitFor(() => /怪物 3/.test(infoText(page))));
     assert.equal(infoText(page), '目前所在：b（客）　怪物 3');
     hoverInfo(page, true);
@@ -1289,5 +1303,86 @@ ui('self sprite: it follows the weapon and the switch of the character animation
     assert.ok(await waitFor(() => spriteOf(page)?.row === 1), 'another weapon is another row');
     page.changeListeners.forEach(listener => listener({ characterAnimationEnabled: { newValue: false } }, 'local'));
     assert.ok(await waitFor(() => spriteOf(page) === null), 'animation switched off: back to the block figure');
+  } finally { page.close(); }
+});
+
+// ---------- 怪物小人只畫自己這間房真的看到的 ----------
+const DATA_MOBS = { 't/a': { area: 't', room: 'a', areaName: '測試區', mobs: ['資料怪甲(d1)', '資料怪乙(d2)'], seen: 1 }, 't/b': { area: 't', room: 'b', areaName: '測試區', mobs: ['資料怪丙(d3)'], seen: 1 } };
+
+ui('real mobs: data-only mobs draw no figures anywhere, in your room before a room view or in other rooms', async () => {
+  const page = await boot({ mapMonsters: DATA_MOBS });
+  try {
+    await ready(page);
+    assert.ok(await waitFor(() => lastScene(page).knownMobs['t/a']));
+    await sleep(700);
+    assert.deepEqual(lastScene(page).mobs, {});
+    assert.deepEqual(Object.keys(lastScene(page).knownMobs).sort(), ['t/a', 't/b'], 'the data is still there for the info box');
+  } finally { page.close(); }
+});
+
+ui('real mobs: your room shows exactly the mobs the room view printed', async () => {
+  const page = await boot({ mapMonsters: DATA_MOBS });
+  try {
+    await ready(page);
+    roomView(page, 'east', ['真怪甲(r1)', '真怪乙(r2)', '真怪丙(r3)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    assert.deepEqual(lastScene(page).mobs, { 't/a': ['真怪甲(r1)', '真怪乙(r2)', '真怪丙(r3)'] }, 'not the data ones, and no other room');
+  } finally { page.close(); }
+});
+
+ui('real mobs: a later look with fewer mobs replaces the list, and an empty room view clears it', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    roomView(page, 'east', ['真怪甲(r1)', '真怪乙(r2)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']?.length === 2));
+    roomView(page, 'east', ['真怪乙(r2)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']?.length === 1));
+    assert.deepEqual(lastScene(page).mobs, { 't/a': ['真怪乙(r2)'] });
+    roomView(page, 'east', []);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a'] === undefined));
+  } finally { page.close(); }
+});
+
+ui('real mobs: moving to another room clears them until that room prints its own view', async () => {
+  const page = await boot({ mapMonsters: DATA_MOBS });
+  try {
+    await ready(page);
+    roomView(page, 'east', ['真怪甲(r1)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    located(page, 'b');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/b'));
+    assert.deepEqual(lastScene(page).mobs, {}, 'nothing in the new room until it shows its view');
+    roomView(page, 'west 和 east', ['真怪丁(r4)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/b']));
+    assert.deepEqual(lastScene(page).mobs, { 't/b': ['真怪丁(r4)'] });
+  } finally { page.close(); }
+});
+
+ui('real mobs: several exit lines in a row (a run through rooms) show nothing, because the room is not known', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    roomView(page, 'east', ['真怪甲(r1)']);
+    roomView(page, 'west 和 east', ['真怪乙(r2)']);
+    await sleep(1000);
+    assert.deepEqual(lastScene(page).mobs, {});
+    roomView(page, 'east', ['真怪丙(r3)']); // 對照：單獨一段就畫
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+  } finally { page.close(); }
+});
+
+ui('real mobs: other rooms list the data mobs as grey 常出沒, truncated like the rest, and nothing when there is no data', async () => {
+  const page = await boot({ mapMonsters: { 't/b': { area: 't', room: 'b', areaName: '測試區', mobs: ['甲(a)', '乙(b)', '丙(c)', '丁(d)'], seen: 1 } } });
+  try {
+    await ready(page);
+    assert.ok(await waitFor(() => lastScene(page).knownMobs['t/b']));
+    fake(page).options.onHover('t/b');
+    assert.equal(infoText(page), '滑過：b（客）　常出沒 4');
+    hoverInfo(page, true);
+    assert.equal(infoText(page), '滑過：b（客）\n沒有其他玩家\n常出沒：甲、乙、丙 等 4 種');
+    hoverInfo(page, false);
+    fake(page).options.onHover('t/c');
+    assert.equal(infoText(page), '滑過：c', 'no data: nothing about mobs');
   } finally { page.close(); }
 });

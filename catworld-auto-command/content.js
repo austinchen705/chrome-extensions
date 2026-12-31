@@ -2166,19 +2166,23 @@ const MAP3D_EXITS_KEY = 'map3dExits';
 const MAP3D_EXITS_MAX = 3000; // 最多記這麼多間，超過就丟最舊的
 const MAP3D_EXITS_SETTLE_MS = 600;
 const MAP3D_EXIT_LINE = /^[ \t]*這裡(?:明顯的出口是|唯一的出口是)[^\n]*/gm;
-let exitWatch = null; // { line, count, timer }
+// 同一段房間畫面也記「這間房真的看到的怪物」（只放記憶體，不存檔）：map3dSeen＝{ roomKey, names（名稱(ID)） }，3D 地圖只在自己還在那間房時畫成小人；
+// 之後再有房間畫面（走進來、l）就整個換掉，所以打死的下一次 l 就沒了。解析沿用巡怪的 parseLook（出口行之後的怪物行）
+let map3dSeen = null;
+let exitWatch = null; // { line, text（出口行起到現在的輸出）, count, timer }
 function watchExits(text) {
   if (!text) return;
   const lines = text.match(MAP3D_EXIT_LINE) ?? [];
   if (!exitWatch && !lines.length) return;
-  exitWatch ??= { line: '', count: 0, timer: null };
+  exitWatch ??= { line: '', text: '', count: 0, timer: null };
   exitWatch.count += lines.length;
-  if (lines.length) exitWatch.line = lines[lines.length - 1];
+  if (lines.length) { exitWatch.line = lines[lines.length - 1]; exitWatch.text = text.slice(text.lastIndexOf(exitWatch.line)); } else exitWatch.text = (exitWatch.text + text).slice(0, 6000);
   clearTimeout(exitWatch.timer);
   const watch = exitWatch;
   watch.timer = setTimeout(() => {
     exitWatch = null;
     const key = CatworldMapCollect.currentRoom(document)?.key;
+    map3dSeen = key && watch.count === 1 ? { roomKey: key, names: CatworldHuntParse.parseLook(watch.text).monsters.map(mob => mob.full) } : null;
     if (key && watch.count === 1) recordMap3dExits(key, CatworldHuntParse.parseExits(watch.line)).catch(error => console.error('[catworld] 記錄出口失敗', error));
   }, MAP3D_EXITS_SETTLE_MS);
 }
@@ -2831,7 +2835,8 @@ function initPanel() {
       alive: () => contextAlive(chrome),
       // 每間房的其他玩家（房間鍵 → ID；伺服器名單與地圖視窗後備都在 mapPlayers 裡，自己已排除）、怪物（蒐集到的加內建的）、巡怪還沒處理的目標房間
       players: (area, codes) => Object.fromEntries(codes.map(code => [`${area}/${code}`, mapPlayers(area, code)]).filter(([, ids]) => ids?.length)),
-      mobs: map3dMobsOf,
+      mobs: map3dMobsOf, // 資料上常出沒的怪（只給說明框，滑過別間房時列出）
+      seen: () => map3dSeen, // 自己這間房最近一次房間畫面裡真的看到的怪（畫成小人的只有這個）
       targets: () => hunt?.targetRooms() ?? [],
       exits: map3dExitsOf,
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人

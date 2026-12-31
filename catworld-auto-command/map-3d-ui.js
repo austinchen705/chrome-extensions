@@ -289,8 +289,11 @@ function attach(deps) {
     const known = new Set(rooms.map(room => room.key));
     const self = spot && known.has(spot.key) ? spot.key : null;
     const players = rooms.length ? deps.players?.(area, rooms.map(room => room.code)) ?? {} : {};
-    const mobs = rooms.length ? deps.mobs?.(area) ?? {} : {};
-    if (mobs !== lastMobs) { lastMobs = mobs; mobsVersion += 1; }
+    const knownMobs = rooms.length ? deps.mobs?.(area) ?? {} : {}; // 資料上的怪：只在說明框給別間房看
+    if (knownMobs !== lastMobs) { lastMobs = knownMobs; mobsVersion += 1; }
+    // 畫成小人的只有自己這間房最近一次房間畫面真的看到的怪；走到別間就沒有，直到那裡有新的房間畫面
+    const seen = deps.seen?.() ?? null;
+    const mobs = seen && self && seen.roomKey === self && seen.names.length ? { [self]: seen.names } : {};
     const targets = (rooms.length ? deps.targets?.() ?? [] : []).filter(key => known.has(key));
     // 走到相鄰的房間時，面向轉到走的方向（沒有出口對得上，像被傳送，就維持原本的面向）
     if (self !== lastSelf) {
@@ -303,7 +306,7 @@ function attach(deps) {
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, targets, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, targets, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -317,7 +320,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...scene, selfSprite: sprite, self, players, mobs, targets, route: route?.rooms ?? [] };
+    latest = { ...scene, selfSprite: sprite, self, players, mobs, knownMobs, targets, route: route?.rooms ?? [] };
     show('');
     renderInfo();
     renderRoute();
@@ -556,12 +559,29 @@ function attach(deps) {
     const room = key ? latest.rooms.find(item => item.key === key) : null;
     if (!room || flat || failed) { info.hidden = true; return; }
     const ids = latest.players[key] ?? [];
-    const mobs = (latest.mobs[key] ?? []).map(name => name.replace(/\(.*\)$/, ''));
+    const bare = list => list.map(name => name.replace(/\(.*\)$/, ''));
+    // 自己站的這間：真的看到的怪（怪物 N）；別間房：資料上常出沒的（灰字「常出沒 N」），沒有資料就省略
+    const here = key === latest.self;
+    const mobs = here ? bare(latest.mobs[key] ?? []) : [];
+    const usual = here ? [] : bare(latest.knownMobs?.[key] ?? []);
     const head = `${key === hovered ? '滑過' : '目前所在'}：${room.code}${room.mark ? `（${room.mark}）` : ''}`;
-    const lines = infoOpen
-      ? [head, ids.length ? `玩家 ${ids.length}：${brief(ids, '位')}` : '沒有其他玩家', mobs.length ? `怪物：${brief(mobs, '種')}` : '沒有已知的怪物']
-      : [[head, ids.length ? `玩家 ${ids.length}` : '', mobs.length ? `怪物 ${mobs.length}` : ''].filter(Boolean).join('　')];
-    info.replaceChildren(...lines.map(text => Object.assign(doc.createElement('div'), { textContent: text })));
+    const line = (text, grey) => {
+      const div = Object.assign(doc.createElement('div'), { textContent: text });
+      if (grey) div.style.color = '#8b949e';
+      return div;
+    };
+    if (infoOpen) {
+      info.replaceChildren(line(head), line(ids.length ? `玩家 ${ids.length}：${brief(ids, '位')}` : '沒有其他玩家'),
+        ...(mobs.length ? [line(`怪物：${brief(mobs, '種')}`)] : []), ...(usual.length ? [line(`常出沒：${brief(usual, '種')}`, true)] : []));
+    } else {
+      const main = line([head, ids.length ? `玩家 ${ids.length}` : '', mobs.length ? `怪物 ${mobs.length}` : ''].filter(Boolean).join('　'));
+      if (usual.length) {
+        const grey = Object.assign(doc.createElement('span'), { textContent: `　常出沒 ${usual.length}` });
+        grey.style.color = '#8b949e';
+        main.append(grey);
+      }
+      info.replaceChildren(main);
+    }
     info.hidden = false;
   }
 
