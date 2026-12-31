@@ -1,8 +1,11 @@
-// 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出方塊世界（石板房間、路、單行道箭頭、標記房間的小房子與標記字、
-// 通往別區的環、固定亂數的樹與石頭、方塊小人）。介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), refit(), dispose() }，滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
+// 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出像素風的方塊世界（草地、石板房間、土路、單行道箭頭、依標記字蓋的各種小房子與標記字、
+// 通往別區的環、固定亂數的樹與石頭、方塊小人、上下樓的階梯與洞）。貼圖全部執行時用 canvas 畫成 16×16 再用最近點取樣放大，沒有任何圖檔；
+// 天空是漸層的大球、第一人稱時有緩緩飄動的方塊雲；不開真陰影，小人與樹腳下用圓形的假陰影；樹會輕輕搖（頂點著色器裡算，不用每張更新矩陣）。
+// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), refit(), dispose() }，
+// 滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
-// 不開陰影；最多每秒 30 張；沒有東西在動、視角沒變時不排下一張。
+// 最多每秒 30 張；動態效果（樹搖、雲飄）關掉、而且沒有移動或轉向動畫、視角沒變時不排下一張；視窗關著（setVisible(false)）一張都不畫。
 (() => {
 if (globalThis.CatworldMap3dRender) return;
 
@@ -11,14 +14,27 @@ const FRAME_MS = 1000 / 30;
 const MOVE_SEC = 0.22;
 const TURN_SEC = 0.22;
 const EYE = 0.42; // 第一人稱的眼睛高度
-const SKY = '#7fb3e6';
+const HORIZON = '#d6ebfa'; // 天邊的顏色，第一人稱的霧也用它，遠處的地面才會融進天空
 const NIGHT = '#0d1117';
+const FLOOR = 0.16; // 房間地板的頂面高度
 const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 const yawOf = dir => Math.atan2(-DIRS[dir][0], -DIRS[dir][1]);
 const CLICK_PX = 5; // 按下到放開移動不超過這麼多像素才算點一下，再多就是拖曳旋轉或平移
 // ansi.css 的 XTerm 色碼
 const ANSI = { N0: '#666666', N1: '#cd0000', N2: '#00cd00', N3: '#cdcd00', N4: '#0000ee', N5: '#cd00cd', N6: '#00cdcd', N7: '#e5e5e5', H0: '#7f7f7f', H1: '#ff0000', H2: '#00ff00', H3: '#ffff00', H4: '#5c5cff', H5: '#ff00ff', H6: '#00ffff', H7: '#ffffff' };
 const FONT = '600 64px "Microsoft JhengHei", "PingFang TC", sans-serif';
+
+// 像素貼圖的畫法：[基色 r,g,b, 雜訊幅度, 加上去的細節（g＝2D 畫筆、px(x,y,色)、rnd）]
+const TEXTURES = {
+  grass: [[84, 138, 58], 26, (g, px, rnd) => { for (let i = 0; i < 26; i += 1) px(rnd() * 16 | 0, rnd() * 16 | 0, rnd() < 0.5 ? '#6aa84a' : '#3f7a35'); }],
+  stone: [[168, 164, 154], 14, g => { g.fillStyle = '#8a857b'; for (let i = 0; i < 16; i += 1) { g.fillRect(i, 0, 1, 1); g.fillRect(0, i, 1, 1); g.fillRect(i, 8, 1, 1); g.fillRect(8, i, 1, 1); } }],
+  road: [[206, 186, 140], 18, (g, px, rnd) => { for (let i = 0; i < 10; i += 1) px(rnd() * 16 | 0, rnd() * 16 | 0, '#a58f66'); }],
+  wood: [[146, 98, 54], 10, g => { g.fillStyle = '#6e4724'; for (let y = 0; y < 16; y += 4) g.fillRect(0, y, 16, 1); }],
+  roof: [[226, 226, 226], 12, g => { g.fillStyle = '#9c9c9c'; for (let y = 0; y < 16; y += 4) { g.fillRect(0, y, 16, 1); for (let x = (y / 4) % 2 ? 2 : 6; x < 16; x += 8) g.fillRect(x, y + 1, 1, 3); } }],
+  bark: [[104, 74, 46], 16, g => { g.fillStyle = '#4a321d'; for (let x = 1; x < 16; x += 4) g.fillRect(x, 0, 1, 16); }],
+  leaves: [[64, 146, 62], 40, (g, px, rnd) => { for (let i = 0; i < 30; i += 1) px(rnd() * 16 | 0, rnd() * 16 | 0, rnd() < 0.5 ? '#8fcf6a' : '#2f6a33'); }],
+  plaster: [[236, 226, 204], 9, (g, px, rnd) => { for (let i = 0; i < 8; i += 1) px(rnd() * 16 | 0, rnd() * 16 | 0, '#cfc2a2'); }],
+};
 
 // 只有功能開著、第一次要畫時才載入（不從 CDN 載入，打包在擴充功能裡）
 const loadThree = () => import(chrome.runtime.getURL(THREE_FILE));
@@ -34,32 +50,156 @@ function create(container, THREE, options = {}) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(NIGHT);
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 400);
-  scene.add(new THREE.HemisphereLight('#cfe6ff', '#3a3226', 0.9));
-  const sun = new THREE.DirectionalLight('#fff4d6', 1.4);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 800);
+  // 柔和的光：天空與地面反光的半球光加一盞斜上方的平行光，方塊各面深淺不同就有立體感；不開陰影
+  scene.add(new THREE.HemisphereLight('#eef6ff', '#6b7b50', 1.2));
+  const sun = new THREE.DirectionalLight('#fff1d2', 1.15);
   sun.position.set(20, 40, 15);
   scene.add(sun);
 
-  const materials = new Map(); // 每個顏色一份的共用材質
+  const materials = new Map(); // 每種顏色、貼圖加色調各一份的共用材質
+  const textures = new Map(); // 像素貼圖
   let pickables = []; // 滑鼠可以指到的房間地板與房子（userData.room＝房間鍵）
   let own = []; // 只屬於這一次建出來的世界的材質與貼圖（環、文字看板），重建時一起釋放
+  const timeUniform = { value: 0 }; // 樹搖用的時間（動態效果關掉時固定是 0）
+
+  // 16×16 的像素貼圖（執行時畫，快取），最近點取樣、重複
+  function pixelTexture(name) {
+    if (textures.has(name)) return textures.get(name);
+    const [[r, gr, b], amp, detail] = TEXTURES[name];
+    const c = doc.createElement('canvas');
+    c.width = c.height = 16;
+    const g = c.getContext('2d');
+    let seed = 1000 + [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let y = 0; y < 16; y += 1) for (let x = 0; x < 16; x += 1) {
+      const j = (rnd() - 0.5) * amp;
+      g.fillStyle = `rgb(${Math.max(0, Math.min(255, r + j))},${Math.max(0, Math.min(255, gr + j))},${Math.max(0, Math.min(255, b + j))})`;
+      g.fillRect(x, y, 1, 1);
+    }
+    detail(g, (x, y, color) => { g.fillStyle = color; g.fillRect(x, y, 1, 1); }, rnd);
+    const texture = new THREE.CanvasTexture(c);
+    texture.magFilter = texture.minFilter = THREE.NearestFilter;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    textures.set(name, texture);
+    return texture;
+  }
   const material = color => {
-    if (!materials.has(color)) materials.set(color, new THREE.MeshLambertMaterial({ color }));
-    return materials.get(color);
+    const key = `c|${color}`;
+    if (!materials.has(key)) materials.set(key, new THREE.MeshLambertMaterial({ color }));
+    return materials.get(key);
   };
+  // 貼圖加色調（色調乘上貼圖的顏色，同一張貼圖可以做出不同顏色的屋頂與牆）
+  const textured = (name, tint = '#ffffff') => {
+    const key = `t|${name}|${tint}`;
+    if (!materials.has(key)) materials.set(key, new THREE.MeshLambertMaterial({ map: pixelTexture(name), color: tint }));
+    return materials.get(key);
+  };
+  // 樹與樹葉會搖：在頂點著色器裡依實例的位置錯開相位，越高搖得越多；不用每張更新矩陣
+  const swaying = (mat, amp) => {
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.uTime = timeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uTime;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+float ph = instanceMatrix[3][0] * 1.7 + instanceMatrix[3][2] * 1.3;
+#else
+float ph = 0.0;
+#endif
+transformed.x += sin(uTime * 1.5 + ph) * ${amp.toFixed(3)} * (position.y + 0.5);
+transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y + 0.5);`);
+    };
+    return mat;
+  };
+  const sway = { trunk: swaying(new THREE.MeshLambertMaterial({ map: pixelTexture('bark') }), 0.035), leaf: swaying(new THREE.MeshLambertMaterial({ map: pixelTexture('leaves') }), 0.07) };
+
+  // 圓形的假陰影：中間深、邊緣透明的貼圖，貼在地上的平面
+  const blobTexture = (() => {
+    const c = doc.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    grad.addColorStop(0, 'rgba(0,0,0,.45)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const blobMaterial = new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, depthWrite: false });
+  const blobGeometry = new THREE.PlaneGeometry(1, 1);
+  blobGeometry.rotateX(-Math.PI / 2);
+  const blob = (x, y, z, radius) => {
+    const mesh = new THREE.Mesh(blobGeometry, blobMaterial);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(radius * 2, 1, radius * 2);
+    return mesh;
+  };
+
+  // 天空：很大的反面球，漸層從天頂的藍到天邊的淡色；跟著相機走，永遠在最遠處
+  const sky = (() => {
+    const c = doc.createElement('canvas');
+    c.width = 2;
+    c.height = 256;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#3d82d4');
+    grad.addColorStop(0.35, '#7fb6ea');
+    grad.addColorStop(0.5, HORIZON);
+    grad.addColorStop(1, HORIZON);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 2, 256);
+    const texture = new THREE.CanvasTexture(c);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16), new THREE.MeshBasicMaterial({ map: texture, side: THREE.BackSide, fog: false, depthWrite: false }));
+    mesh.renderOrder = -1;
+    scene.add(mesh);
+    return mesh;
+  })();
+
+  // 雲：幾團白色方塊（只在第一人稱看得到，俯視時在相機下面會擋住地圖），在自己頭頂的範圍內緩緩飄、飄出去從另一邊回來
+  const cloudMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.93, fog: false });
+  const cloudGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const clouds = new THREE.Group();
+  clouds.visible = false;
+  (() => {
+    let seed = 99;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 12; i += 1) {
+      const cloud = new THREE.Group();
+      const puffs = 3 + (rnd() * 3 | 0);
+      for (let k = 0; k < puffs; k += 1) {
+        const puff = new THREE.Mesh(cloudGeometry, cloudMaterial);
+        puff.scale.set(2.2 + rnd() * 2, 0.8 + rnd() * 0.5, 1.6 + rnd() * 1.4);
+        puff.position.set((k - puffs / 2) * 2, (rnd() - 0.5) * 0.4, (rnd() - 0.5) * 1.5);
+        cloud.add(puff);
+      }
+      cloud.position.set((rnd() - 0.5) * 80, 8 + rnd() * 5, (rnd() - 0.5) * 80);
+      cloud.userData.speed = 0.25 + rnd() * 0.35;
+      clouds.add(cloud);
+    }
+    scene.add(clouds);
+  })();
 
   // 場景裡隨區域重建的東西都放在 world；自己的小人常駐在 me
   let world = null;
-  // 自己：比別的小人高大一圈的黃色方塊人，腳下一圈黃環（俯視時在一群紅色怪物裡也找得到）
+  // 自己：比別的小人高大一圈的黃色方塊人（腿、手臂、頭），腳下一圈黃環與圓形假陰影（俯視時在一群紅色怪物裡也找得到）
   const me = new THREE.Group();
-  const meBody = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.14), material('#f2cc60'));
-  meBody.position.y = 0.31;
-  const meHead = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.17, 0.17), material('#ffe08a'));
-  meHead.position.y = 0.55;
+  const meParts = [
+    [0.2, 0.3, 0.14, '#f2cc60', 0, 0.36, 0], [0.17, 0.17, 0.17, '#ffe08a', 0, 0.6, 0],
+    [0.07, 0.2, 0.07, '#9a7b25', -0.06, 0.26, 0], [0.07, 0.2, 0.07, '#9a7b25', 0.06, 0.26, 0],
+    [0.06, 0.24, 0.07, '#f2cc60', -0.14, 0.38, 0], [0.06, 0.24, 0.07, '#f2cc60', 0.14, 0.38, 0],
+  ];
+  meParts.forEach(([w, h, d, color, x, y, z]) => {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material(color));
+    part.position.set(x, y + 0.02, z);
+    me.add(part);
+  });
   const halo = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 32), new THREE.MeshBasicMaterial({ color: '#f2cc60', side: THREE.DoubleSide }));
   halo.rotation.x = -Math.PI / 2;
   halo.position.y = 0.17;
-  me.add(meBody, meHead, halo);
+  me.add(halo, blob(0, FLOOR + 0.004, 0, 0.3));
   me.visible = false;
   scene.add(me);
 
@@ -90,7 +230,7 @@ function create(container, THREE, options = {}) {
   function disposeWorld() {
     if (!world) return;
     scene.remove(world);
-    world.traverse(node => { if (!node.isSprite) node.geometry?.dispose(); }); // Sprite 的幾何是 three.js 共用的，不能放
+    world.traverse(node => { if (!node.isSprite && node.geometry !== blobGeometry) node.geometry?.dispose(); }); // Sprite 的幾何是 three.js 共用的，假陰影的幾何是常駐的，都不能放
     own.forEach(item => item.dispose());
     own = [];
     world = null;
@@ -102,39 +242,195 @@ function create(container, THREE, options = {}) {
     pickables = [];
     world = new THREE.Group();
     const geometries = new Map();
-    const geometry = (w, h, d) => {
-      const key = `${w}|${h}|${d}`;
-      if (!geometries.has(key)) geometries.set(key, new THREE.BoxGeometry(w, h, d));
+    // uv 的倍數：長長的路要讓貼圖沿著路重複，不然會被拉得很糊
+    const geometry = (w, h, d, uMul = 1, vMul = 1) => {
+      const key = `${w}|${h}|${d}|${uMul}|${vMul}`;
+      if (!geometries.has(key)) {
+        const geo = new THREE.BoxGeometry(w, h, d);
+        if (uMul !== 1 || vMul !== 1) {
+          const uv = geo.attributes.uv;
+          for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * uMul, uv.getY(i) * vMul);
+        }
+        geometries.set(key, geo);
+      }
       return geometries.get(key);
     };
-    const box = (w, h, d, color, x, y, z) => {
-      const mesh = new THREE.Mesh(geometry(w, h, d), material(color));
+    // mat 可以是材質，或顏色字串（舊寫法，單色材質）
+    const box = (w, h, d, mat, x, y, z, uMul, vMul) => {
+      const mesh = new THREE.Mesh(geometry(w, h, d, uMul, vMul), typeof mat === 'string' ? material(mat) : mat);
       mesh.position.set(x, y, z);
       world.add(mesh);
       return mesh;
     };
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(data.cols + 40, data.rows + 40), material('#3d5a2a'));
+    const grass = pixelTexture('grass').clone();
+    grass.repeat.set(data.cols + 240, data.rows + 240);
+    grass.needsUpdate = true;
+    const grassMaterial = new THREE.MeshLambertMaterial({ map: grass });
+    own.push(grass, grassMaterial);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(data.cols + 240, data.rows + 240), grassMaterial);
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.02;
     world.add(ground);
 
     const used = new Set(); // 房間、路、出口標記佔掉的格子，不擺裝飾
     const byKey = Object.fromEntries(data.rooms.map(room => [room.key, room]));
+    const floorOf = textured('stone');
+    const markedFloor = textured('stone', '#e0d6bd');
     data.rooms.forEach(room => {
       used.add(`${room.row},${room.col}`);
-      const floor = box(0.86, 0.16, 0.86, room.mark ? '#8a7f6a' : '#9c9488', room.x, 0.08, room.z);
+      const floor = box(0.86, FLOOR, 0.86, room.mark ? markedFloor : floorOf, room.x, FLOOR / 2, room.z);
       floor.userData.room = room.key;
       pickables.push(floor);
       if (room.mark) {
-        const house = box(0.56, 0.5, 0.56, '#b5651d', room.x + 0.18, 0.41, room.z - 0.18);
-        const roof = box(0.66, 0.12, 0.66, '#7a2e1f', room.x + 0.18, 0.72, room.z - 0.18);
-        house.userData.room = roof.userData.room = room.key;
-        pickables.push(house, roof);
+        const top = buildHouse(room);
         const sign = label(room.mark, ANSI[room.color] ?? '#ffffff', 0.42);
-        sign.position.set(room.x + 0.18, 1.02, room.z - 0.18);
+        sign.position.set(room.x + 0.18, FLOOR + top + 0.32, room.z - 0.18);
         world.add(sign);
       }
     });
+
+    // 標記字 → 房子的種類：每種用共用的貼圖材質、幾個方塊疊出來（階梯狀的屋頂），回傳房子的高度（掛標記字用）
+    function buildHouse(room) {
+      const bx = room.x + 0.18, bz = room.z - 0.18;
+      const pick = mesh => { mesh.userData.room = room.key; pickables.push(mesh); return mesh; };
+      // 相對房子中心、相對地板頂面的方塊
+      const part = (w, h, d, mat, x, y, z) => pick(box(w, h, d, mat, bx + x, FLOOR + y + h / 2, bz + z));
+      const wall = (w, h, d, tint) => part(w, h, d, textured('plaster', tint), 0, 0, 0);
+      const roofStack = (w, d, y0, tint, levels = 3) => {
+        for (let i = 0; i < levels; i += 1) part(w - i * 0.15, 0.07, d - i * 0.15, textured('roof', tint), 0, y0 + i * 0.07, 0);
+        return y0 + levels * 0.07;
+      };
+      const door = (w, h, color = '#4a2f1a', z = 0.26) => part(w, h, 0.02, color, 0, 0, z - 0.01);
+      const wood = textured('wood');
+      const gold = '#e8c04a', red = '#b8322a', darkRed = '#7a1f1f';
+      switch (room.mark) {
+        case '客': { // 客棧：兩層樓、掛旗的招牌竿與兩盞燈籠
+          wall(0.5, 0.42, 0.5, '#ffffff');
+          part(0.54, 0.03, 0.54, wood, 0, 0.21, 0);
+          door(0.12, 0.2);
+          const top = roofStack(0.62, 0.62, 0.42, '#b8322a');
+          part(0.03, 0.42, 0.03, wood, 0.3, 0, 0.26);
+          part(0.02, 0.14, 0.12, red, 0.3, 0.28, 0.2);
+          part(0.06, 0.08, 0.06, '#d9402e', -0.22, 0.3, 0.28);
+          part(0.06, 0.08, 0.06, '#d9402e', 0.1, 0.3, 0.28);
+          return top;
+        }
+        case '藥': { // 藥鋪：綠色屋頂、門口幾個藥罐
+          wall(0.5, 0.3, 0.5, '#d6ecd0');
+          door(0.12, 0.16);
+          const top = roofStack(0.6, 0.6, 0.3, '#7ec27f');
+          part(0.07, 0.1, 0.07, '#a0623a', -0.2, 0, 0.3);
+          part(0.07, 0.12, 0.07, '#efe9da', -0.1, 0, 0.3);
+          part(0.07, 0.1, 0.07, '#a0623a', 0.0, 0, 0.3);
+          return top;
+        }
+        case '當': { // 當鋪：灰石牆、大門與兩顆銅釘
+          part(0.5, 0.34, 0.5, textured('stone', '#c9c9d2'), 0, 0, 0);
+          part(0.2, 0.26, 0.02, darkRed, 0, 0, 0.26);
+          part(0.03, 0.03, 0.03, gold, -0.05, 0.12, 0.28);
+          part(0.03, 0.03, 0.03, gold, 0.05, 0.12, 0.28);
+          return roofStack(0.6, 0.6, 0.34, '#6c6c80');
+        }
+        case '錢': { // 錢莊：石牆、金色屋頂、門上的大銅錢
+          part(0.5, 0.32, 0.5, textured('stone', '#efe3b8'), 0, 0, 0);
+          door(0.14, 0.18);
+          part(0.16, 0.16, 0.02, gold, 0, 0.2, 0.26);
+          return roofStack(0.6, 0.6, 0.32, '#f2cf55');
+        }
+        case '武': { // 武館：寬寬矮矮的大廳、四根紅柱、兩面旗
+          part(0.56, 0.22, 0.36, textured('plaster', '#f3e6c8'), 0, 0, -0.04);
+          for (const x of [-0.24, -0.08, 0.08, 0.24]) part(0.04, 0.22, 0.04, darkRed, x, 0, 0.18);
+          part(0.62, 0.05, 0.44, textured('roof', '#9a4034'), 0, 0.22, -0.02);
+          const top = roofStack(0.5, 0.34, 0.27, '#9a4034', 2);
+          part(0.02, 0.34, 0.02, wood, -0.27, 0, 0.26);
+          part(0.1, 0.08, 0.01, red, -0.22, 0.26, 0.26);
+          part(0.02, 0.34, 0.02, wood, 0.27, 0, 0.26);
+          part(0.1, 0.08, 0.01, '#2e6bb5', 0.22, 0.26, 0.26);
+          return top + 0.1;
+        }
+        case '驛': { // 驛站：長屋、前面的馬欄與乾草
+          part(0.5, 0.22, 0.26, textured('plaster', '#e8d6b0'), 0, 0, -0.12);
+          const top = roofStack(0.58, 0.36, 0.22, '#9b6a45', 2);
+          for (const x of [-0.24, -0.08, 0.08, 0.24]) part(0.03, 0.12, 0.03, wood, x, 0, 0.26);
+          part(0.52, 0.025, 0.025, wood, 0, 0.1, 0.26);
+          part(0.12, 0.1, 0.12, '#d9b44a', -0.18, 0, 0.14);
+          part(0.02, 0.36, 0.02, wood, 0.28, 0, -0.1);
+          part(0.1, 0.07, 0.01, '#c0392b', 0.23, 0.29, -0.1);
+          return top;
+        }
+        case '書': { // 書院：藍色屋頂、前面兩級台階與窗
+          wall(0.5, 0.32, 0.46, '#f6efe0');
+          part(0.3, 0.04, 0.1, textured('stone'), 0, 0, 0.28);
+          part(0.22, 0.04, 0.08, textured('stone'), 0, 0.04, 0.27);
+          door(0.12, 0.18, '#4a2f1a', 0.24);
+          part(0.1, 0.08, 0.02, '#5a8fd0', -0.16, 0.16, 0.24);
+          part(0.1, 0.08, 0.02, '#5a8fd0', 0.16, 0.16, 0.24);
+          return roofStack(0.6, 0.56, 0.32, '#4b7fc4');
+        }
+        case '廟': { // 廟：台基、紅柱、翹角的金紅屋頂與寶頂
+          part(0.56, 0.06, 0.56, textured('stone', '#d8d0c0'), 0, 0, 0);
+          wall(0.36, 0.26, 0.36, '#f3dcc0');
+          for (const [x, z] of [[-0.24, 0.24], [0.24, 0.24], [-0.24, -0.24], [0.24, -0.24]]) part(0.04, 0.26, 0.04, darkRed, x, 0.06, z);
+          part(0.6, 0.05, 0.6, textured('roof', '#c9a33c'), 0, 0.32, 0);
+          part(0.46, 0.05, 0.46, textured('roof', '#c9a33c'), 0, 0.37, 0);
+          part(0.32, 0.05, 0.32, textured('roof', '#c9a33c'), 0, 0.42, 0);
+          for (const [x, z] of [[-0.3, 0.3], [0.3, 0.3], [-0.3, -0.3], [0.3, -0.3]]) part(0.06, 0.05, 0.06, gold, x, 0.36, z); // 翹起來的四個角
+          part(0.06, 0.1, 0.06, gold, 0, 0.47, 0);
+          return 0.57;
+        }
+        case '賭': { // 賭坊：紅牆黑頂、金色大門與兩盞燈籠
+          wall(0.5, 0.32, 0.5, '#c24a4a');
+          part(0.16, 0.2, 0.02, gold, 0, 0, 0.26);
+          part(0.06, 0.08, 0.06, gold, -0.2, 0.2, 0.28);
+          part(0.06, 0.08, 0.06, gold, 0.2, 0.2, 0.28);
+          return roofStack(0.6, 0.6, 0.32, '#3a3a48');
+        }
+        case '鑑': { // 鑑定所：紫色屋頂，頂上一顆轉了 45° 的水晶
+          wall(0.5, 0.3, 0.5, '#e4d8f4');
+          door(0.12, 0.16);
+          const top = roofStack(0.6, 0.6, 0.3, '#8a5cc4');
+          const crystal = part(0.12, 0.12, 0.12, '#c7a6ff', 0, top, 0);
+          crystal.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+          return top + 0.12;
+        }
+        case '商': { // 商鋪：木櫃台、紅白條紋的遮陽棚、幾個木箱
+          part(0.44, 0.13, 0.2, wood, 0, 0, 0.06);
+          for (const x of [-0.22, 0.22]) part(0.03, 0.3, 0.03, wood, x, 0, -0.1);
+          part(0.5, 0.2, 0.04, textured('plaster', '#f0e4c8'), 0, 0, -0.22);
+          for (let i = 0; i < 5; i += 1) part(0.1, 0.03, 0.34, i % 2 ? '#f4efe4' : '#c0392b', -0.2 + i * 0.1, 0.3, 0.02);
+          part(0.1, 0.1, 0.1, wood, -0.2, 0, 0.26);
+          part(0.08, 0.07, 0.08, wood, -0.08, 0, 0.27);
+          return 0.33;
+        }
+        case '防': { // 防具店：灰石牆、深色屋頂、門前的盾牌
+          part(0.5, 0.32, 0.5, textured('stone', '#bdbdc6'), 0, 0, 0);
+          door(0.12, 0.18, '#3a2a1c');
+          part(0.16, 0.2, 0.02, '#c9a33c', 0.17, 0.04, 0.265);
+          part(0.13, 0.17, 0.02, '#4a6fa5', 0.17, 0.055, 0.28);
+          return roofStack(0.6, 0.6, 0.32, '#55556a');
+        }
+        case '益': { // 益：藥草色的小鋪
+          wall(0.46, 0.3, 0.46, '#dbeed0');
+          door(0.12, 0.16);
+          part(0.08, 0.08, 0.08, '#6fbf73', -0.18, 0, 0.28);
+          return roofStack(0.56, 0.56, 0.3, '#4fa39b');
+        }
+        case '鏢': { // 鏢局：木牆、深紅屋頂、一面大鏢旗
+          part(0.5, 0.3, 0.5, textured('wood', '#c9a37a'), 0, 0, 0);
+          door(0.14, 0.18);
+          const top = roofStack(0.6, 0.6, 0.3, '#7d2a2a');
+          part(0.02, 0.5, 0.02, wood, 0.3, 0, 0.26);
+          part(0.14, 0.2, 0.01, '#c0392b', 0.24, 0.3, 0.26);
+          return Math.max(top, 0.5);
+        }
+        default: { // 其他標記：一般的房子
+          wall(0.5, 0.3, 0.5, '#ffffff');
+          door(0.12, 0.16);
+          return roofStack(0.6, 0.6, 0.3, '#b84a3a');
+        }
+      }
+    }
+
     // 上下樓（出口行記下來的 up、down、帶方向的 northup 等）：往上是房間上的石階（單純的 up 是木梯），往下是地板的洞加往下的階梯；
     // 帶方向的畫在房間那一側、朝那個方向，單純的上下畫在房間左上角
     data.rooms.forEach(room => (room.updown ?? []).forEach(item => {
@@ -143,26 +439,28 @@ function create(container, THREE, options = {}) {
       const ux = dx / length, uz = dz / length;
       const cx = item.dir ? room.x + ux * 0.27 : room.x - 0.24, cz = item.dir ? room.z + uz * 0.27 : room.z - 0.2;
       const yaw = Math.atan2(ux, uz);
-      const part = (width, height, depth, color, along, y) => {
-        const mesh = box(width, height, depth, color, cx + ux * along, y, cz + uz * along);
+      const part = (width, height, depth, mat, along, y) => {
+        const mesh = box(width, height, depth, mat, cx + ux * along, y, cz + uz * along);
         mesh.rotation.y = yaw;
         mesh.userData.room = room.key;
         pickables.push(mesh);
       };
       if (item.up) {
-        const color = item.dir ? '#b3a88f' : '#8b5a2b';
-        for (let i = 0; i < 4; i += 1) part(0.3, 0.06 * (i + 1), 0.1, color, (i - 1.5) * 0.1, 0.16 + 0.03 * (i + 1));
+        const mat = item.dir ? textured('stone', '#e6dcc2') : textured('wood');
+        for (let i = 0; i < 4; i += 1) part(0.3, 0.06 * (i + 1), 0.1, mat, (i - 1.5) * 0.1, FLOOR + 0.03 * (i + 1));
       } else {
-        part(0.34, 0.012, 0.34, '#120f0b', 0, 0.166);
-        [['#4a4338', 0.3], ['#322d25', 0.22], ['#1d1a15', 0.14]].forEach(([color, width], i) => part(width, 0.012, 0.09, color, (i - 1) * 0.1, 0.173 + 0.0 * i));
+        part(0.34, 0.012, 0.34, '#120f0b', 0, FLOOR + 0.006);
+        [['#4a4338', 0.3], ['#322d25', 0.22], ['#1d1a15', 0.14]].forEach(([color, width], i) => part(width, 0.012, 0.09, color, (i - 1) * 0.1, FLOOR + 0.013));
       }
     }));
+    const roadMaterial = textured('road');
     data.roads.forEach(({ from, to, oneWay }) => {
       const a = byKey[from], b = byKey[to];
       if (!a || !b) return;
       const dx = b.x - a.x, dz = b.z - a.z;
       const dist = Math.hypot(dx, dz);
-      const road = box(0.24, 0.06, Math.max(0.1, dist - 0.8), '#c9b98f', (a.x + b.x) / 2, 0.03, (a.z + b.z) / 2);
+      const length = Math.max(0.1, dist - 0.8);
+      const road = box(0.24, 0.06, length, roadMaterial, (a.x + b.x) / 2, 0.03, (a.z + b.z) / 2, 1, Math.max(1, Math.round(length)));
       road.rotation.y = Math.atan2(dx, dz);
       const steps = Math.max(1, Math.round(dist));
       for (let k = 0; k <= steps; k += 1) used.add(`${Math.round(a.row + (b.row - a.row) * k / steps)},${Math.round(a.col + (b.col - a.col) * k / steps)}`);
@@ -182,10 +480,10 @@ function create(container, THREE, options = {}) {
       world.add(ring);
     });
 
-    // 空的格子擺樹與石頭（固定亂數，每次長得一樣）：用 InstancedMesh，一大片也只有四個繪製呼叫
+    // 空的格子擺樹與石頭（固定亂數，每次長得一樣）：用 InstancedMesh，一大片也只有幾個繪製呼叫；樹幹與兩層樹冠會搖（見 swaying），樹腳下是圓形假陰影
     let seed = 7;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const trunks = [], crowns = [[], []], rocks = [];
+    const trunks = [], crownsLow = [], crownsHigh = [], rocks = [], shadows = [];
     for (let r = -6; r < data.rows + 6; r += 1) for (let c = -6; c < data.cols + 6; c += 1) {
       if (used.has(`${r},${c}`)) continue;
       const near = [-1, 0, 1].some(dr => [-1, 0, 1].some(dc => used.has(`${r + dr},${c + dc}`)));
@@ -193,19 +491,34 @@ function create(container, THREE, options = {}) {
       const x = c - data.cols / 2, z = r - data.rows / 2;
       if (roll < (near ? 0.12 : 0.22)) {
         const h = 0.3 + rand() * 0.3;
-        trunks.push([x, h / 2, z, 0.14, h, 0.14]);
-        crowns[rand() < 0.5 ? 0 : 1].push([x, h + 0.18, z, 0.5, 0.42, 0.5]);
+        const shade = rand();
+        trunks.push([x, h / 2, z, 0.13, h, 0.13, 0]);
+        crownsLow.push([x, h + 0.14, z, 0.52, 0.32, 0.52, shade]);
+        crownsHigh.push([x, h + 0.38, z, 0.34, 0.26, 0.34, shade]);
+        shadows.push([x, 0.004, z, 0.7, 1, 0.7, 0]);
       } else if (roll < (near ? 0.16 : 0.27)) {
-        rocks.push([x, 0.1, z, 0.3, 0.2, 0.3]);
+        rocks.push([x, 0.1, z, 0.3, 0.2, 0.3, 0]);
       }
     }
-    const matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion();
-    [[trunks, '#6b4a2b'], [crowns[0], '#2f7d32'], [crowns[1], '#3f8f3a'], [rocks, '#8d8d8d']].forEach(([list, color]) => {
+    const matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion(), tint = new THREE.Color();
+    const instanced = (list, geo, mat, tinted) => {
       if (!list.length) return;
-      const mesh = new THREE.InstancedMesh(geometry(1, 1, 1), material(color), list.length);
-      list.forEach(([x, y, z, w, h, d], i) => mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(x, y, z), quaternion, new THREE.Vector3(w, h, d))));
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach(([x, y, z, w, h, d, shade], i) => {
+        mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(x, y, z), quaternion, new THREE.Vector3(w, h, d)));
+        if (tinted) mesh.setColorAt(i, tint.setHSL(0.3 + shade * 0.06, 0.45 + shade * 0.15, 0.62 + shade * 0.22)); // 樹冠每棵綠得不太一樣
+      });
       world.add(mesh);
-    });
+    };
+    instanced(trunks, geometry(1, 1, 1), sway.trunk, false);
+    instanced(crownsLow, geometry(1, 1, 1), sway.leaf, true);
+    instanced(crownsHigh, geometry(1, 1, 1), sway.leaf, true);
+    instanced(rocks, geometry(1, 1, 1), textured('stone', '#a8a8a8'), false);
+    if (shadows.length) {
+      const mesh = new THREE.InstancedMesh(blobGeometry, blobMaterial, shadows.length);
+      shadows.forEach(([x, y, z, w, , d], i) => mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(x, y, z), quaternion, new THREE.Vector3(w, 1, d))));
+      world.add(mesh);
+    }
     scene.add(world);
   }
 
@@ -225,12 +538,16 @@ function create(container, THREE, options = {}) {
     crowdOwn = [];
     crowd = null;
   }
+  // 其他玩家與怪物的方塊小人：身體、頭、兩條腿、兩隻手臂（衣服一種顏色、褲子深一點），腳下有圓形假陰影
   function figure(x, z, bodyColor, headColor) {
-    const body = new THREE.Mesh(crowdGeometry(0.1, 0.16, 0.08), material(bodyColor));
-    body.position.set(x, 0.24, z);
-    const head = new THREE.Mesh(crowdGeometry(0.09, 0.09, 0.09), material(headColor));
-    head.position.set(x, 0.37, z);
-    crowd.add(body, head);
+    const parts = [[0.1, 0.16, 0.08, bodyColor, 0, 0.24], [0.09, 0.09, 0.09, headColor, 0, 0.37], [0.035, 0.1, 0.045, '#3a3040', -0.03, 0.17], [0.035, 0.1, 0.045, '#3a3040', 0.03, 0.17],
+      [0.03, 0.13, 0.04, bodyColor, -0.075, 0.25], [0.03, 0.13, 0.04, bodyColor, 0.075, 0.25]];
+    parts.forEach(([w, h, d, color, dx, y]) => {
+      const mesh = new THREE.Mesh(crowdGeometry(w, h, d), material(color));
+      mesh.position.set(x + dx, y + 0.01, z);
+      crowd.add(mesh);
+    });
+    crowd.add(blob(x, FLOOR + 0.004, z, 0.13));
   }
   function buildCrowd(data) {
     disposeCrowd();
@@ -277,6 +594,7 @@ function create(container, THREE, options = {}) {
 
   // ---------- 狀態與視角 ----------
   let layoutKey = '';
+  let motion = true; // 動態效果（樹搖、雲飄）：設定頁「3D 地圖動態效果」，關掉就完全靜止
   let crowdKey = '';
   let rooms = {};
   let visible = false;
@@ -297,14 +615,18 @@ function create(container, THREE, options = {}) {
   function placeCamera() {
     if (mode === 'first') {
       const bob = tween ? Math.sin(tween.t * Math.PI * 2) * 0.015 : 0;
-      camera.position.set(me.position.x, EYE + bob, me.position.z);
+      // 有標記字的房間，房子蓋在右上角的一塊，眼睛往左下角站一點，不然站在房子的牆裡
+      const away = lastData?.self && rooms[lastData.self]?.mark ? 0.24 : 0;
+      camera.position.set(me.position.x - away, EYE + bob, me.position.z + away);
       camera.rotation.set(-0.06, yaw, 0, 'YXZ');
+      sky.position.copy(camera.position);
       return;
     }
     target.copy(me.position).add(pan);
     const s = Math.sin(orbit.phi);
     camera.position.set(target.x + orbit.radius * s * Math.sin(orbit.theta), target.y + orbit.radius * Math.cos(orbit.phi), target.z + orbit.radius * s * Math.cos(orbit.theta));
     camera.lookAt(target);
+    sky.position.copy(camera.position);
   }
 
   function resize() {
@@ -349,12 +671,24 @@ function create(container, THREE, options = {}) {
       if (turning.t === 1) turning = null;
       dirty = true;
     }
+    // 動態效果開著就一直畫（每秒最多 30 張）：樹搖靠時間、雲在第一人稱時才飄；關掉時時間固定在 0，閒置就不再排下一張
+    if (motion) {
+      timeUniform.value = now / 1000;
+      if (mode === 'first') {
+        clouds.children.forEach(cloud => {
+          cloud.position.x += cloud.userData.speed * dt;
+          if (cloud.position.x > 45) cloud.position.x -= 90;
+        });
+        clouds.position.set(me.position.x, 0, me.position.z);
+      }
+      dirty = true;
+    }
     if (dirty) {
       dirty = false;
       placeCamera();
       renderer.render(scene, camera);
     }
-    if (tween || turning) raf = win.requestAnimationFrame(frame);
+    if (tween || turning || motion) raf = win.requestAnimationFrame(frame);
   }
 
   // 第一人稱：自己所在房間的怪物名字（只在這間房畫，標籤的貼圖不便宜）
@@ -376,8 +710,9 @@ function create(container, THREE, options = {}) {
   function setMode(next) {
     if (next === mode) return;
     mode = next;
-    scene.background = new THREE.Color(mode === 'first' ? SKY : NIGHT);
-    scene.fog = mode === 'first' ? new THREE.Fog(SKY, 2, 9) : null;
+    scene.fog = mode === 'first' ? new THREE.Fog(HORIZON, 2, 10) : null;
+    clouds.visible = mode === 'first';
+    clouds.position.set(me.position.x, 0, me.position.z);
     camera.fov = mode === 'first' ? 70 : 50;
     camera.updateProjectionMatrix();
     me.visible = mode === 'over' && Boolean(lastData?.self);
@@ -393,6 +728,14 @@ function create(container, THREE, options = {}) {
     const delta = ((to - yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     if (animate) turning = { from: yaw, to: yaw + delta, t: 0 };
     else { yaw = to; turning = null; }
+    invalidate();
+  }
+
+  // 動態效果開關：開著就持續畫（見 frame）；關掉把時間歸零、畫最後一張靜止的畫面
+  function setMotion(on) {
+    if (Boolean(on) === motion) return;
+    motion = Boolean(on);
+    if (!motion) timeUniform.value = 0;
     invalidate();
   }
 
@@ -507,15 +850,18 @@ function create(container, THREE, options = {}) {
     lastData = null;
     buildTags();
     crowdGeometries.forEach(item => item.dispose());
-    me.traverse(node => node.geometry?.dispose());
+    me.traverse(node => { if (node.geometry !== blobGeometry) node.geometry?.dispose(); });
     halo.material.dispose();
     materials.forEach(item => item.dispose());
+    textures.forEach(item => item.dispose());
+    [sway.trunk, sway.leaf, blobMaterial, cloudMaterial, sky.material].forEach(item => item.dispose());
+    [blobTexture, sky.material.map, blobGeometry, cloudGeometry, sky.geometry].forEach(item => item.dispose());
     renderer.dispose();
     renderer.forceContextLoss?.();
     canvas.remove();
   }
 
-  return { update, setVisible, setMode, setFacing, refit, dispose };
+  return { update, setVisible, setMode, setFacing, setMotion, refit, dispose };
 }
 
 globalThis.CatworldMap3dRender = { loadThree, create };

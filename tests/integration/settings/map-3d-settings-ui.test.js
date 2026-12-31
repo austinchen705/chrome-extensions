@@ -88,7 +88,8 @@ ui('the 第一人稱用方向鍵移動 trial box sits next to the 3D 地圖 box,
   try {
     const keys = doc.getElementById('featureMap3dKeys');
     assert.equal(keys.checked, false);
-    assert.equal(keys.closest('label').previousElementSibling, doc.getElementById('featureMap3d').closest('label'));
+    assert.equal(keys.closest('label').previousElementSibling, doc.getElementById('featureMap3dMotion').closest('label'));
+    assert.equal(doc.getElementById('featureMap3dMotion').closest('label').previousElementSibling, doc.getElementById('featureMap3d').closest('label'), 'the motion box is right after the 3D 地圖 box');
     keys.checked = true;
     fire(doc, keys);
     assert.ok(await waitFor(() => store.zapFeatures?.map3dKeys === true));
@@ -105,6 +106,32 @@ ui('the trial box reads back a saved true', async () => {
   const { dom, doc } = await boot({ zapFeatures: { map3dKeys: true } });
   try {
     assert.equal(doc.getElementById('featureMap3dKeys').checked, true);
+  } finally {
+    dom.window.close();
+  }
+});
+
+ui('the 3D 地圖動態效果 box is on when the key is missing, saves zapFeatures.map3dMotion and keeps the other switches', async () => {
+  const { dom, doc, store } = await boot({ zapFeatures: { map3d: true } });
+  try {
+    const motion = doc.getElementById('featureMap3dMotion');
+    assert.equal(motion.checked, true);
+    motion.checked = false;
+    fire(doc, motion);
+    assert.ok(await waitFor(() => store.zapFeatures?.map3dMotion === false));
+    assert.equal(store.zapFeatures.map3d, true);
+    motion.checked = true;
+    fire(doc, motion);
+    assert.ok(await waitFor(() => store.zapFeatures.map3dMotion === true));
+  } finally {
+    dom.window.close();
+  }
+});
+
+ui('the motion box reads back an explicit false', async () => {
+  const { dom, doc } = await boot({ zapFeatures: { map3dMotion: false } });
+  try {
+    assert.equal(doc.getElementById('featureMap3dMotion').checked, false);
   } finally {
     dom.window.close();
   }

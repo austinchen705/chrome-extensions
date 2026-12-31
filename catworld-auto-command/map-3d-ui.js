@@ -78,6 +78,7 @@ function attach(deps) {
   let container = null, view = null, notice = null, toggle = null, info = null, routeBox = null, modeButton = null, compass = null, handle = null, keyNote = null;
   let pref = { mode: 'over', width: null, height: null };
   let prefLoaded = false;
+  let motion = true; // 設定頁「3D 地圖動態效果」（zapFeatures.map3dMotion，缺值＝開）：樹搖、雲飄
   let facing = 's'; // 第一人稱面向的方向（繪製器只照這個播動畫）
   let compassYaw = yawOf('s'); // 羅盤用的累計角度（不繞回來，轉一格就轉 45°，不會倒轉一大圈）
   let lastSelf = null;
@@ -253,6 +254,7 @@ function attach(deps) {
       renderer = render.create(view, THREE, { onHover: key => { hovered = key; renderInfo(); }, onSelect: key => { selected = key; refresh(true); } });
       drawing = false;
       renderer.setMode?.(pref.mode);
+      renderer.setMotion?.(motion);
       renderer.setFacing?.(facing, false);
     } catch (error) {
       if (enabled) fail(error);
@@ -667,7 +669,13 @@ function attach(deps) {
     }
   }
 
-  return { setEnabled, destroy: () => setEnabled(false), facing: () => facing };
+  // 動態效果開關：功能還沒開、繪製器還沒建出來時只記著，建好就套用
+  function setMotion(on) {
+    motion = on !== false;
+    renderer?.setMotion?.(motion);
+  }
+
+  return { setEnabled, setMotion, destroy: () => setEnabled(false), facing: () => facing };
 }
 
 globalThis.CatworldMap3dUI = { attach };

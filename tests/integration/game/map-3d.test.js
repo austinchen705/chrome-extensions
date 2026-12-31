@@ -14,7 +14,7 @@ const located = (page, code, map = 't') => gmcp(page, 'room.location', { map, co
 
 // 假繪製器：記在頁面的 __map3d 裡，測試從外面讀（JSON 複製一份，才不會碰到 jsdom 視窗的 Array 原型）
 const PRELOAD = `
-globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], refits: 0, failLoad: false, failCreate: false };
+globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], refits: 0, failLoad: false, failCreate: false };
 globalThis.CatworldMap3dRender = {
   loadThree: async () => { __map3d.imports += 1; if (__map3d.failLoad) throw new Error('no three'); return {}; },
   create: (container, THREE, options) => {
@@ -26,6 +26,7 @@ globalThis.CatworldMap3dRender = {
       setVisible: visible => __map3d.calls.push('visible:' + visible),
       setMode: mode => __map3d.modes.push(mode),
       setFacing: (dir, animate) => __map3d.facings.push(dir + (animate === false ? '!' : '')),
+      setMotion: on => __map3d.motions.push(on),
       refit: () => { __map3d.refits += 1; },
       dispose: () => __map3d.calls.push('dispose'),
     };
@@ -1211,5 +1212,41 @@ ui('up/down walking: the arrow keys send the compound exit too, and in a room wh
     assert.ok(await waitFor(() => page.sent.length === 2));
     assert.deepEqual(page.sent, ['eu', 'nu']);
     assert.equal(keyNote(page).hidden, true, 'no 這個方向沒有路 for a way that exists');
+  } finally { page.close(); }
+});
+
+// ---------- 動態效果（樹搖、雲飄）：zapFeatures.map3dMotion，缺值＝開 ----------
+ui('motion: the renderer is told to animate by default and the setting is followed live', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    assert.equal(fake(page).motions.at(-1), true, 'missing key = on');
+    features(page, { map3d: true, map3dMotion: false });
+    assert.equal(fake(page).motions.at(-1), false);
+    features(page, { map3d: true, map3dMotion: true });
+    assert.equal(fake(page).motions.at(-1), true);
+    features(page, { map3d: true });
+    assert.equal(fake(page).motions.at(-1), true, 'back to missing = on');
+  } finally { page.close(); }
+});
+
+ui('motion: switched off in the settings before the renderer exists, the renderer starts without motion', async () => {
+  const page = await boot({ zapFeatures: { map3d: true, map3dMotion: false } });
+  try {
+    await ready(page);
+    assert.equal(fake(page).motions[0], false);
+    assert.ok(!fake(page).motions.includes(true), 'never animated');
+  } finally { page.close(); }
+});
+
+ui('motion: a change made while the map window was never opened is applied when the renderer is created later', async () => {
+  const page = await boot();
+  try {
+    mapWindow(page);
+    located(page, 'a');
+    features(page, { map3d: true, map3dMotion: false });
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).options));
+    assert.equal(fake(page).motions.at(-1), false);
   } finally { page.close(); }
 });

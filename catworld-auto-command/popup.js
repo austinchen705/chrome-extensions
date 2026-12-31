@@ -538,9 +538,9 @@ $('characterAssetsDelete').addEventListener('click', async () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[CA.INDEX_KEY]) showAssetsSize(changes[CA.INDEX_KEY].newValue);
 });
-const FEATURE_BOXES = { mobs: 'featureMobs', items: 'featureItems', riddles: 'featureRiddles', shop: 'featureShop', skills: 'featureSkills', hunt: 'featureHunt', masters: 'featureMasters', whisper: 'featureWhisper', forceCap: 'featureForceCap', scholar: 'featureScholar', map3d: 'featureMap3d', map3dKeys: 'featureMap3dKeys' };
+const FEATURE_BOXES = { mobs: 'featureMobs', items: 'featureItems', riddles: 'featureRiddles', shop: 'featureShop', skills: 'featureSkills', hunt: 'featureHunt', masters: 'featureMasters', whisper: 'featureWhisper', forceCap: 'featureForceCap', scholar: 'featureScholar', map3d: 'featureMap3d', map3dMotion: 'featureMap3dMotion', map3dKeys: 'featureMap3dKeys' };
 // 缺值＝開的功能（其他都是缺值＝關）
-const FEATURE_DEFAULT_ON = new Set(['whisper', 'forceCap', 'scholar']);
+const FEATURE_DEFAULT_ON = new Set(['whisper', 'forceCap', 'scholar', 'map3dMotion']);
 $('whisperColor').addEventListener('change', () => { chrome.storage.local.set({ whisperColor: $('whisperColor').value }); });
 Object.values(FEATURE_BOXES).forEach(id => $(id).addEventListener('change', () => {
   chrome.storage.local.set({ zapFeatures: Object.fromEntries(Object.entries(FEATURE_BOXES).map(([key, box]) => [key, $(box).checked])) });

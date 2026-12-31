@@ -2849,6 +2849,7 @@ function initPanel() {
     mentorUI?.setEnabled(features?.masters === true);
     map3d?.setEnabled(features?.map3d === true);
     map3dKeysOn = features?.map3dKeys === true;
+    map3d?.setMotion(features?.map3dMotion !== false);
     whisperBlock?.setEnabled(features?.whisper !== false);
     // 書生助手那一列：缺值＝顯示；藏起來時助手開著就一起關掉（和按鈕的關閉同一條路），免得看不見卻還在跑
     const scholarShown = features?.scholar !== false;
