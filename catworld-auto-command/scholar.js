@@ -185,10 +185,10 @@ function annotateSighting(records, fields) {
   return [...list.slice(0, -1), { ...last, ...fields }];
 }
 
-// 購買指令（欄位裡用 ; 或換行分隔，可含 @巨集 N）→ 一個巨集文字：先 recall 回客棧，再跑那一列；欄位是空的回 ''（不執行）
+// 購買指令（欄位裡用 ; 或換行分隔，可含 @巨集 N）→ 一個巨集文字，照欄位原樣跑（不自動加 recall，要回客棧的自己寫）；欄位是空的回 ''（不執行）
 function buyMacroText(command) {
   const pieces = String(command ?? '').split(/[;；\r\n]+/).map(piece => piece.trim()).filter(Boolean);
-  return pieces.length ? ['recall', ...pieces].join(';') : '';
+  return pieces.join(';');
 }
 // 「把缺的都跑一遍」要跑的物品名（照清單順序）：最近一次讀身上（owned：{ 名稱: { have } }）缺的、而且有填指令的；沒填的不管哪一類都不跑
 function missingToRun(listItems, owned, macros) {

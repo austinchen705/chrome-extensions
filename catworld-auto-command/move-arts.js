@@ -99,15 +99,18 @@ const NAME_PATTERNS = [
   /只見\s*(\S+?)\s*狂聲大笑/d, // 降龍十八掌的「只見  X  狂聲大笑」
   /只見\s*(\S+?)\s+單手高舉/d, // 飛燕穿雲鞭的「只見X 單手高舉長鞭死命揮舞」
   /應該是\s*(\S+?\(\w+\))悟出了新/d, // 全真劍法等的「應該是X(id)悟出了新的全真劍招！！」（人名連 id 一起換）
-  /「(\S{1,12}?)得我\S{1,8}?絕詣/d, // 太極劍的「X得我太極劍絕詣，臨陣創出的『纏絲劍』」（張三豐撫鬚笑道）
+  /「(\S{1,12}?)得我\S{1,8}?絕詣/d,
+  /但見\s*(\S+?)\s+神態灑脫/d, // 獨孤九劍的「但見 X 神態灑脫」（同一個人名也在行首的「X劍」「X式」，見 renameKnown） // 太極劍的「X得我太極劍絕詣，臨陣創出的『纏絲劍』」（張三豐撫鬚笑道）
 ];
 // 這些字出現在人名的位置時不是人名（唐門大散手的「一行小字：咱家」是遊戲固定的字，每個人悟都一樣）
 const NOT_NAMES = ['你', '咱家'];
-// 每一行符合 NAME_PATTERNS 的人名換成「你」。回 { lines, changed, known }：known＝有符合的行（人名都處理好了，可以存）；changed＝真的換了字
+// 每一行符合 NAME_PATTERNS 的人名換成「你」；兩個字以上的人名在圖裡其他地方出現也一起換（獨孤九劍的「X劍」「X式」）。
+// 回 { lines, changed, known }：known＝有符合的行（人名都處理好了，可以存）；changed＝真的換了字
 function renameKnown(lines) {
   let changed = false;
   let known = false;
-  const next = lines.map(line => {
+  const names = new Set();
+  const matched = lines.map(line => {
     const text = textOf(line);
     for (const pattern of NAME_PATTERNS) {
       const match = pattern.exec(text);
@@ -115,9 +118,19 @@ function renameKnown(lines) {
       known = true;
       if (NOT_NAMES.includes(match[1])) return line;
       changed = true;
+      if ([...match[1]].length >= 2) names.add(match[1]);
       return replaceRange(line, [...text.slice(0, match.indices[1][0])].length, [...match[1]].length, '你');
     }
     return line;
+  });
+  const next = matched.map(line => {
+    let out = line;
+    for (const name of names) {
+      for (let from = textOf(out).indexOf(name); from >= 0; from = textOf(out).indexOf(name)) {
+        out = replaceRange(out, [...textOf(out).slice(0, from)].length, [...name].length, '你');
+      }
+    }
+    return out;
   });
   return { lines: next, changed, known };
 }

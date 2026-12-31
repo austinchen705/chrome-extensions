@@ -78,3 +78,33 @@ ui('編輯遊戲巨集視窗時，自動送指令後焦點與選取文字留在�
     assert.equal(gameInput.disabled,false);
   } finally {page.close();}
 });
+ui('六脈神劍物品清單的購買指令框：新輸出與自動送指令後保留焦點與選取文字', async () => {
+  const riddles = [{ id: 'a/習得六脈神劍', category: 'a', name: '習得六脈神劍', condition: '無', difficulty: '難', reward: '技能', hint: '', page: 'qu1-7.htm', shared: [] }];
+  const pages = { 'qu1-7.htm': { preamble: '', text: '網站原文', steps: [] } };
+  const respond = message => message.type === 'ZAP_RIDDLES' ? { ok: true, riddles, pages } : message.type === 'ZAP_RIDDLE_SHARED' ? { ok: true, steps: {} } : {};
+  const page = await boot({ initialStore: { zapFeatures: { riddles: true } }, respond });
+  try {
+    const root = page.hosts()[0].shadowRoot;
+    const wait = async check => { for (let i = 0; i < 300 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 10)); return check(); };
+    root.querySelector('.rd-open').click();
+    assert.ok(await wait(() => root.querySelector('.rd-row')));
+    root.querySelector('.rd-row').click();
+    const button = label => [...root.querySelectorAll('.rd-btn')].find(item => item.textContent === label);
+    assert.ok(await wait(() => button('物品清單')));
+    button('物品清單').click();
+    const field = root.querySelector('.rd-buy');
+    assert.ok(field);
+    field.value = 'buy wine'; field.focus(); field.setSelectionRange(1, 4);
+    let blurs = 0;
+    field.addEventListener('blur', () => { blurs++; });
+    page.output('<span>路人走了過來。\n</span>');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.ok(root.activeElement === field, '單純新訊息不移走焦點');
+    const result = await page.ask({ type: 'TEST', command: 'look' });
+    assert.equal(result.ok, true);
+    assert.ok(root.activeElement === field, '自動送指令後仍聚焦');
+    assert.equal(blurs, 0, '不可先失焦再恢復');
+    assert.equal(field.selectionStart, 1);
+    assert.equal(field.selectionEnd, 4);
+  } finally { page.close(); }
+});

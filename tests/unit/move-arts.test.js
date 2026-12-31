@@ -273,6 +273,32 @@ test('buildArt replaces another player\'s name in each known announcement shape,
   assert.equal(A.fixStoredNames({ k: entry({ lines: fixed[0].text.split('\n').map(text => [[text, 'H3']]) }) }), null, 'nothing to fix in 咱家');
 });
 
+// 獨孤九劍的悟招圖：人名在「但見 X 神態灑脫」，同一個人名也出現在行首的「X劍」「X式」（樣本取自使用者匯出的悟招圖，人名換成假的）
+const DUGU = (name, other = name) => [
+  ['       ╱  ╱  ╱◣         ︱ ◥◣      ', `${name}劍`],
+  ['╱  ╱  ╱  ╱◣      ╱    █              ', '無從擋起'],
+  ['╲╱  ╱  ╱  ╱█      ◢◤      ', `${name}式`],
+  ['╲╱  ╱  ╱╱      ◢◤                ', '不同以往'],
+  ['╲╱╱      ◢◢◣          但見 ', other, ' 神態灑脫'],
+  ['██◣        一式「 拔劍不思理 」'],
+].flatMap(parts => parts.map((text, index) => ({ text: index === parts.length - 1 ? `${text}\n` : text, classes: [index % 2 ? 'H2' : 'H4', 'X'] })));
+
+test('buildArt: 獨孤九劍「但見 X 神態灑脫」becomes 你, and the same name elsewhere in the art too', () => {
+  const art = A.buildArt(DUGU('測試甲'), '獨孤九劍', '拔劍不思理');
+  assert.ok(art, 'stored');
+  const text = art.lines.map(line => line.map(([chunk]) => chunk).join('')).join('\n');
+  assert.ok(!text.includes('測試甲'), text);
+  assert.match(text, /但見 你 神態灑脫/);
+  assert.match(text, /你劍/);
+  assert.match(text, /你式/);
+});
+
+test('fixStoredNames fixes 「但見 X 神態灑脫」 left in a stored 獨孤九劍 art', () => {
+  const bad = entry({ skill: '獨孤九劍', move: '光翼天雨', nameCodes: ['H7', 'H6', 'H7', 'H6'], lines: [[['◣          但見 ', 'H7'], ['測試乙', 'H2'], [' 神態灑脫', 'H7']], [['一式「 光翼天雨 」', 'H7']]] });
+  const next = A.fixStoredNames({ '獨孤九劍/光翼天雨': bad });
+  assert.deepEqual(next['獨孤九劍/光翼天雨'].lines[0], [['◣          但見 ', 'H7'], ['你', 'H2'], [' 神態灑脫', 'H7']]);
+});
+
 test('fixStoredNames fixes the other known announcement shapes in stored arts', () => {
   const bad = entry({ skill: '甲功', move: '甲乙', nameCodes: ['H5', 'H7'], lines: [[['不覺間「路人', 'H1'], ['乙」領悟了「甲乙」', 'H2']]] });
   const next = A.fixStoredNames({ '甲功/甲乙': bad });

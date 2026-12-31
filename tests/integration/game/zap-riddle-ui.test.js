@@ -296,12 +296,12 @@ ui('item list rows have a command field that is saved, the run button shows only
   } finally { page.restore(); }
 });
 
-ui('the run button sends recall and the command as one macro, then reads i again', async () => {
+ui('the run button sends the command as written (no recall added) as one macro, then reads i again', async () => {
   const page = await openItems({ store: { scholarBuyMacros: { 燒酒螺: 'nw;buy a' } } });
   try {
     page.runButton('燒酒螺').click();
     assert.ok(await waitFor(() => page.dom.started.includes('i')));
-    assert.deepEqual(page.dom.started, ['recall;nw;buy a', 'i']);
+    assert.deepEqual(page.dom.started, ['nw;buy a', 'i']);
     assert.ok(await waitFor(() => /身上有/.test(message(page.dom.shadow).textContent)));
   } finally { page.restore(); }
 });
@@ -318,7 +318,7 @@ ui('run all missing skips owned rows and rows without a command, runs the rest i
     page.dom.started.length = 0;
     page.button('把缺的都跑一遍').click();
     assert.ok(await waitFor(() => page.dom.started.length === 3));
-    assert.deepEqual(page.dom.started, ['recall;kill bear', 'recall;buy a', 'i'], 'list order: 熊皮 comes before 燒酒螺; 竹劍 is owned; 唐詩三百首 has no command');
+    assert.deepEqual(page.dom.started, ['kill bear', 'buy a', 'i'], 'list order: 熊皮 comes before 燒酒螺; 竹劍 is owned; 唐詩三百首 has no command');
   } finally { page.restore(); }
 });
 
@@ -338,7 +338,7 @@ ui('stop cancels the running macro and nothing more is sent, no re-read', async 
     page.button('停止').click();
     assert.ok(await waitFor(() => /已停止/.test(message(page.dom.shadow).textContent)));
     await sleep(50);
-    assert.deepEqual(sent, ['recall;kill bear']);
+    assert.deepEqual(sent, ['kill bear']);
     assert.deepEqual(page.dom.started, [], 'no i read after stop');
     assert.equal(stops, 1);
     assert.equal(page.button('停止').hidden, true);

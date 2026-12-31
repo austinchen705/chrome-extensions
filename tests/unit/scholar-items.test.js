@@ -95,8 +95,8 @@ test('matchInventory handles synthetic lines: one stone, one armor, a name that 
   assert.equal(find('', '玄鐵石').have, false);
 });
 
-test('buyMacroText puts recall first and normalises separators; an empty field gives nothing', () => {
-  assert.equal(S.buyMacroText('buy a; @巨集 3\nbuy b；'), 'recall;buy a;@巨集 3;buy b');
+test('buyMacroText runs the field as written (no recall added) and normalises separators; an empty field gives nothing', () => {
+  assert.equal(S.buyMacroText('buy a; @巨集 3\nbuy b；'), 'buy a;@巨集 3;buy b');
   assert.equal(S.buyMacroText('  ; '), '');
   assert.equal(S.buyMacroText(undefined), '');
 });
