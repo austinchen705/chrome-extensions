@@ -1140,16 +1140,14 @@ ui('up/down: a room with only plain exits records nothing, and a room that lost 
   } finally { page.close(); }
 });
 
-ui('up/down: several exit lines inside the settle window (a run through rooms) are not attributed to the room you end in', async () => {
+ui('up/down: several exit lines inside the settle window (run, or typing fast) record only the last one, for the room you end in', async () => {
   const page = await boot();
   try {
     await ready(page);
     exitsLine(page, 'east 和 up');
     exitsLine(page, 'west 和 down');
-    await sleep(1000);
-    assert.equal(page.store.map3dExits?.['t/a'], undefined);
-    exitsLine(page, 'east 和 up'); // 對照：只有一段出口行就會記
-    assert.ok(await waitFor(() => page.store.map3dExits?.['t/a'], 3000), 'a single arrival is recorded');
+    assert.ok(await waitFor(() => page.store.map3dExits?.['t/a'], 3000));
+    assert.deepEqual([...page.store.map3dExits['t/a']], ['w', 'd'], 'the last view wins');
   } finally { page.close(); }
 });
 
@@ -1359,16 +1357,14 @@ ui('real mobs: moving to another room clears them until that room prints its own
   } finally { page.close(); }
 });
 
-ui('real mobs: several exit lines in a row (a run through rooms) show nothing, because the room is not known', async () => {
+ui('real mobs: several room views in a row (run, or typing fast) draw the mobs of the last view, in the room you end in', async () => {
   const page = await boot();
   try {
     await ready(page);
     roomView(page, 'east', ['真怪甲(r1)']);
     roomView(page, 'west 和 east', ['真怪乙(r2)']);
-    await sleep(1000);
-    assert.deepEqual(lastScene(page).mobs, {});
-    roomView(page, 'east', ['真怪丙(r3)']); // 對照：單獨一段就畫
     assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    assert.deepEqual(lastScene(page).mobs['t/a'], ['真怪乙(r2)'], 'only the last view, not the rooms passed through');
   } finally { page.close(); }
 });
 

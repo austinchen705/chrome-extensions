@@ -2161,7 +2161,7 @@ function watchManualOutdoor(text) {
 }
 // 走進房間時出口行（「這裡明顯的出口是 …」「這裡唯一的出口是 …」）有上下樓（up、down、帶方向的 northup…），記給目前的房間：map3dExits＝{ "區域/房間": [出口指令…] }，
 // 記下那間房的全部出口（要分得出單純的 north 和 northup，3D 地圖才知道地圖上往北的路要送 nu），出口行裡沒有上下樓的房間不記（原本記過的拿掉）。
-// 全域（地圖資料，和 mapMonsters 一樣不分角色）。和手動記戶外格子一樣等 MAP3D_EXITS_SETTLE_MS，讓位置跟上；這段時間內出現不只一段出口行（run 連走好幾間）分不出是哪一間，整批不記
+// 全域（地圖資料，和 mapMonsters 一樣不分角色）。和手動記戶外格子一樣等 MAP3D_EXITS_SETTLE_MS，讓位置跟上；這段時間內出現好幾段出口行（run 連走、打字快）只用最後一段：那就是最後停下來、等完時所在的那間
 const MAP3D_EXITS_KEY = 'map3dExits';
 const MAP3D_EXITS_MAX = 3000; // 最多記這麼多間，超過就丟最舊的
 const MAP3D_EXITS_SETTLE_MS = 600;
@@ -2169,21 +2169,20 @@ const MAP3D_EXIT_LINE = /^[ \t]*這裡(?:明顯的出口是|唯一的出口是)[
 // 同一段房間畫面也記「這間房真的看到的怪物」（只放記憶體，不存檔）：map3dSeen＝{ roomKey, names（名稱(ID)） }，3D 地圖只在自己還在那間房時畫成小人；
 // 之後再有房間畫面（走進來、l）就整個換掉，所以打死的下一次 l 就沒了。解析沿用巡怪的 parseLook（出口行之後的怪物行）
 let map3dSeen = null;
-let exitWatch = null; // { line, text（出口行起到現在的輸出）, count, timer }
+let exitWatch = null; // { line（最後一段出口行）, text（最後一段出口行起到現在的輸出）, timer }
 function watchExits(text) {
   if (!text) return;
   const lines = text.match(MAP3D_EXIT_LINE) ?? [];
   if (!exitWatch && !lines.length) return;
-  exitWatch ??= { line: '', text: '', count: 0, timer: null };
-  exitWatch.count += lines.length;
+  exitWatch ??= { line: '', text: '', timer: null };
   if (lines.length) { exitWatch.line = lines[lines.length - 1]; exitWatch.text = text.slice(text.lastIndexOf(exitWatch.line)); } else exitWatch.text = (exitWatch.text + text).slice(0, 6000);
   clearTimeout(exitWatch.timer);
   const watch = exitWatch;
   watch.timer = setTimeout(() => {
     exitWatch = null;
     const key = CatworldMapCollect.currentRoom(document)?.key;
-    map3dSeen = key && watch.count === 1 ? { roomKey: key, names: CatworldHuntParse.parseLook(watch.text).monsters.map(mob => mob.full) } : null;
-    if (key && watch.count === 1) recordMap3dExits(key, CatworldHuntParse.parseExits(watch.line)).catch(error => console.error('[catworld] 記錄出口失敗', error));
+    map3dSeen = key ? { roomKey: key, names: CatworldHuntParse.parseLook(watch.text).monsters.map(mob => mob.full) } : null;
+    if (key) recordMap3dExits(key, CatworldHuntParse.parseExits(watch.line)).catch(error => console.error('[catworld] 記錄出口失敗', error));
   }, MAP3D_EXITS_SETTLE_MS);
 }
 let map3dExitWrite = Promise.resolve();
