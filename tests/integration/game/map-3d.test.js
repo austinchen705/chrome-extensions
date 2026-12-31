@@ -649,6 +649,25 @@ ui('first person: focus goes to the 3D window on a click and the arrows work the
   } finally { page.close(); }
 });
 
+// 遊戲的 window.onclick：點了任何不是文字框的地方，焦點不在輸入框就用 setTimeout 搶回輸入框（catworld.js）
+ui('first person: the game\'s click handler does not take the focus back from the 3D window', async () => {
+  const page = await boot();
+  try {
+    await firstPerson(page);
+    const doc = page.w.document;
+    const input = doc.getElementById('input');
+    page.w.onclick = event => { if (event.target.type === 'text') return; if (doc.activeElement !== input) page.w.setTimeout(() => input.focus(), 0); };
+    const box = doc.querySelector('[data-catworld-map3d]');
+    input.focus();
+    box.dispatchEvent(new page.w.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    box.dispatchEvent(new page.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(doc.activeElement, box, 'the 3D window keeps the focus after the click');
+    key(page, box, 'ArrowLeft');
+    assert.equal(compass(page).dataset.facing, 'se');
+  } finally { page.close(); }
+});
+
 ui('first person: the compass shows the exits of your room in green, and moving to a neighbour turns you towards it', async () => {
   const page = await boot();
   try {

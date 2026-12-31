@@ -137,6 +137,8 @@ function attach(deps) {
       event.stopPropagation();
       if (pref.mode === 'first') container.focus({ preventScroll: true });
     });
+    // 遊戲的 window.onclick 會在點完任何地方後把焦點搶回輸入框（catworld.js），click 也不往上傳；俯視時焦點本來就留在輸入框，不受影響
+    container.addEventListener('click', event => event.stopPropagation());
     container.addEventListener('keydown', onKey);
     keyNote = doc.createElement('div');
     keyNote.setAttribute(`${MARK}-keynote`, '');
