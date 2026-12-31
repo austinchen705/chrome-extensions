@@ -11,6 +11,7 @@ const MARK = 'data-catworld-map3d';
 const HIDDEN = 'data-catworld-map3d-hidden';
 const REFRESH_MS = 400; // 站著不動、地圖也沒變時什麼都不做；這個定時器是給「靠捲動換格子」的後備位置用的（沒有任何 DOM 變動可看）
 const WARN = '#ffb347';
+const POS_ATTR = 'data-catworld-map3d-position'; // #map_table 原本是 static、被改成 relative 時，原本的 inline position（值）
 const SIZE_ATTR = 'data-catworld-map3d-size'; // 調整大小前 #map_table 原本的 inline width、height、right（JSON），關掉功能時只還原這三個，遊戲自己搬動視窗寫的 top 等不動
 const PREF_KEY = 'map3dView'; // { mode: 'over' | 'first', width, height }：上次選的視角與視窗大小（各裝置自己的版面偏好，不進設定備份）
 const KEY_NOTE_MS = 1800; // 「這個方向沒有路」顯示多久
@@ -29,6 +30,13 @@ function restoreHidden(wrapper) {
   wrapper.style.visibility = wrapper.getAttribute(HIDDEN);
   wrapper.removeAttribute(HIDDEN);
   if (!wrapper.getAttribute('style')) wrapper.removeAttribute('style');
+}
+
+function restorePosition(table) {
+  if (!table.hasAttribute(POS_ATTR)) return;
+  table.style.position = table.getAttribute(POS_ATTR);
+  table.removeAttribute(POS_ATTR);
+  if (!table.getAttribute('style')) table.removeAttribute('style');
 }
 
 function restoreSize(table) {
@@ -52,6 +60,7 @@ function attach(deps) {
   doc.querySelectorAll(`[${MARK}]`).forEach(node => node.remove());
   doc.querySelectorAll(`[${HIDDEN}]`).forEach(restoreHidden);
   doc.querySelectorAll(`[${SIZE_ATTR}]`).forEach(restoreSize);
+  doc.querySelectorAll(`[${POS_ATTR}]`).forEach(restorePosition);
   doc.querySelectorAll(`[${MARK}-handle]`).forEach(node => node.remove());
 
   let enabled = false;
@@ -68,7 +77,6 @@ function attach(deps) {
   let lastSelf = null;
   let stepSent = null; // { from, until }：剛送出的一步，位置還沒更新
   let keyNoteTimer = 0;
-  let tablePosition = null; // 容器要靠 absolute 疊在 #map_table 上：它是 static 時才改成 relative，記著原本的 inline 值
   let lastSignature = '';
   let base = { html: '', area: '', version: 0, scene: null }; // 文字地圖解出來的場景底（不含自己、玩家、怪物、目標）
   let lastMobs = null;
@@ -154,9 +162,10 @@ function attach(deps) {
     handle.style.cssText = 'position:absolute;right:0;bottom:0;width:14px;height:14px;z-index:6;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,#8b949e 50%)';
     handle.addEventListener('mousedown', startResize);
     table.append(handle);
-    if (tablePosition === null) {
-      tablePosition = { changed: false, value: table.style.position };
-      if (doc.defaultView.getComputedStyle(table).position === 'static') { table.style.position = 'relative'; tablePosition.changed = true; }
+    // 容器要靠 absolute 疊在 #map_table 上：它是 static 時才改成 relative，原本的 inline 值存在屬性裡（孤兒留下的也能還原）
+    if (!table.hasAttribute(POS_ATTR) && doc.defaultView.getComputedStyle(table).position === 'static') {
+      table.setAttribute(POS_ATTR, table.style.position);
+      table.style.position = 'relative';
     }
     table.append(container);
   }
@@ -529,6 +538,7 @@ function attach(deps) {
   // 依地圖視窗開關與「2D」狀態調整畫面，並決定要不要跑迴圈
   function sync() {
     if (!enabled) return;
+    if (!alive()) { setEnabled(false); return; } // 孤兒（擴充功能重新載入後留在頁面上的舊程式）不能再碰共用的屬性與節點
     const table = doc.getElementById('map_table');
     if (table) applySize(table);
     if (!table || !isOpen()) {
@@ -584,8 +594,7 @@ function attach(deps) {
     hovered = null;
     const table = doc.getElementById('map_table');
     if (table) restoreSize(table);
-    if (table && tablePosition?.changed) table.style.position = tablePosition.value;
-    tablePosition = null;
+    if (table) restorePosition(table);
     flat = false;
     failed = '';
     prefLoaded = false;

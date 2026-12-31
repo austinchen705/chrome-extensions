@@ -388,7 +388,7 @@ ui('3d map: mobs per room merge the collected ones with the built-in ones and fo
     located(page, 'a');
     openMap(page);
     assert.ok(await waitFor(() => lastScene(page)?.mobs['t/c']));
-    assert.deepEqual(lastScene(page).mobs, { 't/b': ['內建怪(built in)', '測試怪(test mob)'], 't/c': ['內建怪二(built two)'] });
+    assert.deepEqual(lastScene(page).mobs, { 't/b': ['測試怪(test mob)', '內建怪(built in)'], 't/c': ['內建怪二(built two)'] }, 'collected first, then the built-in ones');
     const value = { 't/a': { area: 't', room: 'a', areaName: '測試區', mobs: ['新怪(new mob)'], seen: 2 } };
     page.store.mapMonsters = value;
     page.changeListeners.forEach(listener => listener({ mapMonsters: { newValue: value } }, 'local'));
@@ -872,5 +872,69 @@ ui('arrow keys: while the character is busy (status 忙碌) up and down send not
     key(page, container3d(page), 'ArrowUp');
     assert.ok(await waitFor(() => page.sent.length === 2), 'idle again');
     assert.deepEqual(page.sent, ['e', 'e']);
+  } finally { page.close(); }
+});
+
+ui('3d map: collected mobs come first, built-in ones after them, nothing twice, and a name the player removed (gone) stays out', async () => {
+  const page = await boot({ mapMonsters: {
+    't/b': { area: 't', room: 'b', areaName: '測試區', mobs: ['內建怪(built in)', '測試怪(test mob)'], seen: 1 },
+    't/c': { area: 't', room: 'c', areaName: '測試區', mobs: ['新怪(new mob)'], gone: ['內建怪二(built two)'], seen: 1 },
+  } }, BUILTIN);
+  try {
+    mapWindow(page);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => lastScene(page)?.mobs['t/c']));
+    assert.deepEqual(lastScene(page).mobs, { 't/b': ['內建怪(built in)', '測試怪(test mob)'], 't/c': ['新怪(new mob)'] });
+  } finally { page.close(); }
+});
+
+// ---------- 孤兒（擴充功能重新載入後留在頁面上的舊程式） ----------
+ui('3d map: an instance whose extension context died tears itself down on the next window change instead of hiding the game map again', async () => {
+  const page = await bootPage({ preload: PRELOAD });
+  try {
+    mapWindow(page);
+    let alive = true;
+    const orphan = page.w.CatworldMap3dUI.attach({ doc: page.w.document, location: () => ({ key: 't/a', area: 't', room: 'a' }), visibleArea: () => 't', alive: () => alive });
+    orphan.setEnabled(true);
+    alive = false;
+    const touched = [];
+    new page.w.MutationObserver(records => touched.push(...records)).observe(wrapper(page), { attributes: true });
+    openMap(page);
+    await sleep(300);
+    assert.deepEqual(touched, [], 'the shared attributes were never touched, not even briefly');
+    assert.equal(wrapper(page).style.visibility, '', 'the orphan did not hide the game map');
+    assert.equal(box(page), null);
+    assert.equal(wrapper(page).hasAttribute('data-catworld-map3d-hidden'), false);
+    assert.equal(fake(page).imports, 0);
+  } finally { page.close(); }
+});
+
+ui('3d map: #map_table gets position relative only when it was static, the original inline value is kept in an attribute and comes back when the switch goes off', async () => {
+  const page = await boot();
+  try {
+    mapWindow(page, { tableStyle: 'right:10px;position:static' });
+    const table = page.w.document.getElementById('map_table');
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => table.style.position === 'relative'));
+    assert.equal(table.getAttribute('data-catworld-map3d-position'), 'static');
+    features(page, { map3d: false });
+    assert.equal(table.style.position, 'static');
+    assert.equal(table.hasAttribute('data-catworld-map3d-position'), false);
+    assert.equal(table.style.right, '10px');
+  } finally { page.close(); }
+});
+
+ui('3d map: the position an orphan left on #map_table is restored when a new script starts', async () => {
+  const page = await bootPage({ preload: PRELOAD });
+  try {
+    mapWindow(page, { tableStyle: 'right:10px;position:relative' });
+    const table = page.w.document.getElementById('map_table');
+    table.setAttribute('data-catworld-map3d-position', '');
+    page.w.CatworldMap3dUI.attach({ doc: page.w.document, location: () => null, visibleArea: () => '' });
+    assert.equal(table.style.position, '');
+    assert.equal(table.hasAttribute('data-catworld-map3d-position'), false);
+    assert.equal(table.style.right, '10px');
   } finally { page.close(); }
 });

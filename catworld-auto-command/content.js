@@ -1487,6 +1487,8 @@ function watchSpecialAttackCooldown() {
 }
 // 角色忙碌：狀態欄（#status）是「忙碌」開頭（遊戲可能寫「忙碌:3」），或忙碌冷卻條（#busy）在跑
 const charBusy = () => /^忙碌/.test(readStatus() ?? '') || cooldownRunning('busy');
+// 「自動流程在跑」：巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（定時、隨機不算：它們本來就一直在送，要擋的是會和自動流程搶著送指令的功能）；裝備列自動讀取、商人自動 list、3D 地圖的「走過去」與方向鍵共用
+const automationBusy = () => huntRunning() || macroRuns.size > 0 || charBusy() || Boolean(captcha) || presenceOpen();
 function readAllStats() {
   return Object.fromEntries(Object.keys(CatworldTriggerEngine.STATS).map(name => [name, readStat(name)]));
 }
@@ -2716,7 +2718,7 @@ function initPanel() {
       readExp: () => readNumber('exp'),
       startSteps: text => startMacro(text),
       // 自動讀取穿著要避開：巡怪、遊戲巨集在跑、角色忙碌、驗證碼或真人驗證開著
-      isBusy: () => huntRunning() || macroRuns.size > 0 || charBusy() || Boolean(captcha) || presenceOpen(),
+      isBusy: automationBusy,
     });
   } catch (error) {
     console.error('[catworld] 裝備列初始化失敗', error);
@@ -2728,14 +2730,18 @@ function initPanel() {
   const map3dLoad = () => {
     if (map3dLoading) return;
     map3dLoading = true;
-    mapStore().then(store => {
+    // 蒐集到的名稱排前面（儲存裡的原樣），再接內建的（withBuiltin 是內建在前，巡怪等共用它，不改；這裡自己排）
+    Promise.resolve(chrome.storage.local.get('mapMonsters')).then(data => {
+      const own = data.mapMonsters || {};
       const byArea = new Map();
-      CatworldMapCollect.rows(store).forEach(row => {
+      CatworldMapCollect.rows(CatworldMapCollect.withBuiltin(own)).forEach(row => {
         if (!byArea.has(row.area)) byArea.set(row.area, {});
-        byArea.get(row.area)[`${row.area}/${row.room}`] = row.mobs;
+        const key = `${row.area}/${row.room}`;
+        const mine = (own[key]?.mobs ?? []).filter(name => row.mobs.includes(name));
+        byArea.get(row.area)[key] = [...mine, ...row.mobs.filter(name => !mine.includes(name))];
       });
       map3dRows = byArea;
-    }).catch(() => {}).finally(() => { map3dLoading = false; if (map3dStale) { map3dStale = false; map3dLoad(); } });
+    }).catch(error => console.error('[catworld] 3D 地圖讀怪物資料失敗', error)).finally(() => { map3dLoading = false; if (map3dStale) { map3dStale = false; map3dLoad(); } });
   };
   const map3dNone = {};
   const map3dMobsOf = area => {
@@ -2746,7 +2752,6 @@ function initPanel() {
     if (area === 'local' && changes.mapMonsters && (map3dRows || map3dLoading)) { map3dStale = map3dLoading; if (!map3dLoading) map3dLoad(); }
   });
   let map3dKeysOn = false; // zapFeatures.map3dKeys：第一人稱用方向鍵移動（試用）
-  const map3dBusy = () => huntRunning() || macroRuns.size > 0 || charBusy() || Boolean(captcha) || presenceOpen();
   // 3D 地圖：位置與巡怪同一個入口（伺服器位置，伺服器資料關掉時退回地圖視窗上自己那一格）
   try {
     map3d = CatworldMap3dUI.attach({
@@ -2757,12 +2762,12 @@ function initPanel() {
       players: (area, codes) => Object.fromEntries(codes.map(code => [`${area}/${code}`, mapPlayers(area, code)]).filter(([, ids]) => ids?.length)),
       mobs: map3dMobsOf,
       targets: () => hunt?.targetRooms() ?? [],
-      // 「走過去」：自動流程在跑就停用（和裝備列自動讀取同一組判斷）；送出走 startMacro，閒置時佇列不送單一指令，巨集在跑才算 active()
-      isBusy: map3dBusy,
+      // 「走過去」：巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行就停用（定時、隨機不算；automationBusy，裝備列自動讀取與商人自動 list 也用它）；送出走 startMacro，閒置時佇列不送單一指令，巨集在跑才算 active()
+      isBusy: automationBusy,
       send: command => startMacro(command, 'map3d'),
-      // 第一人稱的方向鍵（試用，設定頁勾了才有）：有出口的方向走一步，走法和「走過去」一樣；自動流程在跑就不送
+      // 第一人稱的方向鍵（試用，設定頁勾了才有）：有出口的方向走一步，走法和「走過去」一樣；忙碌（同一個 automationBusy）就不送
       keysOn: () => map3dKeysOn,
-      step: ({ direction }) => (!map3dBusy() ? startMacro(direction, 'map3d') : false),
+      step: ({ direction }) => (!automationBusy() ? startMacro(direction, 'map3d') : false),
     });
   } catch (error) {
     console.error('[catworld] 3D 地圖初始化失敗', error);
@@ -3412,7 +3417,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // 裝備資料庫的「批次 check」：玩家在 list 摘要按了確認之後，shop-collect.js 才會呼叫這個，交給巨集執行器依序送出
 globalThis.CatworldShopCollect?.setSender?.(text => startMacro(text, 'shop'));
 globalThis.CatworldShopCollect?.setNotify?.(info => whisperBlock?.add(info)); // 自動購買送出後在置頂浮窗的訊息區塊加一行
-globalThis.CatworldShopCollect?.setBusy?.(() => huntRunning() || macroRuns.size > 0 || charBusy() || Boolean(captcha) || presenceOpen()); // 自動 list：這些在跑時不送
+globalThis.CatworldShopCollect?.setBusy?.(automationBusy); // 自動 list：這些在跑時不送
 
 // popup 改了「一直響到確認」開關，不用重新整理遊戲頁就生效
 chrome.storage.onChanged?.addListener((changes, area) => {
