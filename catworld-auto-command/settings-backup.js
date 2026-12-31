@@ -29,7 +29,7 @@ const EXCLUDED_KEYS = [
   'running', 'randomRunning', 'stopReason',
   'sharedCache', 'updateCheck', 'characterAssets', 'lineLastResult', 'lineThrottle', 'captchaSampleLastResult', 'chatScriptState', 'mapHuntChainTrial',
   'cloudSyncPassword', 'cloudSyncAccount', 'cloudSyncBlocks', 'cloudSyncMacros',
-  'popupFolds', 'popupTab', 'panelUi', 'characterPanelUi', 'pipSize', 'macroWindowSize', 'statsCollapsed',
+  'popupFolds', 'popupTab', 'panelUi', 'characterPanelUi', 'pipSize', 'macroWindowSize', 'map3dView', 'statsCollapsed',
   'macroBackup', 'macroNotesWriter', 'settingsBackup', 'gmcpLog', 'gmcpLogEnabled', 'lastCharacter',
 ];
 

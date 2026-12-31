@@ -14,7 +14,7 @@ const located = (page, code, map = 't') => gmcp(page, 'room.location', { map, co
 
 // 假繪製器：記在頁面的 __map3d 裡，測試從外面讀（JSON 複製一份，才不會碰到 jsdom 視窗的 Array 原型）
 const PRELOAD = `
-globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], failLoad: false, failCreate: false };
+globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], refits: 0, failLoad: false, failCreate: false };
 globalThis.CatworldMap3dRender = {
   loadThree: async () => { __map3d.imports += 1; if (__map3d.failLoad) throw new Error('no three'); return {}; },
   create: (container, THREE, options) => {
@@ -24,6 +24,9 @@ globalThis.CatworldMap3dRender = {
     return {
       update: scene => { __map3d.scenes.push(JSON.stringify(scene)); __map3d.calls.push('update'); },
       setVisible: visible => __map3d.calls.push('visible:' + visible),
+      setMode: mode => __map3d.modes.push(mode),
+      setFacing: (dir, animate) => __map3d.facings.push(dir + (animate === false ? '!' : '')),
+      refit: () => { __map3d.refits += 1; },
       dispose: () => __map3d.calls.push('dispose'),
     };
   },
@@ -37,9 +40,9 @@ const AREA_T = '<a class="H7" id="m-t-a">□</a>─<a class="H3 B5" id="m-t-b">�
 const AREA_U = '<a class="H7" id="m-u-x">□</a>─<a class="H7" id="m-u-y">□</a>';
 
 // 遊戲的地圖視窗：標題列、文字地圖（每區一塊）、anchor。anchorAt＝後備位置用的房間：anchor 的矩形在 100,100，那間房的矩形蓋住它
-function mapWindow(page, { areas = `<div id="m-t">${AREA_T}</div><div id="m-u" class="invisible">${AREA_U}</div>`, anchorAt = 'a' } = {}) {
+function mapWindow(page, { tableStyle = 'right:10px', areas = `<div id="m-t">${AREA_T}</div><div id="m-u" class="invisible">${AREA_U}</div>`, anchorAt = 'a' } = {}) {
   const doc = page.w.document;
-  doc.body.insertAdjacentHTML('beforeend', `<div id="map_table" style="right:10px"><span id="map_header">地圖 (<span data-default-grid="□">測試區</span>)</span><div id="map_wrapper">${areas}</div><div id="map_anchor"></div></div>`);
+  doc.body.insertAdjacentHTML('beforeend', `<div id="map_table" style="${tableStyle}"><span id="map_header">地圖 (<span data-default-grid="□">測試區</span>)</span><div id="map_wrapper">${areas}</div><div id="map_anchor"></div></div>`);
   const rect = (left, top) => ({ left, top, width: 20, height: 20, right: left + 20, bottom: top + 20 });
   doc.getElementById('map_anchor').getBoundingClientRect = () => rect(100, 100);
   const state = { at: anchorAt };
@@ -538,5 +541,196 @@ ui('3d walk: while the hunt runs the button is disabled and pressing it sends no
     assert.ok(await waitFor(() => /巡完了/.test(huntText(page)), 6000), huntText(page));
     select(page, 't/b');
     assert.ok(await waitFor(() => go(page).disabled === false), 'enabled again');
+  } finally { page.close(); }
+});
+
+// ---------- 第一人稱、羅盤、記住視角、視窗大小 ----------
+const modeButton = page => page.w.document.querySelector('[data-catworld-map3d-mode]');
+const compass = page => page.w.document.querySelector('[data-catworld-map3d-compass]');
+const dirLabel = (page, dir) => compass(page).querySelector(`[data-catworld-map3d-dir="${dir}"]`);
+const key = (page, target, name) => {
+  const event = new page.w.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return event;
+};
+const handle = page => page.w.document.querySelector('[data-catworld-map3d-handle]');
+const mouse = (page, target, type, x, y) => target.dispatchEvent(new page.w.MouseEvent(type, { clientX: x, clientY: y, buttons: type === 'mouseup' ? 0 : 1, bubbles: true, cancelable: true }));
+async function firstPerson(page, at = 'a') {
+  await ready(page, at);
+  modeButton(page).click();
+  assert.equal(compass(page).hidden, false);
+}
+
+ui('first person: the corner button switches between overhead and first person, the choice is saved and a new page starts with it', async () => {
+  const page = await boot();
+  let store;
+  try {
+    await ready(page);
+    assert.equal(modeButton(page).textContent, '第一人稱');
+    assert.equal(compass(page).hidden, true, 'no compass overhead');
+    modeButton(page).click();
+    assert.equal(modeButton(page).textContent, '俯視');
+    assert.equal(compass(page).hidden, false);
+    assert.equal(fake(page).modes.at(-1), 'first');
+    assert.ok(await waitFor(() => page.store.map3dView?.mode === 'first'));
+    store = JSON.parse(JSON.stringify(page.store));
+    modeButton(page).click();
+    assert.equal(fake(page).modes.at(-1), 'over');
+    assert.ok(await waitFor(() => page.store.map3dView?.mode === 'over'));
+  } finally { page.close(); }
+  const again = await boot({ map3dView: store.map3dView });
+  try {
+    await ready(again);
+    assert.ok(await waitFor(() => again.w.__map3d.modes.at(-1) === 'first'), 'the renderer is told to start in first person');
+    assert.equal(modeButton(again).textContent, '俯視');
+    assert.equal(compass(again).hidden, false);
+  } finally { again.close(); }
+});
+
+ui('first person: left and right turn 45 degrees among the eight directions and send nothing; up and down send nothing for now', async () => {
+  const page = await boot();
+  try {
+    await firstPerson(page);
+    const box = page.w.document.querySelector('[data-catworld-map3d]');
+    assert.equal(compass(page).dataset.facing, 's', 'starts facing south');
+    assert.equal(key(page, box, 'ArrowRight').defaultPrevented, true);
+    assert.equal(compass(page).dataset.facing, 'sw');
+    assert.equal(fake(page).facings.at(-1), 'sw');
+    key(page, box, 'ArrowLeft'); key(page, box, 'ArrowLeft'); key(page, box, 'ArrowLeft');
+    assert.equal(compass(page).dataset.facing, 'e', 'sw -> s -> se -> e');
+    for (let i = 0; i < 8; i += 1) key(page, box, 'ArrowRight');
+    assert.equal(compass(page).dataset.facing, 'e', 'a full turn comes back');
+    key(page, box, 'ArrowUp'); key(page, box, 'ArrowDown');
+    await sleep(500);
+    assert.deepEqual(page.sent, []);
+  } finally { page.close(); }
+});
+
+ui('first person: the arrow keys are not taken while the focus is in the game input, nor overhead', async () => {
+  const page = await boot();
+  try {
+    await firstPerson(page);
+    const box = page.w.document.querySelector('[data-catworld-map3d]');
+    page.w.document.getElementById('input').focus();
+    const event = key(page, page.w.document.getElementById('input'), 'ArrowLeft');
+    assert.equal(event.defaultPrevented, false, 'the game keeps its arrow key');
+    assert.equal(compass(page).dataset.facing, 's');
+    modeButton(page).click(); // 回俯視
+    modeButton(page).click(); // 再回第一人稱（會把焦點給 3D 視窗）
+    page.w.document.getElementById('input').focus();
+    assert.notEqual(page.w.document.activeElement, box);
+    assert.equal(key(page, page.w.document.getElementById('input'), 'ArrowRight').defaultPrevented, false);
+    modeButton(page).click();
+    assert.equal(key(page, box, 'ArrowRight').defaultPrevented, false, 'overhead does not take keys');
+    assert.equal(compass(page).dataset.facing, 's');
+  } finally { page.close(); }
+});
+
+ui('first person: focus goes to the 3D window on a click and the arrows work there', async () => {
+  const page = await boot();
+  try {
+    await firstPerson(page);
+    const box = page.w.document.querySelector('[data-catworld-map3d]');
+    page.w.document.getElementById('input').focus();
+    box.dispatchEvent(new page.w.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    assert.equal(page.w.document.activeElement, box);
+    key(page, box, 'ArrowLeft');
+    assert.equal(compass(page).dataset.facing, 'se');
+  } finally { page.close(); }
+});
+
+ui('first person: the compass shows the exits of your room in green, and moving to a neighbour turns you towards it', async () => {
+  const page = await boot();
+  try {
+    await firstPerson(page);
+    assert.deepEqual(['n', 'e', 'w'].map(dir => dirLabel(page, dir).dataset.open), ['false', 'true', 'false'], 'a has only an exit east');
+    assert.equal(dirLabel(page, 'e').style.color, 'rgb(123, 216, 143)');
+    assert.equal(dirLabel(page, 'w').style.color, 'rgb(72, 79, 88)');
+    located(page, 'b');
+    assert.ok(await waitFor(() => compass(page).dataset.facing === 'e'), 'walking east faces east');
+    assert.equal(fake(page).facings.at(-1), 'e');
+    assert.deepEqual(['w', 'e', 's'].map(dir => dirLabel(page, dir).dataset.open), ['true', 'true', 'false']);
+    // 字維持正的：只有位置在變，沒有任何 rotate
+    assert.doesNotMatch(dirLabel(page, 'n').style.transform, /rotate/);
+    assert.notEqual(dirLabel(page, 'n').style.transform, dirLabel(page, 'e').style.transform);
+  } finally { page.close(); }
+});
+
+ui('first person: selecting rooms is off and a standing selection is dropped', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    select(page, 't/c');
+    assert.notEqual(panelText(page), '');
+    modeButton(page).click();
+    assert.equal(panelText(page), '');
+  } finally { page.close(); }
+});
+
+// 視窗大小：測試替 #map_table 補上矩形（jsdom 不排版）
+function stubRect(page, left, top) {
+  const table = page.w.document.getElementById('map_table');
+  table.getBoundingClientRect = () => {
+    const width = parseFloat(table.style.width) || 400, height = parseFloat(table.style.height) || 300;
+    return { left, top, width, height, right: left + width, bottom: top + height };
+  };
+  return table;
+}
+
+ui('resize: dragging the bottom-right handle resizes the map window, the size is saved, the 3D container follows and the renderer is told', async () => {
+  const page = await boot();
+  try {
+    mapWindow(page, { tableStyle: 'left:100px;top:50px' });
+    const table = stubRect(page, 100, 50);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => handle(page) && fake(page).scenes.length > 0));
+    const refits = fake(page).refits;
+    mouse(page, handle(page), 'mousedown', 500, 350);
+    mouse(page, page.w.document, 'mousemove', 700, 450);
+    assert.equal(table.style.width, '600px');
+    assert.equal(table.style.height, '400px');
+    assert.ok(fake(page).refits > refits);
+    const box = page.w.document.querySelector('[data-catworld-map3d]');
+    assert.equal(box.style.right, '0px', 'the container fills the enlarged window');
+    assert.equal(box.style.bottom, '0px');
+    assert.equal(page.store.map3dView?.width, undefined, 'saved when the mouse is released');
+    mouse(page, page.w.document, 'mouseup', 700, 450);
+    assert.ok(await waitFor(() => page.store.map3dView?.width === 600));
+    assert.deepEqual([page.store.map3dView.width, page.store.map3dView.height], [600, 400]);
+  } finally { page.close(); }
+});
+
+ui('resize: a saved size is applied when the feature is on, and switching it off gives the game window its own inline size and right back', async () => {
+  const page = await boot({ map3dView: { mode: 'over', width: 405, height: 380 } });
+  try {
+    mapWindow(page, { tableStyle: 'right:10px' });
+    const table = stubRect(page, 100, 50);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => table.style.width === '405px'), 'the saved size is applied');
+    assert.equal(table.style.height, '380px');
+    assert.equal(table.style.right, '5px', 'the right edge moved with it, the left edge stays');
+    table.style.top = '77px'; // 遊戲自己搬動視窗
+    features(page, { map3d: false });
+    assert.equal(table.style.width, '');
+    assert.equal(table.style.height, '');
+    assert.equal(table.style.right, '10px');
+    assert.equal(table.style.top, '77px', 'what the game moved is left alone');
+    assert.equal(table.hasAttribute('data-catworld-map3d-size'), false);
+    assert.equal(handle(page), null);
+  } finally { page.close(); }
+});
+
+ui('resize: a window the game had not sized and a bad saved size are left alone', async () => {
+  const page = await boot({ map3dView: { mode: 'over', width: -5, height: 'x' } });
+  try {
+    mapWindow(page);
+    const table = stubRect(page, 100, 50);
+    located(page, 'a');
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).scenes.length > 0));
+    assert.equal(table.style.width, '');
+    assert.equal(table.hasAttribute('data-catworld-map3d-size'), false);
   } finally { page.close(); }
 });

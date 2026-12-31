@@ -1,5 +1,5 @@
 // 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出方塊世界（石板房間、路、單行道箭頭、標記房間的小房子與標記字、
-// 通往別區的環、固定亂數的樹與石頭、方塊小人）。介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), dispose() }，滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
+// 通往別區的環、固定亂數的樹與石頭、方塊小人）。介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), refit(), dispose() }，滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
 // 不開陰影；最多每秒 30 張；沒有東西在動、視角沒變時不排下一張。
@@ -9,6 +9,12 @@ if (globalThis.CatworldMap3dRender) return;
 const THREE_FILE = 'vendor/three/three.module.min.js';
 const FRAME_MS = 1000 / 30;
 const MOVE_SEC = 0.22;
+const TURN_SEC = 0.22;
+const EYE = 0.42; // 第一人稱的眼睛高度
+const SKY = '#7fb3e6';
+const NIGHT = '#0d1117';
+const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
+const yawOf = dir => Math.atan2(-DIRS[dir][0], -DIRS[dir][1]);
 const CLICK_PX = 5; // 按下到放開移動不超過這麼多像素才算點一下，再多就是拖曳旋轉或平移
 // ansi.css 的 XTerm 色碼
 const ANSI = { N0: '#666666', N1: '#cd0000', N2: '#00cd00', N3: '#cdcd00', N4: '#0000ee', N5: '#cd00cd', N6: '#00cdcd', N7: '#e5e5e5', H0: '#7f7f7f', H1: '#ff0000', H2: '#00ff00', H3: '#ffff00', H4: '#5c5cff', H5: '#ff00ff', H6: '#00ffff', H7: '#ffffff' };
@@ -27,7 +33,7 @@ function create(container, THREE, options = {}) {
   container.append(canvas);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0d1117');
+  scene.background = new THREE.Color(NIGHT);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 400);
   scene.add(new THREE.HemisphereLight('#cfe6ff', '#3a3226', 0.9));
   const sun = new THREE.DirectionalLight('#fff4d6', 1.4);
@@ -256,12 +262,22 @@ function create(container, THREE, options = {}) {
   let last = 0;
   let sizeRetried = false;
   let size = { width: 0, height: 0 };
+  let mode = 'over';
+  let yaw = yawOf('s'); // 第一人稱現在朝的方向
+  let turning = null; // { from, to, t }：轉向的短動畫
+  let lastData = null;
   let tween = null; // { from, to, t }：小人走到新房間的短動畫
   const pan = new THREE.Vector3();
   const orbit = { theta: Math.atan2(8, 12), phi: Math.acos(14 / Math.hypot(8, 14, 12)), radius: Math.hypot(8, 14, 12) };
   const target = new THREE.Vector3();
 
   function placeCamera() {
+    if (mode === 'first') {
+      const bob = tween ? Math.sin(tween.t * Math.PI * 2) * 0.015 : 0;
+      camera.position.set(me.position.x, EYE + bob, me.position.z);
+      camera.rotation.set(-0.06, yaw, 0, 'YXZ');
+      return;
+    }
     target.copy(me.position).add(pan);
     const s = Math.sin(orbit.phi);
     camera.position.set(target.x + orbit.radius * s * Math.sin(orbit.theta), target.y + orbit.radius * Math.cos(orbit.phi), target.z + orbit.radius * s * Math.cos(orbit.theta));
@@ -298,10 +314,16 @@ function create(container, THREE, options = {}) {
     }
     sizeRetried = false;
     if (tween) {
-      tween.t = Math.min(1, tween.t + dt / MOVE_SEC);
+      tween.t = Math.min(1, tween.t + dt / (mode === 'first' ? 0.45 : MOVE_SEC));
       const k = tween.t < 0.5 ? 2 * tween.t * tween.t : 1 - (-2 * tween.t + 2) ** 2 / 2;
       me.position.lerpVectors(tween.from, tween.to, k);
       if (tween.t === 1) tween = null;
+      dirty = true;
+    }
+    if (turning) {
+      turning.t = Math.min(1, turning.t + dt / TURN_SEC);
+      yaw = turning.from + (turning.to - turning.from) * turning.t;
+      if (turning.t === 1) turning = null;
       dirty = true;
     }
     if (dirty) {
@@ -309,7 +331,52 @@ function create(container, THREE, options = {}) {
       placeCamera();
       renderer.render(scene, camera);
     }
-    if (tween) raf = win.requestAnimationFrame(frame);
+    if (tween || turning) raf = win.requestAnimationFrame(frame);
+  }
+
+  // 第一人稱：自己所在房間的怪物名字（只在這間房畫，標籤的貼圖不便宜）
+  let tags = null;
+  let tagsOwn = [];
+  function buildTags() {
+    if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; tags = null; }
+    const room = lastData?.self ? rooms[lastData.self] : null;
+    if (mode !== 'first' || !room) return;
+    tags = new THREE.Group();
+    (lastData.mobs?.[room.key] ?? []).slice(0, 4).forEach((name, i) => {
+      const tag = label(name.replace(/\(.*\)$/, ''), '#ffb347', 0.04, tagsOwn);
+      tag.position.set(room.x - 0.28 + (i % 2) * 0.22, 0.52, room.z + 0.12 + Math.floor(i / 2) * 0.2);
+      tags.add(tag);
+    });
+    scene.add(tags);
+  }
+
+  function setMode(next) {
+    if (next === mode) return;
+    mode = next;
+    scene.background = new THREE.Color(mode === 'first' ? SKY : NIGHT);
+    scene.fog = mode === 'first' ? new THREE.Fog(SKY, 2, 9) : null;
+    camera.fov = mode === 'first' ? 70 : 50;
+    camera.updateProjectionMatrix();
+    me.visible = mode === 'over' && Boolean(lastData?.self);
+    drag = null;
+    buildTags();
+    invalidate();
+  }
+
+  // 面向 dir（n、ne、e…）：animate 為 false 時直接轉過去，否則在 TURN_SEC 內轉過去（走最短的方向）
+  function setFacing(dir, animate = true) {
+    if (!DIRS[dir]) return;
+    const to = yawOf(dir);
+    const delta = ((to - yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    if (animate) turning = { from: yaw, to: yaw + delta, t: 0 };
+    else { yaw = to; turning = null; }
+    invalidate();
+  }
+
+  // 容器大小變了（視窗被拖曳放大）：下一張重新量大小
+  function refit() {
+    sizeRetried = false;
+    invalidate();
   }
 
   function update(data) {
@@ -326,7 +393,9 @@ function create(container, THREE, options = {}) {
       buildCrowd(data);
     }
     const spot = data.self ? rooms[data.self] : null;
-    me.visible = Boolean(spot);
+    lastData = data;
+    me.visible = Boolean(spot) && mode === 'over';
+    buildTags();
     if (spot) {
       const next = new THREE.Vector3(spot.x, 0, spot.z);
       if (rebuilt || me.position.distanceTo(next) < 1e-6) { me.position.copy(next); tween = null; }
@@ -348,6 +417,7 @@ function create(container, THREE, options = {}) {
   let drag = null;
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('pointerdown', event => {
+    if (mode === 'first') return;
     drag = { x: event.clientX, y: event.clientY, x0: event.clientX, y0: event.clientY, button: event.button };
     canvas.setPointerCapture?.(event.pointerId);
   });
@@ -370,6 +440,7 @@ function create(container, THREE, options = {}) {
   };
   canvas.addEventListener('pointerleave', () => hoverTo(null));
   canvas.addEventListener('pointermove', event => {
+    if (mode === 'first') return;
     if (!drag) {
       if (event.timeStamp - hoverAt < 50) return;
       hoverAt = event.timeStamp;
@@ -398,6 +469,7 @@ function create(container, THREE, options = {}) {
   });
   canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener('wheel', event => {
+    if (mode === 'first') return;
     event.preventDefault();
     orbit.radius = Math.min(60, Math.max(4, orbit.radius * (event.deltaY > 0 ? 1.1 : 1 / 1.1)));
     invalidate();
@@ -409,6 +481,8 @@ function create(container, THREE, options = {}) {
     raf = 0;
     disposeWorld();
     disposeCrowd();
+    lastData = null;
+    buildTags();
     crowdGeometries.forEach(item => item.dispose());
     me.traverse(node => node.geometry?.dispose());
     halo.material.dispose();
@@ -418,7 +492,7 @@ function create(container, THREE, options = {}) {
     canvas.remove();
   }
 
-  return { update, setVisible, dispose };
+  return { update, setVisible, setMode, setFacing, refit, dispose };
 }
 
 globalThis.CatworldMap3dRender = { loadThree, create };

@@ -11,6 +11,14 @@ const MARK = 'data-catworld-map3d';
 const HIDDEN = 'data-catworld-map3d-hidden';
 const REFRESH_MS = 400; // 站著不動、地圖也沒變時什麼都不做；這個定時器是給「靠捲動換格子」的後備位置用的（沒有任何 DOM 變動可看）
 const WARN = '#ffb347';
+const SIZE_ATTR = 'data-catworld-map3d-size'; // 調整大小前 #map_table 原本的 inline width、height、right（JSON），關掉功能時只還原這三個，遊戲自己搬動視窗寫的 top 等不動
+const PREF_KEY = 'map3dView'; // { mode: 'over' | 'first', width, height }：上次選的視角與視窗大小（各裝置自己的版面偏好，不進設定備份）
+const MIN_SIZE = { width: 300, height: 220 };
+// 八個方向（順時針）與面向：dx、dz 是格子座標的單位向量（北是 z 變小），yaw 是 three.js 相機朝向該方向的 Y 軸旋轉
+const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
+const ORDER = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
+const yawOf = dir => Math.atan2(-DIRS[dir][0], -DIRS[dir][1]);
+const wrapAngle = angle => ((angle + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
 const NO_MAP = '這一區的地圖還沒出現，等遊戲畫出來就會顯示 3D 地圖。';
 const NO_WEBGL = '這個瀏覽器畫不出 3D 地圖（WebGL 建立失敗），可以按「2D」看遊戲原本的地圖。';
 
@@ -21,14 +29,27 @@ function restoreHidden(wrapper) {
   if (!wrapper.getAttribute('style')) wrapper.removeAttribute('style');
 }
 
+function restoreSize(table) {
+  const raw = table.getAttribute(SIZE_ATTR);
+  if (raw === null) return;
+  let original = {};
+  try { original = JSON.parse(raw) ?? {}; } catch { /* 壞掉的當作原本沒有 */ }
+  ['width', 'height', 'right'].forEach(name => { table.style[name] = original[name] ?? ''; });
+  table.removeAttribute(SIZE_ATTR);
+  if (!table.getAttribute('style')) table.removeAttribute('style');
+}
+
 // deps：location()＝目前位置 { key, area, room } 或 null（content.js 傳 CatworldMapCollect.currentRoom，伺服器位置與地圖視窗後備都在裡面）、
 // visibleArea()＝地圖視窗現在顯示的區域、alive()＝擴充功能的連線還活著（失效就自己收掉）、
 // players(區域, 房間代號[])＝其他玩家 { 房間鍵: [ID] }、mobs(區域)＝怪物 { 房間鍵: [名稱] }（資料沒變要回同一個物件）、targets()＝巡怪還沒處理的目標房間鍵陣列、
-// isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）
+// isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）、
+// step({ forward, facing })＝第一人稱按 ↑（forward 為 true）或 ↓ 時呼叫，facing 是目前面向的方向（本身沒做任何事，給之後送移動指令用）
 function attach(deps) {
   const { doc = document, location, visibleArea, alive = () => true } = deps;
   doc.querySelectorAll(`[${MARK}]`).forEach(node => node.remove());
   doc.querySelectorAll(`[${HIDDEN}]`).forEach(restoreHidden);
+  doc.querySelectorAll(`[${SIZE_ATTR}]`).forEach(restoreSize);
+  doc.querySelectorAll(`[${MARK}-handle]`).forEach(node => node.remove());
 
   let enabled = false;
   let flat = false; // 按了「2D」
@@ -36,7 +57,12 @@ function attach(deps) {
   let renderer = null;
   let drawing = false; // 繪製器現在是不是在畫（setVisible 的狀態）
   let loading = false;
-  let container = null, view = null, notice = null, toggle = null, info = null, routeBox = null;
+  let container = null, view = null, notice = null, toggle = null, info = null, routeBox = null, modeButton = null, compass = null, handle = null;
+  let pref = { mode: 'over', width: null, height: null };
+  let prefLoaded = false;
+  let facing = 's'; // 第一人稱面向的方向（繪製器只照這個播動畫）
+  let compassYaw = yawOf('s'); // 羅盤用的累計角度（不繞回來，轉一格就轉 45°，不會倒轉一大圈）
+  let lastSelf = null;
   let tablePosition = null; // 容器要靠 absolute 疊在 #map_table 上：它是 static 時才改成 relative，記著原本的 inline 值
   let lastSignature = '';
   let base = { html: '', area: '', version: 0, scene: null }; // 文字地圖解出來的場景底（不含自己、玩家、怪物、目標）
@@ -79,8 +105,31 @@ function attach(deps) {
     toggle.setAttribute(`${MARK}-toggle`, '');
     toggle.style.cssText = 'position:absolute;right:6px;top:6px;padding:2px 8px;cursor:pointer;background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:4px;font:inherit';
     toggle.addEventListener('click', () => { flat = !flat; lastSignature = ''; sync(); });
-    // 點 3D 畫面不要讓遊戲輸入框失去游標，事件也不傳給遊戲的視窗
-    container.addEventListener('mousedown', event => { event.preventDefault(); event.stopPropagation(); });
+    modeButton = doc.createElement('button');
+    modeButton.type = 'button';
+    modeButton.setAttribute(`${MARK}-mode`, '');
+    modeButton.style.cssText = 'position:absolute;right:46px;top:6px;padding:2px 8px;cursor:pointer;background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:4px;font:inherit';
+    modeButton.addEventListener('click', () => setMode(pref.mode === 'first' ? 'over' : 'first'));
+    // 點 3D 畫面不要讓遊戲輸入框失去游標，事件也不傳給遊戲的視窗；第一人稱時才收鍵盤（點過 3D 視窗之後方向鍵歸 3D，焦點回到遊戲輸入框就還給遊戲）
+    container.tabIndex = 0;
+    container.style.outline = 'none';
+    container.addEventListener('mousedown', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (pref.mode === 'first') container.focus({ preventScroll: true });
+    });
+    container.addEventListener('keydown', onKey);
+    compass = doc.createElement('div');
+    compass.setAttribute(`${MARK}-compass`, '');
+    compass.style.cssText = 'position:absolute;right:8px;bottom:8px;width:92px;height:92px;border-radius:50%;background:rgba(13,17,23,.82);pointer-events:none;font:600 13px sans-serif';
+    compass.hidden = true;
+    compass.append(Object.assign(doc.createElement('div'), { textContent: '▲', style: 'position:absolute;left:0;right:0;top:1px;text-align:center;color:#f2cc60;font-size:11px;line-height:1' }));
+    ORDER.forEach(dir => {
+      const label = Object.assign(doc.createElement('div'), { textContent: dir.toUpperCase() });
+      label.setAttribute(`${MARK}-dir`, dir);
+      label.style.cssText = 'position:absolute;left:50%;top:50%;transition:transform .22s';
+      compass.append(label);
+    });
     info = doc.createElement('div');
     info.setAttribute(`${MARK}-info`, '');
     info.style.cssText = 'position:absolute;left:6px;top:6px;max-width:60%;padding:4px 8px;background:rgba(13,17,23,.82);color:#e6edf3;border:1px solid #30363d;border-radius:4px;line-height:1.5;pointer-events:none';
@@ -89,7 +138,13 @@ function attach(deps) {
     routeBox.setAttribute(`${MARK}-route`, '');
     routeBox.style.cssText = 'position:absolute;left:6px;bottom:6px;max-width:60%;padding:4px 8px;background:rgba(13,17,23,.88);color:#e6edf3;border:1px solid #30363d;border-radius:4px;line-height:1.6';
     routeBox.hidden = true;
-    container.append(view, notice, toggle, info, routeBox);
+    container.append(view, notice, toggle, modeButton, info, routeBox, compass);
+    handle = doc.createElement('div');
+    handle.setAttribute(`${MARK}-handle`, '');
+    handle.title = '拖曳調整地圖視窗的大小';
+    handle.style.cssText = 'position:absolute;right:0;bottom:0;width:14px;height:14px;z-index:6;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,#8b949e 50%)';
+    handle.addEventListener('mousedown', startResize);
+    table.append(handle);
     if (tablePosition === null) {
       tablePosition = { changed: false, value: table.style.position };
       if (doc.defaultView.getComputedStyle(table).position === 'static') { table.style.position = 'relative'; tablePosition.changed = true; }
@@ -101,7 +156,8 @@ function attach(deps) {
   function fitBox() {
     const wrapper = wrapperEl();
     if (!container || !wrapper) return;
-    const sized = wrapper.offsetWidth > 0 && wrapper.offsetHeight > 0;
+    // 拖曳調整過大小後，文字地圖那一塊還是原本的大小，容器改成填滿視窗標題列以下的全部
+    const sized = wrapper.offsetWidth > 0 && wrapper.offsetHeight > 0 && !wrapper.closest(`[${SIZE_ATTR}]`);
     const box = sized
       ? { left: wrapper.offsetLeft, top: wrapper.offsetTop, width: wrapper.offsetWidth, height: wrapper.offsetHeight }
       : { left: 0, top: wrapper.offsetTop, right: 0, bottom: 0 };
@@ -134,6 +190,7 @@ function attach(deps) {
     show(failed);
     renderInfo();
     renderRoute();
+    renderCompass();
   }
 
   function apply() {
@@ -156,6 +213,8 @@ function attach(deps) {
       if (!enabled || !container) return;
       renderer = render.create(view, THREE, { onHover: key => { hovered = key; renderInfo(); }, onSelect: key => { selected = key; refresh(true); } });
       drawing = false;
+      renderer.setMode?.(pref.mode);
+      renderer.setFacing?.(facing, false);
     } catch (error) {
       if (enabled) fail(error);
       return;
@@ -184,6 +243,13 @@ function attach(deps) {
     const mobs = rooms.length ? deps.mobs?.(area) ?? {} : {};
     if (mobs !== lastMobs) { lastMobs = mobs; mobsVersion += 1; }
     const targets = (rooms.length ? deps.targets?.() ?? [] : []).filter(key => known.has(key));
+    // 走到相鄰的房間時，面向轉到走的方向（沒有出口對得上，像被傳送，就維持原本的面向）
+    if (self !== lastSelf) {
+      const from = lastSelf && base.scene?.rooms.find(room => room.key === lastSelf);
+      const moved = from && self ? Object.entries(from.exits).find(([, to]) => to === self)?.[0] : null;
+      if (moved) face(moved);
+      lastSelf = self;
+    }
     if (selected && !known.has(selected)) selected = null;
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(base.scene, self, selected) : null;
     walk = { self, route };
@@ -199,14 +265,145 @@ function attach(deps) {
       setDraw(false);
       renderInfo();
       renderRoute();
+      renderCompass();
       return;
     }
     latest = { ...base.scene, self, players, mobs, targets, route: route?.rooms ?? [] };
     show('');
     renderInfo();
     renderRoute();
+    renderCompass();
     if (renderer) apply();
     else loadRenderer();
+  }
+
+  // 面向 dir：羅盤累計角度跟著轉，繪製器播轉向動畫
+  function face(dir) {
+    facing = dir;
+    compassYaw += wrapAngle(yawOf(dir) - compassYaw);
+    renderer?.setFacing?.(dir);
+    renderCompass();
+  }
+
+  // 右下角的羅盤（只有第一人稱）：八個方向的字依面向轉位置、字本身維持正的；有出口的綠色，沒有的灰色
+  function renderCompass() {
+    if (!compass) return;
+    const here = latest?.self ? latest.rooms.find(room => room.key === latest.self) : null;
+    compass.hidden = pref.mode !== 'first' || flat || failed !== '' || !latest;
+    compass.dataset.facing = facing;
+    const cos = Math.cos(compassYaw), sin = Math.sin(compassYaw);
+    compass.querySelectorAll(`[${MARK}-dir]`).forEach(label => {
+      const dir = label.getAttribute(`${MARK}-dir`);
+      const [dx, dz] = DIRS[dir];
+      const length = Math.hypot(dx, dz);
+      const ux = dx / length * 31, uy = dz / length * 31;
+      const open = Boolean(here?.exits[dir]);
+      label.dataset.open = String(open);
+      label.style.color = open ? '#7bd88f' : '#484f58';
+      label.style.transform = `translate(-50%,-50%) translate(${(ux * cos - uy * sin).toFixed(1)}px,${(ux * sin + uy * cos).toFixed(1)}px)`; // 只轉位置，不轉字
+    });
+  }
+
+  // ← → 每次轉 45°（只動畫面，不送指令）；↑ ↓ 只通知 deps.step。只在第一人稱收，焦點在遊戲輸入框時事件根本不會到這裡
+  function onKey(event) {
+    if (pref.mode !== 'first' || flat || event.target !== container) return;
+    const at = ORDER.indexOf(facing);
+    if (event.key === 'ArrowLeft') face(ORDER[(at + 7) % 8]);
+    else if (event.key === 'ArrowRight') face(ORDER[(at + 1) % 8]);
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') deps.step?.({ forward: event.key === 'ArrowUp', facing });
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function savePref() {
+    try { globalThis.chrome?.storage?.local?.set({ [PREF_KEY]: { ...pref } })?.catch?.(() => {}); } catch { /* 擴充功能重新載入了 */ }
+  }
+
+  function setMode(mode) {
+    prefLoaded = true;
+    pref = { ...pref, mode };
+    savePref();
+    applyMode();
+    if (mode === 'first') container?.focus({ preventScroll: true });
+    else if (doc.activeElement === container) container.blur();
+  }
+
+  function applyModeLabel() {
+    if (!modeButton) return;
+    modeButton.textContent = pref.mode === 'first' ? '俯視' : '第一人稱';
+    modeButton.title = pref.mode === 'first' ? '換成斜上方俯視' : '換成站在房間裡看出去';
+  }
+
+  function applyMode() {
+    applyModeLabel();
+    if (pref.mode === 'first') selected = null; // 第一人稱不點房間選路線
+    renderer?.setMode?.(pref.mode);
+    lastSignature = '';
+    if (enabled && container) refresh(true);
+  }
+
+  // 視窗大小：右下角的把手，滑鼠移到哪裡右下角就跟到哪裡。視窗的左緣固定（遊戲若用 right 定位，右緣跟著 right 一起退）
+  function resizeTo(table, width, height) {
+    const rect = table.getBoundingClientRect();
+    const right = parseFloat(table.style.right);
+    const rightAnchored = table.style.right !== '' && table.style.left === '' && Number.isFinite(right);
+    const maxWidth = rightAnchored ? rect.width + Math.max(0, right) : (doc.defaultView.innerWidth || 1e4) - rect.left;
+    const maxHeight = (doc.defaultView.innerHeight || 1e4) - rect.top;
+    const w = Math.round(Math.max(MIN_SIZE.width, Math.min(width, maxWidth)));
+    const h = Math.round(Math.max(MIN_SIZE.height, Math.min(height, maxHeight)));
+    if (!table.hasAttribute(SIZE_ATTR)) table.setAttribute(SIZE_ATTR, JSON.stringify({ width: table.style.width, height: table.style.height, right: table.style.right }));
+    table.style.width = `${w}px`;
+    table.style.height = `${h}px`;
+    if (rightAnchored) table.style.right = `${Math.max(0, right - (w - rect.width))}px`;
+    fitBox();
+    renderer?.refit?.();
+    return { width: w, height: h };
+  }
+
+  let endResize = null;
+  function startResize(event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation(); // 不讓遊戲的視窗拖曳看到
+    endResize?.();
+    const table = doc.getElementById('map_table');
+    const start = table.getBoundingClientRect();
+    const grab = { x: start.right - event.clientX, y: start.bottom - event.clientY };
+    let size = null;
+    const move = moved => {
+      if (moved.buttons === 0) { finish(); return; }
+      const rect = table.getBoundingClientRect();
+      size = resizeTo(table, moved.clientX + grab.x - rect.left, moved.clientY + grab.y - rect.top);
+    };
+    const finish = () => {
+      doc.removeEventListener('mousemove', move, true);
+      doc.removeEventListener('mouseup', finish, true);
+      doc.defaultView.removeEventListener('blur', finish);
+      endResize = null;
+      if (size) { prefLoaded = true; pref = { ...pref, ...size }; savePref(); }
+    };
+    endResize = finish;
+    doc.addEventListener('mousemove', move, true);
+    doc.addEventListener('mouseup', finish, true);
+    doc.defaultView.addEventListener('blur', finish);
+  }
+
+  // 讀回上次的視角與大小（壞資料當作沒記過）；讀到之前玩家已經拖過大小就不蓋掉
+  async function loadPref() {
+    try {
+      const saved = (await globalThis.chrome.storage.local.get(PREF_KEY))[PREF_KEY];
+      if (!enabled || prefLoaded) return;
+      const valid = value => Number.isFinite(value) && value > 0 && value <= 10000;
+      const size = valid(saved?.width) && valid(saved?.height);
+      pref = { mode: saved?.mode === 'first' ? 'first' : 'over', width: size ? saved.width : null, height: size ? saved.height : null };
+    } catch { /* 讀不到就用預設 */ }
+    prefLoaded = true;
+    if (enabled) { sync(); applyMode(); }
+  }
+
+  function applySize(table) {
+    if (pref.width && pref.height && !table.hasAttribute(SIZE_ATTR)) resizeTo(table, pref.width, pref.height);
   }
 
   // 左下角的路線：點選的房間、run 指令、「走過去」與取消；走不到、已經在這裡、不知道自己在哪都不給「走過去」
@@ -307,6 +504,7 @@ function attach(deps) {
   function sync() {
     if (!enabled) return;
     const table = doc.getElementById('map_table');
+    if (table) applySize(table);
     if (!table || !isOpen()) {
       stopLoop();
       setDraw(false);
@@ -319,6 +517,9 @@ function attach(deps) {
     container.style.background = flat ? 'transparent' : '#0d1117';
     container.style.pointerEvents = flat ? 'none' : '';
     toggle.style.pointerEvents = 'auto';
+    modeButton.style.pointerEvents = 'auto';
+    modeButton.hidden = flat;
+    applyModeLabel();
     hideWrapper(!flat);
     if (flat) {
       stopLoop();
@@ -326,6 +527,7 @@ function attach(deps) {
       notice.hidden = true;
       info.hidden = true;
       routeBox.hidden = true;
+      compass.hidden = true;
       setDraw(false);
       return;
     }
@@ -342,17 +544,23 @@ function attach(deps) {
     drawing = false;
     const wrapper = wrapperEl();
     if (wrapper) restoreHidden(wrapper);
+    endResize?.();
     container?.remove();
-    container = view = notice = toggle = info = routeBox = null;
+    handle?.remove();
+    container = view = notice = toggle = info = routeBox = modeButton = compass = handle = null;
+    lastSelf = null;
     selected = null;
     walk = null;
     base = { html: '', area: '', version: 0, scene: null };
     hovered = null;
     const table = doc.getElementById('map_table');
+    if (table) restoreSize(table);
     if (table && tablePosition?.changed) table.style.position = tablePosition.value;
     tablePosition = null;
     flat = false;
     failed = '';
+    prefLoaded = false;
+    pref = { mode: 'over', width: null, height: null };
     lastSignature = '';
     latest = null;
   }
@@ -363,12 +571,13 @@ function attach(deps) {
     if (on) {
       bodyObserver.observe(doc.body, { attributes: true, attributeFilter: ['class'] });
       sync();
+      loadPref();
     } else {
       teardown();
     }
   }
 
-  return { setEnabled, destroy: () => setEnabled(false) };
+  return { setEnabled, destroy: () => setEnabled(false), facing: () => facing };
 }
 
 globalThis.CatworldMap3dUI = { attach };
