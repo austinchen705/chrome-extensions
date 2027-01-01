@@ -785,3 +785,27 @@ ui('3D 地圖開著時角色面板收起，立牌照樣拿得到角色圖；關�
     assert.ok(await waitFor(() => host.hidden === true), '3D map on again: hidden again');
   } finally { page.close(); }
 });
+
+test('selfSprite：Fenrir、Mukoda 在窩夫樓回泡湯圖（單格、bath），離開後回原本的圖集；其他外觀在窩夫樓照原本的圖', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player=dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','','','','','','','','',{
+    Mukoda:{practice:'mukoda-practice.png',combat:'mukoda-combat.png',bath:'mukoda-bath.png'},
+    Fenrir:{practice:'fenrir-practice.png',combat:'fenrir-combat.png',bath:'fenrir-bath.png'},
+  });
+  const inn={innScene:'inn-spring'};
+  player.setAppearance('Mukoda');
+  player.render({practice:true,room:inn});
+  assert.deepEqual(JSON.parse(JSON.stringify(player.selfSprite())), {url:'mukoda-bath.png',cols:1,rows:1,col:0,row:0,bath:true,combat:null});
+  player.render({practice:true});
+  const away=player.selfSprite();
+  assert.ok(away.url.includes('mukoda-practice.png') && !away.bath, 'left the inn: the atlas again');
+  player.setAppearance('Fenrir');
+  player.render({practice:true,room:inn});
+  assert.deepEqual(JSON.parse(JSON.stringify(player.selfSprite())), {url:'fenrir-bath.png',cols:1,rows:1,col:0,row:0,bath:true,combat:null});
+  player.setAppearance('');
+  player.render({practice:true,room:inn});
+  const other=player.selfSprite();
+  assert.ok(other && other.url.includes('hero.png') && !other.bath, 'an appearance without a bath art keeps its atlas');
+  dom.window.close();
+});

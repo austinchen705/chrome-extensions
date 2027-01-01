@@ -894,6 +894,7 @@ const captchaObserver = new MutationObserver(allRecords => {
   const addedText = addedTexts.join('');
   const previousInn = animationInn;
   animationInn = readInnScene(addedText, animationInn);
+  watchSpring(addedText);
   const combatChanged = animationCombat?.feed(addedText);
   map3d?.feed(addedText);
   const faintChanged = animationFaint?.feed(addedText);
@@ -2540,6 +2541,18 @@ function readInnScene(text, scene) {
   }
   return scene;
 }
+// 窩夫樓（溫泉）：這批輸出裡最後一個房間標題是窩夫樓，等位置跟上（MAP3D_EXITS_SETTLE_MS）後把當下的房間鍵記進 map3dSprings（只放記憶體，重新整理就忘），3D 地圖把那一格畫成溫泉；
+// 等的這段時間裡又換了標題就不記。陣列只在新增時換成新的，3D 地圖靠它判斷有沒有變
+let map3dSprings = [];
+let springTimer = 0;
+function watchSpring(text) {
+  if (readInnScene(text, null) !== 'inn-spring') return;
+  clearTimeout(springTimer);
+  springTimer = setTimeout(() => {
+    const key = animationInn === 'inn-spring' ? CatworldMapCollect.currentRoom(document)?.key : null;
+    if (key && !map3dSprings.includes(key)) map3dSprings = [...map3dSprings, key];
+  }, MAP3D_EXITS_SETTLE_MS);
+}
 const roomHistory = document.getElementById('content');
 let animationInn = roomHistory && readInnScene(artText(roomHistory));
 const animationCombat = globalThis.CatworldCharacterAnimation?.createCombatTracker(
@@ -2853,6 +2866,7 @@ function initPanel() {
       weapon: () => mainWeaponName,
       selfHealth: keePercent, // 自己的氣條（繪製器每一幀讀一次）
       exits: map3dExitsOf,
+      springs: () => map3dSprings,
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
       // 怪物立牌：怪名（加 ID）對應的角色動畫怪物圖，規則和面板的對手圖同一份；動畫關著或沒有圖回 null，那隻怪就畫方塊小人

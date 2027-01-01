@@ -1792,3 +1792,31 @@ ui('mob art: animation off or no image means no art (null for each mob, so the r
     assert.ok(await waitFor(() => mobArtOf(page)?.[0] === null), 'switched off: back to the block figures');
   } finally { page.close(); }
 });
+
+// ---------- 窩夫樓的溫泉 ----------
+const titleView = (page, title) => page.output(`<span>${title} - \n    這裡是房間。\n    這裡明顯的出口是 east。\n</span>`);
+const springsOf = page => JSON.parse(JSON.stringify(lastScene(page).springs));
+
+ui('spring: the room where the 窩夫樓 title was printed is in scene.springs, stays after you leave, and other titles or none add nothing', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    assert.deepEqual(springsOf(page), [], 'never saw the inn: empty');
+    titleView(page, '客店');
+    await sleep(900);
+    assert.deepEqual(springsOf(page), [], 'another title adds nothing');
+    titleView(page, '窩夫樓');
+    assert.ok(await waitFor(() => springsOf(page).length === 1, 3000), 'the room you stand in');
+    assert.deepEqual(springsOf(page), ['t/a']);
+    located(page, 'b');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/b'));
+    titleView(page, '客店');
+    await sleep(900);
+    assert.deepEqual(springsOf(page), ['t/a'], 'still there after you left');
+    located(page, 'c');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/c'));
+    titleView(page, '窩夫樓二樓');
+    assert.ok(await waitFor(() => springsOf(page).length === 2, 3000), 'the upstairs title counts too');
+    assert.deepEqual(springsOf(page).sort(), ['t/a', 't/c']);
+  } finally { page.close(); }
+});

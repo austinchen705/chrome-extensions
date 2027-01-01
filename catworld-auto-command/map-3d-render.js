@@ -21,6 +21,10 @@ const EYE = 0.42; // 第一人稱的眼睛高度
 const HORIZON = '#d6ebfa'; // 天邊的顏色，第一人稱的霧也用它，遠處的地面才會融進天空
 const NIGHT = '#0d1117';
 const FLOOR = 0.16; // 房間地板的頂面高度
+const WATER_TOP = FLOOR + 0.04; // 溫泉水面的高度
+const SOAK_SINK = 0.16; // 泡在溫泉裡：一般的立牌與第一人稱那一組往下沉這麼多（露出胸口以上）
+const SOAK_BATH = 0.05; // 泡湯圖自己畫了水面，只放低一點浮在池面上
+const POOL_RADIUS = 1.7; // 第一人稱的大池子：圈住同格站位最遠的那一排（約 1.35）
 const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 const yawOf = dir => Math.atan2(-DIRS[dir][0], -DIRS[dir][1]);
 const CLICK_PX = 5; // 按下到放開移動不超過這麼多像素才算點一下，再多就是拖曳旋轉或平移
@@ -70,6 +74,11 @@ function create(container, THREE, options = {}) {
   let houseParts = new Map(); // 房間鍵 → 那間房的房子與看板（第一人稱站在裡面時不畫，不然牆佔滿整個畫面）
   let pickables = []; // 滑鼠可以指到的房間地板與房子（userData.room＝房間鍵）
   let own = []; // 只屬於這一次建出來的世界的材質與貼圖（環、文字看板），重建時一起釋放
+  let springKeys = new Set(); // 這一次建出來的世界裡是溫泉的房間鍵（場景的 springs）
+  let springPools = new Map(); // 溫泉房間鍵 → 第一人稱才顯示的大池子
+  let steamWorld = []; // 溫泉上的白煙（Sprite，userData 是飄升的狀態）
+  let steamFront = []; // 第一人稱面前那一組的白煙（跟著 buildTags 重建）
+  let steamMap = null; // 白煙共用的柔邊圓點貼圖（第一次要畫時才做，dispose 時放掉）
   const timeUniform = { value: 0 }; // 樹搖用的時間（動態效果關掉時固定是 0）
 
   // 16×16 的像素貼圖（執行時畫，快取），最近點取樣、重複
@@ -228,6 +237,11 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   // 圖的網址可能是擴充功能的檔案或存下來的 data URL：先 fetch 成 blob 再畫到 canvas（直接當材質會因為跨來源讓 WebGL 拒收），都是本機資料，不碰網路
   const bitmaps = new Map(); // 網址 → Promise<ImageBitmap>
   let card = null; // { sprite, texture, material, info, bitmap, cell, col }：cell 是貼圖的畫布，戰鬥時每隔一格重畫成下一格
+  let soak = ''; // 自己在溫泉那格：'bath'＝立牌是泡湯圖、'sink'＝其他立牌與方塊小人往下沉，不在溫泉是 ''
+  function placeSelf() {
+    if (card) card.sprite.position.y = soak === 'sink' ? FLOOR - SOAK_SINK : soak === 'bath' ? FLOOR - SOAK_BATH : FLOOR;
+    meVoxel.position.y = soak ? -0.25 : 0;
+  }
   let cardKey = '';
   let cardToken = 0;
   function clearCard() {
@@ -261,6 +275,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       sprite.position.y = FLOOR;
       me.add(sprite);
       card = { sprite, texture, material: spriteMaterial, info, bitmap, cell, col: info.col };
+      placeSelf();
       meVoxel.visible = false;
       invalidate();
     }).catch(error => {
@@ -308,6 +323,40 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     return sprite;
   }
 
+  // 溫泉的白煙：柔邊的白色圓點 Sprite，從水面往上飄、變大、淡出，循環；group 裡放一團，list 收起來讓 riseSteam 更新，材質放進 sink 讓呼叫端釋放
+  function steamPuff(group, list, sink, x, z, baseY, scale, peak) {
+    if (!steamMap) {
+      const canvas = doc.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      const gradient = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      gradient.addColorStop(0, 'rgba(255,255,255,0.85)');
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 64, 64);
+      steamMap = new THREE.CanvasTexture(canvas);
+    }
+    const puffMaterial = new THREE.SpriteMaterial({ map: steamMap, transparent: true, depthWrite: false, opacity: 0 });
+    sink.push(puffMaterial);
+    const puff = new THREE.Sprite(puffMaterial);
+    puff.userData = { x, z, baseY, scale, peak, t: Math.random() };
+    group.add(puff);
+    list.push(puff);
+  }
+  // 白煙往前飄 dt 秒（動態效果關掉時只在建好時呼叫一次 dt＝0，煙停在原地）
+  function riseSteam(dt) {
+    const rise = puff => {
+      const u = puff.userData;
+      u.t = (u.t + dt * 0.25) % 1;
+      puff.position.set(u.x + Math.sin(u.t * 6 + u.x * 9) * 0.05, u.baseY + u.t * 0.9, u.z);
+      const size = (0.15 + u.t * 0.35) * u.scale;
+      puff.scale.set(size, size, 1);
+      puff.material.opacity = u.peak * Math.sin(Math.PI * u.t);
+    };
+    steamWorld.forEach(rise);
+    steamFront.forEach(rise);
+  }
+
   function disposeWorld() {
     if (!world) return;
     scene.remove(world);
@@ -322,6 +371,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     disposeWorld();
     pickables = [];
     houseParts = new Map();
+    springKeys = new Set(data.springs ?? []);
+    springPools = new Map();
+    steamWorld = [];
     world = new THREE.Group();
     const geometries = new Map();
     // uv 的倍數：長長的路要讓貼圖沿著路重複，不然會被拉得很糊
@@ -363,14 +415,40 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       const floor = box(0.86, FLOOR, 0.86, room.mark ? markedFloor : floorOf, room.x, FLOOR / 2, room.z);
       floor.userData.room = room.key;
       pickables.push(floor);
+      const spring = springKeys.has(room.key);
+      if (spring) buildSpring(room);
       if (room.mark) {
-        const top = buildHouse(room);
+        if (spring) houseParts.set(room.key, []); // 溫泉那格不畫房子，標記字照樣留著
+        const top = spring ? 0.1 : buildHouse(room);
         const sign = label(room.mark, ANSI[room.color] ?? '#ffffff', 0.42);
         sign.position.set(room.x + 0.18, FLOOR + top + 0.32, room.z - 0.18);
         world.add(sign);
         houseParts.get(room.key).push(sign);
       }
     });
+
+    // 溫泉：半透明淺藍綠的水面、一圈石頭、往上飄的白煙；另外有一片大池子（第一人稱站在這格才顯示，見 applySprings），圈住同格的人
+    function buildSpring(room) {
+      const waterMaterial = new THREE.MeshLambertMaterial({ color: '#5cc8c4', transparent: true, opacity: 0.88, emissive: '#1a5f5c' });
+      own.push(waterMaterial);
+      const water = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.02, 0.74), waterMaterial);
+      water.position.set(room.x, WATER_TOP - 0.01, room.z);
+      water.userData.room = room.key;
+      pickables.push(water);
+      world.add(water);
+      const pool = new THREE.Mesh(new THREE.CylinderGeometry(POOL_RADIUS, POOL_RADIUS, 0.02, 40), waterMaterial);
+      pool.position.set(room.x, WATER_TOP, room.z);
+      pool.visible = false;
+      world.add(pool);
+      springPools.set(room.key, pool);
+      const rock = textured('stone', '#9a948a');
+      [[-0.38, -0.38], [-0.1, -0.4], [0.2, -0.39], [0.39, -0.3], [0.4, 0.05], [0.38, 0.36], [0.08, 0.4], [-0.25, 0.39], [-0.4, 0.15], [-0.39, -0.12]].forEach(([dx, dz], i) => {
+        const size = 0.1 + (i % 3) * 0.025;
+        box(size, 0.06 + (i % 2) * 0.03, size, rock, room.x + dx, FLOOR + 0.04, room.z + dz);
+      });
+      for (let i = 0; i < 14; i += 1) steamPuff(world, steamWorld, own, room.x + (Math.random() - 0.5) * 0.6, room.z + (Math.random() - 0.5) * 0.6, FLOOR + 0.05, 1, 0.55);
+      riseSteam(0);
+    }
 
     // 標記字 → 房子的種類：每種用共用的貼圖材質、幾個方塊疊出來（階梯狀的屋頂），回傳房子的高度（掛標記字用）
     function buildHouse(room) {
@@ -1280,6 +1358,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       timeUniform.value = now / 1000;
       clock = now / 1000;
       bobArrows(now / 1000);
+      riseSteam(dt);
       animateFight(now / 1000, dt);
       animateShop(dt);
       animateBars(dt);
@@ -1309,7 +1388,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   let frontYaw = 0;
   // 第一人稱：自己這格的怪與玩家排在走進來時面向的前方（CatworldMap3d.frontSlots），名字浮在頭上；整組跟著人走（placeCamera），不跟著轉
   function buildTags() {
-    if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; bobbing.tags = []; figs.tags = []; tags = null; }
+    if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; bobbing.tags = []; figs.tags = []; steamFront = []; tags = null; }
     const room = lastData?.self ? rooms[lastData.self] : null;
     if (mode !== 'first' || !room) { frontRoom = null; return; }
     if (room.key !== frontRoom) { frontRoom = room.key; frontYaw = turning ? turning.to : yaw; } // 走到相鄰的房間時 UI 先轉向再更新，用轉完的方向
@@ -1322,9 +1401,11 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const ids = lastData.players?.[room.key] ?? [];
     if (ids.length) people.push({ text: ids.length > 1 ? `玩家 ×${ids.length}` : '玩家', color: '#9ecbff', body: PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], head: '#f0d2b0', info: {} });
     const slots = globalThis.CatworldMap3d.frontSlots(people.length);
-    slots.forEach(({ x, z, y }, i) => {
+    const soaked = springKeys.has(room.key); // 溫泉：面前那一組泡在水裡（昏迷躺著的浮在水面，不往下沉）
+    slots.forEach(({ x, z, y: rowY }, i) => {
       const { info } = people[i];
       const lying = info.state === KNOCKED_OUT;
+      const y = soaked && !lying ? rowY - SOAK_SINK : rowY;
       const art = i < names.length ? lastData.mobArt?.[room.key]?.[i] ?? null : null;
       const rec = (art && mobSprite(art, tags, tagsOwn, x, z, { size: ART_FIRST, lying, y })) || figure(x, z, people[i].body, people[i].head, tags, { lying, y });
       if (i < Math.min(names.length, MAX_MOBS)) figs.tags[i] = rec; // 後面接的是玩家小人，不是怪
@@ -1340,6 +1421,10 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       count.position.set(0.58, 0.3, -0.8); // 前排右邊外側，不壓到名字
       tags.add(count);
     }
+    if (soaked) { // 前方多放幾團白煙（在面前那一組之外，飄在水面上）
+      for (let i = 0; i < 8; i += 1) steamPuff(tags, steamFront, tagsOwn, (Math.random() - 0.5) * 1.6, -0.5 - Math.random() * 1.1, FLOOR + 0.05, 2.4, 1);
+      riseSteam(0);
+    }
     tags.position.set(me.position.x, 0, me.position.z);
     tags.rotation.y = frontYaw;
     scene.add(tags);
@@ -1353,11 +1438,20 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     });
   }
 
+  // 第一人稱站在溫泉那格：大池子才顯示（圈住同格的人），霧氣比平常近一點
+  const fogNormal = new THREE.Fog(HORIZON, 2, 10);
+  const fogSpring = new THREE.Fog(HORIZON, 1, 6);
+  function applySprings() {
+    const here = mode === 'first' ? lastData?.self : null;
+    springPools.forEach((pool, key) => { pool.visible = key === here; });
+    scene.fog = mode === 'first' ? (springKeys.has(here) ? fogSpring : fogNormal) : null;
+  }
+
   function setMode(next) {
     if (next === mode) return;
     mode = next;
     dropShop();
-    scene.fog = mode === 'first' ? new THREE.Fog(HORIZON, 2, 10) : null;
+    applySprings();
     clouds.visible = mode === 'first';
     clouds.position.set(me.position.x, 0, me.position.z);
     camera.fov = mode === 'first' ? 80 : 50;
@@ -1398,7 +1492,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   }
 
   function update(data) {
-    const key = JSON.stringify([data.area, data.rows, data.cols, data.rooms, data.roads, data.portals]);
+    const key = JSON.stringify([data.area, data.rows, data.cols, data.rooms, data.roads, data.portals, data.springs ?? []]);
     const rebuilt = key !== layoutKey;
     if (rebuilt) {
       layoutKey = key;
@@ -1416,6 +1510,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     lastData = data;
     me.visible = Boolean(spot) && mode === 'over';
     applyHouses();
+    soak = springKeys.has(data.self) ? (data.selfSprite?.bath ? 'bath' : 'sink') : '';
+    placeSelf();
+    applySprings();
     setSelfSprite(data.selfSprite ?? null);
     buildTags();
     placeMobBar();
@@ -1531,6 +1628,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     textures.forEach(item => item.dispose());
     [sway.trunk, sway.leaf, blobMaterial, cloudMaterial, sky.material].forEach(item => item.dispose());
     [blobTexture, sky.material.map, blobGeometry, cloudGeometry, sky.geometry].forEach(item => item.dispose());
+    steamMap?.dispose();
     renderer.dispose();
     renderer.forceContextLoss?.();
     canvas.remove();
