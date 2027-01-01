@@ -749,3 +749,23 @@ test('騎馬時用騎馬圖集：Mukoda 拿鞭也不換成鞭的單張圖，3D �
   assert.ok(sprite.style.backgroundImage.includes('whip-practice.png'), 'dismounted: back to the whip art');
   dom.window.close();
 });
+
+test('selfSprite：Mukoda 拿鞭（面板顯示鞭的單張圖）時，3D 地圖拿 Mukoda 圖集的鞭那一列，戰鬥用戰鬥圖集', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player=dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','','','','','','','','',{
+    Mukoda:{practice:'mukoda-practice.png',combat:'mukoda-combat.png',whipPractice:'whip-practice.png',whipCombat:'whip-combat.png'},
+  });
+  player.setAppearance('Mukoda');
+  player.setWeapon('鞭');
+  const sprite=dom.window.document.querySelector('.cw-character-sprite');
+  player.render({practice:true});
+  assert.ok(sprite.style.backgroundImage.includes('whip-practice.png'), 'the panel keeps the whip art');
+  let self=player.selfSprite();
+  assert.ok(self && self.url.includes('mukoda-practice.png'), '3D gets the Mukoda atlas');
+  assert.equal(self.row, dom.window.CatworldCharacterAnimation.WEAPONS.indexOf('鞭'));
+  player.render({combat:true});
+  self=player.selfSprite();
+  assert.ok(self && self.url.includes('mukoda-combat.png'), 'in combat the combat atlas');
+  dom.window.close();
+});
