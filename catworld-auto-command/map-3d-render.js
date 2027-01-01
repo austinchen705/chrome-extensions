@@ -697,7 +697,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   const SWING_SEC = 0.8; // 手臂來回一次
   const FLASH_SEC = 0.16;
   const FLOAT_SEC = 1;
-  const MAX_FLOATS = 12;
+  const MAX_FLOATS = 24;
+  const FLOAT_GAP = 0.2; // 連擊的數字一個接一個跳出來的間隔（秒）
   const flashMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff' });
   // 手臂與身體：active 時兩隻手臂輪流往前揮、身體跟著往前撲一下；收手回到原位
   function poseFigure(rec, t, active) {
@@ -732,7 +733,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     shake = Math.max(0, shake - dt);
     floats = floats.filter(item => {
       item.age += dt;
-      const k = item.age / FLOAT_SEC;
+      item.sprite.visible = item.age >= 0;
+      const k = Math.max(0, item.age) / FLOAT_SEC;
       if (k >= 1) { dropFloat(item); return false; }
       item.sprite.position.y = item.y + item.rise * Math.sqrt(k);
       item.sprite.material.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
@@ -812,7 +814,6 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
 
   // 傷害數字：打出去的在對手頭上（世界座標，跟著畫面不動）、被打的在畫面下方（掛在相機上），往上飄、淡掉
   let floats = [];
-  let floatSeq = 0;
   let shake = 0; // 被打時第一人稱畫面晃動的剩餘秒數
   const floatLayer = new THREE.Group();
   scene.add(floatLayer);
@@ -822,7 +823,11 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     item.parent.remove(item.sprite);
     item.sink.forEach(thing => thing.dispose());
   }
-  function spawnFloat(text, color, parent, size, x, y, z, rise) {
+  // 同一個位置（anchor）還沒跳完的數字後面排隊，一個接一個隔 FLOAT_GAP 秒跳出來、左右交錯：連擊一次印出好幾段傷害，同時跳會疊成一串
+  function spawnFloat(text, color, parent, size, x, y, z, rise, anchor) {
+    const queued = floats.filter(item => item.anchor === anchor && item.age < FLOAT_GAP);
+    const age = queued.length ? Math.min(...queued.map(item => item.age)) - FLOAT_GAP : 0;
+    x += (queued.length % 2 ? 1 : -1) * Math.min(queued.length, 1) * size * 0.5;
     const sink = [];
     const sprite = label(text, color, size, sink);
     sprite.material.depthTest = false;
@@ -830,7 +835,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     sprite.renderOrder = 10;
     sprite.position.set(x, y, z);
     parent.add(sprite);
-    floats.push({ sprite, sink, parent, age: 0, y, rise });
+    sprite.visible = age >= 0;
+    floats.push({ sprite, sink, parent, age, y, rise, anchor });
     while (floats.length > MAX_FLOATS) { dropFloat(floats[0]); floats.shift(); }
   }
   // 傷害事件：side 'out' 是你打出去的（index＝被打的怪在 scene.mobs 的序號，-1 不畫），'in' 是你被打的
@@ -843,11 +849,10 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       rec.flash = FLASH_SEC;
       const spot = new THREE.Vector3(rec.x, mode === 'first' ? 0.66 : 0.78, rec.z);
       if (mode === 'first' && tags) { tags.updateMatrixWorld(true); tags.localToWorld(spot); }
-      spawnFloat(text, '#ffe14a', floatLayer, mode === 'first' ? 0.07 : 0.3, spot.x, spot.y, spot.z, mode === 'first' ? 0.12 : 0.45);
+      spawnFloat(text, '#ffe14a', floatLayer, mode === 'first' ? 0.07 : 0.3, spot.x, spot.y, spot.z, mode === 'first' ? 0.24 : 0.9, `out:${index}`);
     } else {
       const half = Math.tan(camera.fov * Math.PI / 360);
-      spawnFloat(text, '#ff4d4d', hud, 0.13 * half, ((floatSeq % 3) - 1) * 0.12 * half * camera.aspect, -0.62 * half, -1, 0.14 * half);
-      floatSeq += 1;
+      spawnFloat(text, '#ff4d4d', hud, 0.13 * half, 0, -0.62 * half, -1, 0.34 * half, 'in');
       if (mode === 'first') shake = 0.3;
     }
     invalidate();
