@@ -19,6 +19,12 @@ const STEP_WAIT_MS = 1500; // 送出一步之後，等伺服器回報新位置�
 const MIN_SIZE = { width: 300, height: 220 };
 const KNOCKED_OUT = '昏迷不醒'; // 房間畫面裡怪的 <狀態>：昏迷的不會被當成「巡怪正在打」的那一隻
 const plainName = full => String(full).replace(/\(.*\)$/, '').trim(); // 名稱(ID) 去掉 (ID)
+// 名字去掉前面的頭銜後的各種寫法：房間畫面與巡怪的名字帶門派頭銜（「紅花會 高級幫眾」「「玉衡閣」「下等」狗腿幫眾」），招式與狀態句只寫後面的（「高級幫眾」「「下等」狗腿幫眾」）
+const nameTails = name => {
+  const tails = [name];
+  for (let rest = name, m; (m = /^(?:\S+\s+|「[^」]*」)(.+)$/.exec(rest)); rest = m[1]) tails.push(m[1]);
+  return tails;
+};
 const nfkc = text => String(text).normalize('NFKC'); // 房間畫面的怪名經過 NFKC（「玄．蜂」變「玄.蜂」），戰鬥追蹤器的對手名沒有，比對前兩邊都轉
 const DAMAGE_CARRY = 400; // 傷害句解析帶到下一段輸出的最多字數（一招的描述與傷害句被分在兩段時接得起來）
 // 八個方向（順時針）與面向：dx、dz 是格子座標的單位向量（北是 z 變小），yaw 是 three.js 相機朝向該方向的 Y 軸旋轉
@@ -750,8 +756,9 @@ function attach(deps) {
     // 房間畫面的名字可能帶頭銜（「紅花會 幫眾」），狀態句只寫「幫眾」：同名照 sameName 一樣看名字結尾
     const crowded = room.filter(name => name === opponent || name.endsWith(opponent)).length > 1;
     let pct = mobHp.pct;
-    for (const status of globalThis.CatworldMap3d.parseMobStatus(nfkc(text), [opponent, ...room])) {
-      if (status.name === opponent && (pct === null || !crowded || status.pct <= pct)) pct = status.pct;
+    const forms = nameTails(opponent);
+    for (const status of globalThis.CatworldMap3d.parseMobStatus(nfkc(text), [...forms, ...room])) {
+      if (forms.includes(status.name) && (pct === null || !crowded || status.pct <= pct)) pct = status.pct;
     }
     if (pct === mobHp.pct) return;
     mobHp.pct = pct;
@@ -766,7 +773,7 @@ function attach(deps) {
     if (globalThis.CatworldShopCollect?.parseList(String(text)).length) {
       try { renderer.shopPop?.(); } catch (error) { fail(error); }
     }
-    const names = [latest.combat?.opponent, ...(latest.mobs?.[latest.self] ?? []).map(plainName)].filter(Boolean);
+    const names = [...(latest.combat?.opponent ? nameTails(latest.combat.opponent) : []), ...(latest.mobs?.[latest.self] ?? []).map(plainName)].filter(Boolean);
     const { events, rest } = globalThis.CatworldMap3d.parseDamage(damageRest + String(text), names);
     damageRest = rest.slice(-DAMAGE_CARRY);
     feedMobHp(String(text));

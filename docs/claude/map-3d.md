@@ -80,3 +80,4 @@
   - `tests/integration/settings/map-3d-settings-ui.test.js`：「3D 地圖」、動態效果（缺值＝開）與試用勾選會存進 `zapFeatures`，動態效果勾選緊接在「3D 地圖」後面。
   - `tests/unit/settings-backup.test.js`：新的儲存鍵一定要分類。
   - 實際畫面用 headless Chrome（`--use-angle=swiftshader`）截圖確認，README 的截圖也是這樣產生的（用真實的 `map-route.js`、`map-3d*.js` 與 `tests/fixtures/map/` 的樣本）。
+- **頭銜**：巡怪給的對手名是房間畫面的名字（「紅花會 高級幫眾」），招式、傷害句與狀態句只寫後面的（「高級幫眾」）；`map-3d-ui.js` 的 `nameTails` 列出去掉頭銜（空白前一段、「…」）的各種寫法，血條與傷害句的主詞都用它比對。測試：`map-3d.test.js` 的「hp: while the hunt fights a titled mob…」。

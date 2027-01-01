@@ -1681,6 +1681,31 @@ ui('hp: three titled mobs (紅花會 幫眾) whose status lines only say 幫眾 
   } finally { page.close(); }
 });
 
+// 巡怪給的對手名是房間畫面的名字（帶門派頭銜「紅花會 高級幫眾」），狀態句與招式只寫「高級幫眾」：照名字結尾對得上
+ui('hp: while the hunt fights a titled mob (紅花會 高級幫眾) its status lines (高級幫眾…) still give the health', async () => {
+  const { SCALE, boot: bootHunt, mobsIn, world, huntText, click } = huntWorld;
+  const page = await bootHunt({ scale: SCALE, preload: PRELOAD, initialStore: { zapFeatures: { map3d: true } } });
+  try {
+    const titled = '紅花會 高級幫眾(red pupil)';
+    page.store.mapMonsters = mobsIn(titled, 'c');
+    page.store.mapHuntPicks = { t: [titled] };
+    const game = world(page, { at: 'a', looks: { c: { lines: [`  ※${titled} [fight][kill]`] } }, script: (command, { say: tell }) => {
+      if (command.startsWith('fight')) { tell('你對著高級幫眾說道：在下領教壯士的高招！'); return true; }
+      return false;
+    } });
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).scenes.length > 0));
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => lastScene(page).combat?.index === 0, 6000), `${huntText(page)} ${game.log.join('|')} ${JSON.stringify(lastScene(page).combat)}`);
+    page.output('<span>\n高級幫眾感到一陣噁心，龍形氣勁已灌入體內而造成 375 傷害！！！\n( 高級幫眾氣喘吁吁，看起來狀況並不太好。 ) [63.5%]\n</span>');
+    assert.ok(await waitFor(() => mobHealth(page).length > 0), JSON.stringify(lastScene(page).combat));
+    assert.deepEqual(mobHealth(page).at(-1), { index: 0, pct: 63.5 });
+    // 怪打你的傷害句也一樣只寫「高級幫眾」：算成被打（紅字）
+    page.output('<span>\n高級幫眾使出一招「游龍穿雲」，浪極嘯一挺撞向你胸口！\n結果造成一處嚴重傷口。\n造成了 142 點挫傷。\n</span>');
+    assert.ok(await waitFor(() => hits(page).some(hit => hit.side === 'in' && hit.amount === 142)), JSON.stringify(hits(page)));
+  } finally { page.close(); }
+});
+
 ui('hp: with one mob of that name the latest line wins, so 40 then 60 follows up to 60', async () => {
   const page = await boot();
   try {
