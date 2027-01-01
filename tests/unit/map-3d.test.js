@@ -160,3 +160,11 @@ test('damage: a block split across two chunks is read when the rest is carried t
 test('damage: prompt marks in front of a line are ignored and a comma in the number is read', () => {
   assert.deepEqual(parseDamage('> 你一劍刺出！\n> 造成了 1,234 點刺傷。\n', []).events, [{ side: 'out', amount: 1234 }]);
 });
+
+const COMBO = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'hunt', 'combo-fight.txt'), 'utf8'); // 遊戲真實輸出：特攻連擊（每段前面一行招式標題），之後補刀一下
+test('damage: a combo special whose every part starts with a move title line still gives each hit you dealt, in order', () => {
+  assert.deepEqual(parseDamage(COMBO, ['無塵道人']).events.map(event => [event.side, event.amount]), [['out', 178], ['out', 163], ['out', 139], ['out', 180], ['out', 307]]);
+});
+test('damage: after a title line the mob\'s own attack is still a hit on you', () => {
+  assert.deepEqual(parseDamage('牛蛇奧義擊之 ☆★☆★ 牛蹄式 ★☆★☆\n無塵道人身形一轉，一招「拂塵」掃向你的左肩！\n造成了 88 點瘀傷。\n', ['無塵道人']).events, [{ side: 'in', amount: 88 }]);
+});
