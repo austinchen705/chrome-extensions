@@ -168,3 +168,34 @@ test('damage: a combo special whose every part starts with a move title line sti
 test('damage: after a title line the mob\'s own attack is still a hit on you', () => {
   assert.deepEqual(parseDamage('牛蛇奧義擊之 ☆★☆★ 牛蹄式 ★☆★☆\n無塵道人身形一轉，一招「拂塵」掃向你的左肩！\n造成了 88 點瘀傷。\n', ['無塵道人']).events, [{ side: 'in', amount: 88 }]);
 });
+
+// ---------- 狀態句（parseMobStatus）：「( 名字描述 ) [39.3%]」，有百分比用百分比，沒有用描述對照表 ----------
+const { parseMobStatus } = globalThis.CatworldMap3d;
+
+test('status: a line with a percentage uses that number and is not an estimate', () => {
+  assert.deepEqual(parseMobStatus('( 幫眾看起來已經力不從心了。 ) [39.3%]\n', ['幫眾']), [{ name: '幫眾', pct: 39.3, estimated: false }]);
+  assert.deepEqual(parseMobStatus('> ( 幫眾看起來可能有些累了。 ) [85.8%]', ['幫眾']), [{ name: '幫眾', pct: 85.8, estimated: false }], 'prompt marks in front are ignored');
+  assert.equal(parseMobStatus('( 幫眾看起來已經力不從心了。 ) [139%]', ['幫眾'])[0].pct, 100, 'clamped to 0~100');
+});
+
+test('status: without a percentage the description table gives the middle of the range, and the real combo fight gives the last bit of health', () => {
+  const lines = [
+    ['充滿活力，一點也不累', 100], ['有些疲憊，但是仍然十分有活力', 95], ['看起來可能有些累了', 85], ['動作似乎開始有點不太靈光，但是仍然有條不紊', 75], ['受了幾處傷，不過似乎並不礙事', 75],
+    ['氣喘噓噓，看起來狀況並不太好', 65], ['十分疲憊，看來需要好好休息', 55], ['頭重腳輕，搖搖欲墜', 45], ['已經傷痕累累，正在勉力支撐著不倒下去', 45], ['看起來已經力不從心了', 35],
+    ['搖頭晃腦、歪歪斜斜地站都站不穩，眼看就要倒在地上', 25], ['已經陷入半昏迷狀態，隨時都可能摔倒暈去', 15], ['受傷過重，已經有如風中殘燭', 5],
+  ];
+  for (const [text, pct] of lines) assert.deepEqual(parseMobStatus(`( 侍衛${text}。 )\n`, ['侍衛']), [{ name: '侍衛', pct, estimated: true }], text);
+  const combo = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'hunt', 'combo-fight.txt'), 'utf8');
+  assert.deepEqual(parseMobStatus(combo, ['無塵道人']), [{ name: '無塵道人', pct: 5, estimated: true }, { name: '無塵道人', pct: 5, estimated: true }]);
+});
+
+test('status: the longer name wins, your own status line and lines that are not statuses are not read, an unknown description gives nothing', () => {
+  assert.deepEqual(parseMobStatus('( 高級幫眾看起來已經力不從心了。 ) [30.5%]', ['幫眾', '高級幫眾']), [{ name: '高級幫眾', pct: 30.5, estimated: false }]);
+  assert.deepEqual(parseMobStatus('( 你看起來已經力不從心了。 )\n( 載重 88% )\n( 你上一個動作還沒有完成，不能施用外功。 )\n', ['幫眾']), []);
+  assert.deepEqual(parseMobStatus('( 老虎看起來已經力不從心了。 ) [39.3%]', ['幫眾']), [], 'not a known name');
+  assert.deepEqual(parseMobStatus('( 幫眾正在打瞌睡。 )', ['幫眾']), [], 'no percentage and not in the table');
+});
+
+test('status: several lines in one chunk come back in order', () => {
+  assert.deepEqual(parseMobStatus('( 玄．蜂看起來可能有些累了。 ) [74.9%]\n你一劍刺出！\n( 玄．蜂看起來可能有些累了。 ) [79.5%]\n', ['玄．蜂']).map(item => item.pct), [74.9, 79.5]);
+});

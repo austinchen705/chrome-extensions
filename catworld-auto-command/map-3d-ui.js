@@ -19,6 +19,7 @@ const STEP_WAIT_MS = 1500; // 送出一步之後，等伺服器回報新位置�
 const MIN_SIZE = { width: 300, height: 220 };
 const KNOCKED_OUT = '昏迷不醒'; // 房間畫面裡怪的 <狀態>：昏迷的不會被當成「巡怪正在打」的那一隻
 const plainName = full => String(full).replace(/\(.*\)$/, '').trim(); // 名稱(ID) 去掉 (ID)
+const nfkc = text => String(text).normalize('NFKC'); // 房間畫面的怪名經過 NFKC（「玄．蜂」變「玄.蜂」），戰鬥追蹤器的對手名沒有，比對前兩邊都轉
 const DAMAGE_CARRY = 400; // 傷害句解析帶到下一段輸出的最多字數（一招的描述與傷害句被分在兩段時接得起來）
 // 八個方向（順時針）與面向：dx、dz 是格子座標的單位向量（北是 z 變小），yaw 是 three.js 相機朝向該方向的 Y 軸旋轉
 const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
@@ -71,7 +72,8 @@ function restoreSize(table) {
 // combat()＝正在打的對手 { name } 或 null（巡怪已確認開戰的對手，沒有就看角色動畫共用的戰鬥追蹤器；不論角色動畫開不開）、weapon()＝設定頁的主要武器（劍、刀…，沒設是空字串）、
 // exits(區域)＝走進房間時記下的出口 { 房間鍵: [出口指令…] }（只有出口行有上下樓的房間；資料沒變要回同一個物件）、
 // keysOn()＝設定頁「第一人稱用方向鍵移動（試用）」有沒有勾、step({ forward, facing, direction, command })＝第一人稱按 ↑（forward 為 true）或 ↓ 且那個方向（direction）有出口時呼叫（command＝實際要送的指令，記下的出口是上下樓時和 direction 不同），
-// 由呼叫端決定送不送（忙碌時不送，回 false）；送出後位置要等伺服器回報才會動，這裡不先動小人
+// 由呼叫端決定送不送（忙碌時不送，回 false）；送出後位置要等伺服器回報才會動，這裡不先動小人、
+// selfHealth()＝自己的氣 0～100（氣 ÷ 最大氣），讀不到是 NaN；繪製器每一幀自己呼叫，不只在有新輸出時讀
 function attach(deps) {
   const { doc = document, location, visibleArea, alive = () => true } = deps;
   doc.querySelectorAll(`[${MARK}]`).forEach(node => node.remove());
@@ -97,6 +99,7 @@ function attach(deps) {
   let keyNoteTimer = 0;
   let lastSignature = '';
   let damageRest = ''; // parseDamage 的 rest：上一段輸出裡還沒配成傷害句的尾巴
+  let mobHp = { key: '', pct: null }; // 正在打的那隻怪的血量：key＝對手名加 index（換了就重新開始）、pct＝最近一次狀態句的值，null＝還沒有
   let base = { html: '', area: '', version: 0, scene: null }; // 文字地圖解出來的場景底（不含自己、玩家、怪物、目標）
   let lastExits = null;
   let exitsVersion = 0;
@@ -263,7 +266,7 @@ function attach(deps) {
       const render = globalThis.CatworldMap3dRender;
       const THREE = await render.loadThree();
       if (!enabled || !container) return;
-      renderer = render.create(view, THREE, { onHover: key => { hovered = key; renderInfo(); }, onSelect: key => { selected = key; refresh(true); } });
+      renderer = render.create(view, THREE, { onHover: key => { hovered = key; renderInfo(); }, onSelect: key => { selected = key; refresh(true); }, selfHealth: () => Number(deps.selfHealth?.()) });
       drawing = false;
       renderer.setMode?.(pref.mode);
       renderer.setMotion?.(motion);
@@ -317,7 +320,7 @@ function attach(deps) {
     const mobStates = here ? { [self]: here.map(mob => ({ state: mob.state, target: mob === aimed })) } : {};
     // 正在打的對手：有對手名字就是打鬥中；動的那一隻＝巡怪的目標（名字對得上時），沒有就是同名的第一隻醒著的怪（手動打），對不到是 -1
     const fightName = String(deps.combat?.()?.name ?? '').trim();
-    const sameName = mob => { const plain = plainName(mob.full); return plain === fightName || plain.endsWith(fightName); };
+    const sameName = mob => { const plain = nfkc(plainName(mob.full)); return plain === nfkc(fightName) || plain.endsWith(nfkc(fightName)); };
     const moving = here && fightName ? (aimed && aimed.state !== KNOCKED_OUT && sameName(aimed) ? aimed : here.find(mob => mob.state !== KNOCKED_OUT && sameName(mob))) : null;
     const combat = fightName ? { opponent: fightName, index: moving ? here.indexOf(moving) : -1 } : null;
     const weapon = String(deps.weapon?.() ?? '');
@@ -339,6 +342,7 @@ function attach(deps) {
     if (failed) { show(failed); return; }
     if (!rooms.length) {
       latest = null;
+      trackMobHp();
       selected = null;
       show(NO_MAP);
       setDraw(false);
@@ -348,6 +352,7 @@ function attach(deps) {
       return;
     }
     latest = { ...scene, selfSprite: sprite, self, players, mobs, mobArt, mobStates, combat, weapon, knownMobs, targets, route: route?.rooms ?? [] };
+    trackMobHp();
     show('');
     renderInfo();
     renderRoute();
@@ -726,6 +731,32 @@ function attach(deps) {
   }
 
   // 動態效果開關：功能還沒開、繪製器還沒建出來時只記著，建好就套用
+  // 血條的對象：正在打、而且在自己這間房裡找得到的那隻（combat 的對手名加 index）；換了、對手死了、離開房間就清掉，下一句狀態句重新開始
+  function trackMobHp() {
+    const fight = latest?.combat;
+    const key = fight && fight.index >= 0 ? `${fight.opponent}#${fight.index}` : '';
+    if (key === mobHp.key) return;
+    const had = mobHp.pct !== null;
+    mobHp = { key, pct: null };
+    if (had) try { renderer?.setMobHealth?.(null); } catch (error) { fail(error); }
+  }
+
+  // 狀態句（「( 幫眾看起來已經力不從心了。 ) [39.3%]」）裡正在打的那隻的血量；自己這間房裡同名的怪有兩隻以上時分不出是哪一隻，只接受不高於目前的值
+  function feedMobHp(text) {
+    const fight = latest.combat;
+    if (!mobHp.key || !fight) return;
+    const room = (latest.mobs?.[latest.self] ?? []).map(full => nfkc(plainName(full)));
+    const opponent = nfkc(fight.opponent);
+    const crowded = room.filter(name => name === opponent).length > 1;
+    let pct = mobHp.pct;
+    for (const status of globalThis.CatworldMap3d.parseMobStatus(nfkc(text), [opponent, ...room])) {
+      if (status.name === opponent && (pct === null || !crowded || status.pct <= pct)) pct = status.pct;
+    }
+    if (pct === mobHp.pct) return;
+    mobHp.pct = pct;
+    try { renderer.setMobHealth?.({ index: fight.index, pct }); } catch (error) { fail(error); }
+  }
+
   // 新出現的遊戲輸出（content.js 每批都呼叫）：認得出的「造成了 N 點」交給繪製器（事件，不進場景簽章）；
   // 誰打誰看這一招描述的主詞（你＝打出去，對手或房間裡怪的名字＝被打），繪製器自己決定播不播（動態效果關著不播）
   function feed(text) {
@@ -737,6 +768,7 @@ function attach(deps) {
     const names = [latest.combat?.opponent, ...(latest.mobs?.[latest.self] ?? []).map(plainName)].filter(Boolean);
     const { events, rest } = globalThis.CatworldMap3d.parseDamage(damageRest + String(text), names);
     damageRest = rest.slice(-DAMAGE_CARRY);
+    feedMobHp(String(text));
     try {
       events.forEach(event => renderer.hit?.({ ...event, index: latest.combat?.index ?? -1 }));
     } catch (error) {

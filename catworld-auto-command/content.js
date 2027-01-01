@@ -1441,6 +1441,12 @@ function cancelIdle({ resume = true } = {}) {
 }
 
 // 狀態觸發：每秒讀一次 #monitor 的數值交給規則引擎判斷，要送的指令走共用佇列
+// 氣 ÷ 最大氣 × 100（巡怪的 kee 與 3D 地圖的血條同一個算法）；讀不到回 NaN
+function keePercent() {
+  const stat = readStat('氣');
+  return stat && stat.max > 0 ? (stat.value / stat.max) * 100 : NaN;
+}
+
 function readStat(name) {
   const ids = CatworldTriggerEngine.STATS[name];
   if (!ids) return null;
@@ -2316,10 +2322,7 @@ hunt = CatworldMapHunt.create({
   },
   // 精氣神的傷勢 %（有效÷最大）：遊戲狀態區 #max_gin、#max_kee、#max_sen 那格顯示的就是這個百分比（遊戲 vitals.js 的 get_percent）；讀不到回 NaN
   injury: name => readGameNumber({ 精: 'max_gin', 氣: 'max_kee', 神: 'max_sen' }[name]),
-  kee: () => {
-    const stat = readStat('氣');
-    return stat && stat.max > 0 ? (stat.value / stat.max) * 100 : NaN;
-  },
+  kee: keePercent,
   send: (command, onSent, quiet) => {
     const text = expandHuntCommand(command);
     if (text.trim()) queueCommand(text, 'hunt', onSent, quiet);
@@ -2846,6 +2849,7 @@ function initPanel() {
       // 正在打的對手（角色動畫同一個判斷：巡怪已確認開戰的，沒有就看戰鬥追蹤器；animationCombat 不論角色動畫開不開都在吃輸出）與主要武器
       combat: () => hunt?.opponent() || animationCombat?.opponent() || null,
       weapon: () => mainWeaponName,
+      selfHealth: keePercent, // 自己的氣條（繪製器每一幀讀一次）
       exits: map3dExitsOf,
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),

@@ -14,7 +14,7 @@ const located = (page, code, map = 't') => gmcp(page, 'room.location', { map, co
 
 // 假繪製器：記在頁面的 __map3d 裡，測試從外面讀（JSON 複製一份，才不會碰到 jsdom 視窗的 Array 原型）
 const PRELOAD = `
-globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], shops: 0, refits: 0, failLoad: false, failCreate: false };
+globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], mobHealth: [], shops: 0, refits: 0, failLoad: false, failCreate: false };
 globalThis.CatworldMap3dRender = {
   loadThree: async () => { __map3d.imports += 1; if (__map3d.failLoad) throw new Error('no three'); return {}; },
   create: (container, THREE, options) => {
@@ -28,6 +28,7 @@ globalThis.CatworldMap3dRender = {
       setFacing: (dir, animate) => __map3d.facings.push(dir + (animate === false ? '!' : '')),
       setMotion: on => __map3d.motions.push(on),
       hit: event => __map3d.hits.push(JSON.stringify(event)),
+      setMobHealth: event => __map3d.mobHealth.push(JSON.stringify(event)),
       shopPop: () => { __map3d.shops += 1; },
       refit: () => { __map3d.refits += 1; },
       dispose: () => __map3d.calls.push('dispose'),
@@ -1593,6 +1594,102 @@ ui('damage: a hit line whose attacker is unclear sends nothing, and with the mot
     page.output('<span>你一劍刺出！\n造成了 70 點刺傷。\n</span>');
     assert.ok(await waitFor(() => hits(page).length === 1));
     assert.equal(fake(page).motions.at(-1), false);
+  } finally { page.close(); }
+});
+
+// ---------- 血條：正在打的那隻怪的血量（狀態句）與自己的氣（selfHealth，繪製器自己每幀讀） ----------
+const mobHealth = page => Array.from(fake(page).mobHealth, text => JSON.parse(text)); // null＝清掉
+const startFight = async (page, mobs, opponent, index) => {
+  roomView(page, 'east', mobs);
+  assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+  page.output(`<span>看起來${opponent}想殺死你！\n\n</span>`);
+  assert.ok(await waitFor(() => lastScene(page).combat?.index === index));
+};
+const wound = (page, name, pct) => page.output(`<span>\n你一劍刺出！\n( ${name}看起來已經力不從心了。 )${pct === undefined ? '' : ` [${pct}%]`}\n</span>`);
+
+ui('hp: the status line of the mob you fight is sent with its index and percentage, or the table value when the line has no percentage', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)', '老虎(t1)'], '老虎', 1);
+    wound(page, '老虎', 39.3);
+    assert.ok(await waitFor(() => mobHealth(page).length === 1));
+    assert.deepEqual(mobHealth(page)[0], { index: 1, pct: 39.3 });
+    wound(page, '老虎');
+    assert.ok(await waitFor(() => mobHealth(page).length === 2));
+    assert.deepEqual(mobHealth(page)[1], { index: 1, pct: 35 });
+  } finally { page.close(); }
+});
+
+ui('hp: a status line of a mob you are not fighting, or of somebody outside the room, sends nothing', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)', '老虎(t1)'], '老虎', 1);
+    wound(page, '野狼', 20.5);
+    wound(page, '獅子', 20.5);
+    page.output('<span>( 你看起來已經力不從心了。 )\n</span>');
+    await sleep(600);
+    assert.deepEqual(mobHealth(page), []);
+  } finally { page.close(); }
+});
+
+ui('hp: the health is dropped when the opponent or its index changes, and the next status line starts over', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)', '老虎(t1)'], '老虎', 1);
+    wound(page, '老虎', 50.2);
+    assert.ok(await waitFor(() => mobHealth(page).length === 1));
+    page.output('<span>老虎死了。\n看起來野狼想殺死你！\n\n</span>');
+    assert.ok(await waitFor(() => lastScene(page).combat?.opponent === '野狼'));
+    assert.ok(await waitFor(() => mobHealth(page).at(-1) === null), 'the tiger health is dropped once the opponent changes');
+    wound(page, '野狼', 90.1);
+    assert.ok(await waitFor(() => mobHealth(page).at(-1)?.pct === 90.1));
+    assert.deepEqual(mobHealth(page).at(-1), { index: 0, pct: 90.1 });
+  } finally { page.close(); }
+});
+
+ui('hp: with three mobs of the same name the status line cannot tell which one it is about, so the health only goes down: 74.9, 79.5, 89.6 keeps 74.9', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['玄．蜂(b1)', '玄．蜂(b2)', '玄．蜂(b3)'], '玄．蜂', 0);
+    wound(page, '玄．蜂', 74.9);
+    assert.ok(await waitFor(() => mobHealth(page).length === 1));
+    wound(page, '玄．蜂', 79.5);
+    wound(page, '玄．蜂', 89.6);
+    await sleep(600);
+    assert.deepEqual(mobHealth(page), [{ index: 0, pct: 74.9 }], 'the higher values are dropped');
+    wound(page, '玄．蜂', 60.3);
+    assert.ok(await waitFor(() => mobHealth(page).length === 2));
+    assert.deepEqual(mobHealth(page)[1], { index: 0, pct: 60.3 });
+  } finally { page.close(); }
+});
+
+ui('hp: with one mob of that name the latest line wins, so 40 then 60 follows up to 60', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['玄．蜂(b1)', '野狼(w1)'], '玄．蜂', 0);
+    wound(page, '玄．蜂', 40);
+    assert.ok(await waitFor(() => mobHealth(page).length === 1));
+    wound(page, '玄．蜂', 60);
+    assert.ok(await waitFor(() => mobHealth(page).length === 2));
+    assert.deepEqual(mobHealth(page).at(-1), { index: 0, pct: 60 });
+  } finally { page.close(); }
+});
+
+ui('hp: the renderer is given selfHealth, which reads the game kee over its maximum each time it is called, and NaN when the game shows none', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    const read = () => fake(page).options.selfHealth();
+    assert.ok(Number.isNaN(read()), 'no kee on the page yet');
+    page.w.document.body.insertAdjacentHTML('beforeend', '<span id="kee">50</span><span id="eff_kee">200</span>');
+    assert.equal(read(), 25);
+    page.w.document.getElementById('kee').textContent = '200';
+    assert.equal(read(), 100, 'read again on every call, not only when new output arrives');
   } finally { page.close(); }
 });
 

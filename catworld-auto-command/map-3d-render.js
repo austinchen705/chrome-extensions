@@ -1,13 +1,14 @@
 // 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出像素風的方塊世界（草地、石板房間、土路、單行道箭頭、依標記字蓋的各種小房子與標記字、
 // 通往別區的環、固定亂數的樹與石頭、方塊小人、上下樓的階梯與洞）。自己在俯視時用角色動畫的圖（scene.selfSprite）做成面向鏡頭的立牌，沒有圖就用方塊小人。貼圖全部執行時用 canvas 畫成 16×16 再用最近點取樣放大，沒有任何圖檔；
 // 天空是漸層的大球、第一人稱時有緩緩飄動的方塊雲；不開真陰影，小人與樹腳下用圓形的假陰影；樹會輕輕搖（頂點著色器裡算，不用每張更新矩陣）。
-// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), hit({ side, amount, index }), refit(), dispose() }，
+// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵), selfHealth() → 自己的氣 0～100 或 NaN }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), hit({ side, amount, index }), setMobHealth({ index, pct } 或 null), refit(), dispose() }，
 // 滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
 // 怪物用角色動畫的怪物圖（scene.mobArt，和 scene.mobs 同順序，沒有圖的那隻畫方塊小人）做成面向鏡頭的立牌：同一個網址只載入一份，格子靠 repeat／offset 切。
 // 打鬥（scene.combat 有對手時）：對手的手臂來回揮、身體往前撲，自己在俯視時播立牌的攻擊格子（沒有圖就揮方塊小人的手臂、朝對手轉身），第一人稱右下角依 scene.weapon 畫一把方塊武器、揮一下；
 // hit() 收到傷害事件：打出去的對手閃白、頭上跳黃色數字，被打的畫面下方跳紅色數字、第一人稱畫面晃一下。這些全部只在動態效果開著時播。
+// 血條：正在打的那隻怪（setMobHealth）頭上一條，自己的氣（selfHealth，每一幀與每半秒讀一次）俯視只在打鬥中畫在頭上、第一人稱是畫面下方正中間一條 HTML；減少時被扣掉的那段淡色留著慢慢縮（動態效果關掉直接跳）。
 // 最多每秒 30 張；動態效果（樹搖、雲飄、打鬥動作）關掉、而且沒有移動或轉向動畫、視角沒變時不排下一張；視窗關著（setVisible(false)）一張都不畫。
 (() => {
 if (globalThis.CatworldMap3dRender) return;
@@ -662,7 +663,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     }
     group.add(body);
     group.add(blob(x, FLOOR + y + 0.004, z, lying ? 0.2 : 0.13));
-    return { body, arms, meshes, x, z, lying, flash: 0 };
+    return { body, arms, meshes, x, y, z, lying, flash: 0 };
   }
   // 小人頭上的記號：忙碌中標「戰」，巡怪正在打的那一隻再加一個紅箭頭（動態效果開著時上下跳）；高度與大小由呼叫端依俯視或第一人稱給
   let battle = null; // 「戰」的共用貼圖與材質
@@ -738,7 +739,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     material.rotation = lying ? Math.PI / 2 : 0;
     group.add(sprite);
     group.add(blob(x, FLOOR + y + 0.004, z, size * 0.3));
-    return { sprite, size, x, z, lying, flash: 0, top: FLOOR + size * (lying ? 0.8 : 1) };
+    return { sprite, size, x, y, z, lying, flash: 0, top: FLOOR + size * (lying ? 0.8 : 1) };
   }
   function battleSprite(size) {
     if (!battle) {
@@ -1067,6 +1068,128 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     scene.add(crowd);
   }
 
+  // ---------- 血條 ----------
+  // 條是三張面向鏡頭的 Sprite（底、留白、血），左邊對齊、用 scale 的長度表示血量；不看深度，不會被立牌蓋住。
+  // 血減少時血那段立刻到位，被扣掉的那段（ghost，淡色）HP_CATCH_SEC 內縮到新長度；動態效果關掉時直接跳
+  const HP_CATCH_SEC = 0.6;
+  const hpColor = (pct, gray) => (gray ? '#8a8f98' : pct > 50 ? '#3ddc84' : pct >= 20 ? '#ffd23f' : '#ff4d4d');
+  function makeBar(width, height) {
+    const group = new THREE.Group();
+    const own = [];
+    const part = (color, opacity, order) => {
+      const spriteMaterial = new THREE.SpriteMaterial({ color, opacity, transparent: true, depthTest: false, depthWrite: false, fog: false });
+      const sprite = new THREE.Sprite(spriteMaterial);
+      sprite.center.set(0, 0.5);
+      sprite.renderOrder = order;
+      group.add(sprite);
+      own.push(spriteMaterial);
+      return sprite;
+    };
+    const pad = height * 0.3;
+    const back = part('#141414', 0.78, 20);
+    back.scale.set(width + 2 * pad, height + 2 * pad, 1);
+    back.position.x = -width / 2 - pad;
+    const bar = { group, width, height, own, back, ghost: part('#ffffff', 0.65, 21), fill: part('#3ddc84', 1, 22), pct: 0, shown: 0, from: 0, t: 1 };
+    bar.ghost.position.x = bar.fill.position.x = -width / 2;
+    group.visible = false;
+    return bar;
+  }
+  function drawBar(bar, gray) {
+    bar.fill.scale.set(Math.max(1e-4, bar.width * bar.pct / 100), bar.height, 1);
+    bar.fill.material.color.set(hpColor(bar.pct, gray));
+    bar.ghost.scale.set(Math.max(1e-4, bar.width * bar.shown / 100), bar.height, 1);
+  }
+  // pct＝新的血量（0～100）；fresh 為 true（第一次、換了一隻）或動態效果關掉、血變多時直接跳
+  function setBar(bar, pct, { fresh = false, gray = false } = {}) {
+    const next = Math.min(100, Math.max(0, pct));
+    if (fresh || !motion || next >= bar.pct) { bar.shown = next; bar.t = 1; } else { bar.from = Math.max(bar.shown, bar.pct); bar.shown = bar.from; bar.t = 0; }
+    bar.pct = next;
+    drawBar(bar, gray);
+  }
+  function tickBar(bar, dt, gray) {
+    if (bar.t < 1) {
+      bar.t = Math.min(1, bar.t + dt / HP_CATCH_SEC);
+      bar.shown = bar.from + (bar.pct - bar.from) * bar.t;
+    }
+    drawBar(bar, gray);
+  }
+  const disposeBar = bar => { bar.group.removeFromParent(); bar.own.forEach(item => item.dispose()); };
+
+  // 正在打的那隻怪（UI 用 setMobHealth 給序號與血量）：俯視在立牌（方塊小人）頭上，第一人稱在面前那一組的頭上；昏迷是灰色，那隻不見了就不畫
+  const mobBar = makeBar(0.4, 0.05);
+  const mobBarFirst = makeBar(0.2, 0.018);
+  let mobHp = null; // { index, pct }
+  const mobLying = () => lastData?.mobStates?.[lastData.self]?.[mobHp.index]?.state === KNOCKED_OUT;
+  function placeMobBar() {
+    const first = mode === 'first';
+    const bar = first ? mobBarFirst : mobBar;
+    (first ? mobBar : mobBarFirst).group.visible = false;
+    const rec = mobHp && lastData ? (first ? figs.tags : figs.crowd)[mobHp.index] : null;
+    if (!rec) { bar.group.visible = false; return; }
+    const parent = first ? tags : crowd;
+    if (!parent) { bar.group.visible = false; return; }
+    const head = rec.top ?? (rec.lying ? 0.35 : first ? 0.5 : 0.72);
+    bar.group.position.set(rec.x, rec.y + head + (first ? -0.06 : 0.3), rec.z);
+    if (bar.group.parent !== parent) parent.add(bar.group);
+    bar.group.visible = true;
+    drawBar(bar, mobLying());
+  }
+  function setMobHealth(value) {
+    if (!value) { mobHp = null; placeMobBar(); invalidate(); return; }
+    const fresh = !mobHp || mobHp.index !== value.index;
+    mobHp = { index: value.index, pct: value.pct };
+    [mobBar, mobBarFirst].forEach(bar => setBar(bar, value.pct, { fresh, gray: mobLying() }));
+    placeMobBar();
+    invalidate();
+  }
+
+  // 自己的氣（selfHealth() 回 0～100 或 NaN＝不畫）：俯視只在打鬥中畫在自己頭上，第一人稱是畫面下方正中間一條長的（HTML，ghost 用 CSS 轉場縮）；每一幀與每半秒讀一次
+  const selfBar = makeBar(0.7, 0.07);
+  selfBar.group.visible = false;
+  const selfHud = doc.createElement('div');
+  selfHud.setAttribute('data-catworld-map3d-hp', '');
+  selfHud.style.cssText = 'position:absolute;left:50%;bottom:18px;width:min(60%,420px);height:12px;transform:translateX(-50%);background:rgba(20,20,20,.78);border:1px solid rgba(255,255,255,.4);border-radius:3px;overflow:hidden;pointer-events:none;display:none';
+  const hudGhost = doc.createElement('div');
+  const hudFill = doc.createElement('div');
+  hudGhost.style.cssText = hudFill.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:0';
+  hudGhost.style.background = 'rgba(255,255,255,.65)';
+  selfHud.append(hudGhost, hudFill);
+  container.append(selfHud);
+  let selfPct = NaN;
+  function showSelfBar() {
+    const ok = Number.isFinite(selfPct);
+    selfHud.style.display = ok && mode === 'first' ? 'block' : 'none';
+    selfBar.group.visible = ok && mode === 'over' && me.visible && Boolean(lastData?.combat);
+    if (!selfBar.group.visible) return;
+    selfBar.group.position.set(me.position.x, card ? 1.5 : 0.9, me.position.z);
+    if (selfBar.group.parent !== scene) scene.add(selfBar.group);
+    drawBar(selfBar, false);
+  }
+  function pollSelf() {
+    if (!visible) return;
+    const next = Number(options.selfHealth?.());
+    const value = Number.isFinite(next) ? Math.min(100, Math.max(0, next)) : NaN;
+    if (Object.is(value, selfPct)) return;
+    const fresh = !Number.isFinite(selfPct);
+    selfPct = value;
+    if (Number.isFinite(value)) {
+      setBar(selfBar, value, { fresh });
+      hudGhost.style.transition = motion && !fresh ? `width ${HP_CATCH_SEC}s ease-out` : 'none';
+      hudGhost.style.width = `${value}%`;
+      hudFill.style.width = `${value}%`;
+      hudFill.style.background = hpColor(value, false);
+    }
+    showSelfBar();
+    invalidate();
+  }
+  const hpTimer = win.setInterval(pollSelf, 500);
+  // 每一幀：留白往新長度縮、自己的條跟著小人走
+  function animateBars(dt) {
+    if (mobHp && mobBar.group.visible) tickBar(mobBar, dt, mobLying());
+    if (mobHp && mobBarFirst.group.visible) tickBar(mobBarFirst, dt, mobLying());
+    tickBar(selfBar, dt, false);
+  }
+
   // ---------- 狀態與視角 ----------
   let layoutKey = '';
   let motion = true; // 動態效果（樹搖、雲飄）：設定頁「3D 地圖動態效果」，關掉就完全靜止
@@ -1159,6 +1282,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       bobArrows(now / 1000);
       animateFight(now / 1000, dt);
       animateShop(dt);
+      animateBars(dt);
       if (mode === 'first') {
         clouds.children.forEach(cloud => {
           cloud.position.x += cloud.userData.speed * dt;
@@ -1168,8 +1292,10 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       }
       dirty = true;
     }
+    pollSelf();
     if (dirty) {
       dirty = false;
+      showSelfBar();
       placeCamera();
       renderer.render(scene, camera);
     }
@@ -1242,6 +1368,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     applyHouses();
     if (lastData) { crowdKey = ''; buildCrowd(lastData); }
     buildTags();
+    placeMobBar();
+    showSelfBar();
     invalidate();
   }
 
@@ -1290,6 +1418,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     applyHouses();
     setSelfSprite(data.selfSprite ?? null);
     buildTags();
+    placeMobBar();
+    showSelfBar();
     if ((data.weapon ?? '') !== weaponName) buildWeapon(data.weapon ?? '');
     rig.visible = mode === 'first';
     if (spot) {
@@ -1376,6 +1506,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     if (raf) win.cancelAnimationFrame(raf);
     raf = 0;
     if (shopIcon) win.clearTimeout(shopIcon.timer);
+    win.clearInterval(hpTimer);
+    [mobBar, mobBarFirst, selfBar].forEach(disposeBar);
+    selfHud.remove();
     disposeWorld();
     disposeCrowd();
     lastData = null;
@@ -1403,7 +1536,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     canvas.remove();
   }
 
-  return { update, setVisible, setMode, setFacing, setMotion, hit, shopPop, refit, dispose };
+  return { update, setVisible, setMode, setFacing, setMotion, hit, setMobHealth, shopPop, refit, dispose };
 }
 
 globalThis.CatworldMap3dRender = { loadThree, create };

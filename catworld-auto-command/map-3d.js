@@ -201,5 +201,31 @@ function parseDamage(text, names = []) {
   return { events, rest: lines.slice(restFrom).join('\n') };
 }
 
-globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage };
+// 狀態句的描述對照表：同一句描述旁邊出現過的百分比都落在同一個 10% 區間（遊戲紀錄：力不從心 30.3～39.6%、似乎十分疲憊 50.9～59.4%），
+// 所以描述和百分比量的是同一個值；值取區間中間，只收紀錄裡出現過的句子，用句子裡的關鍵片段比對
+const STATUS_TABLE = [
+  ['充滿活力，一點也不累', 100], ['有些疲憊，但是仍然十分有活力', 95], ['可能有些累了', 85], ['不太靈光，但是仍然有條不紊', 75], ['受了幾處傷', 75],
+  ['氣喘吁吁', 65], ['氣喘噓噓', 65], ['十分疲憊，看來需要好好休息', 55], ['頭重腳輕', 45], ['傷痕累累', 45], ['力不從心', 35], ['相當重的傷', 35],
+  ['眼看就要倒在地上', 25], ['半昏迷狀態', 15], ['奄奄一息', 15], ['風中殘燭', 5],
+];
+
+// 遊戲印出的怪物狀態句：「( 幫眾看起來已經力不從心了。 ) [39.3%]」（名字緊接描述，百分比不一定有）。
+// 名字要是 names 裡的一個（長的先比，「高級幫眾」不會被「幫眾」吃掉）；「你」開頭是自己的狀態句、「( 載重 88% )」這類不是狀態句，都不算。
+// 有百分比用它（限制在 0～100，estimated 為 false），沒有就用描述對照表（estimated 為 true），對不到這一筆不回。回 [{ name, pct, estimated }]，照出現順序
+function parseMobStatus(text, names = []) {
+  const sorted = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length);
+  const result = [];
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.replace(/^(?:>\s*)+/, '').trim();
+    const match = /^\(\s*(.*?)\s*\)(?:\s*\[(\d+(?:\.\d+)?)%\])?$/.exec(line);
+    const name = match && !match[1].startsWith('你') ? sorted.find(item => match[1].startsWith(item)) : null;
+    if (!name) continue;
+    if (match[2] !== undefined) { result.push({ name, pct: Math.min(100, Number(match[2])), estimated: false }); continue; }
+    const row = STATUS_TABLE.find(([fragment]) => match[1].slice(name.length).includes(fragment));
+    if (row) result.push({ name, pct: row[1], estimated: true });
+  }
+  return result;
+}
+
+globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus };
 })();
