@@ -76,7 +76,7 @@ function restoreSize(table) {
 // selfSprite()＝自己的立牌圖 { url, cols, rows, col, row, combat }（角色動畫現在的外觀與武器，沒有圖或動畫關著回 null，繪製器就畫方塊小人）、
 // enemySprite(名稱, ID)＝怪物的立牌圖 { url, cols, rows, col, row }（角色動畫怪物圖的同一套對應，對不到是通用小怪圖；動畫關著或沒有圖回 null，那隻怪就畫方塊小人）、
 // combat()＝正在打的對手 { name } 或 null（巡怪已確認開戰的對手，沒有就看角色動畫共用的戰鬥追蹤器；不論角色動畫開不開）、weapon()＝設定頁的主要武器（劍、刀…，沒設是空字串）、
-// springs()＝看過窩夫樓（溫泉）房間標題的房間鍵陣列（只放記憶體，全部區域；沒變要回同一個陣列；場景只留這一區的），
+// springs()＝看過窩夫樓（溫泉）房間標題的房間鍵陣列、tubs()＝看過天福樓（木桶浴池）房間標題的房間鍵陣列（都只放記憶體，全部區域；沒變要回同一個陣列；場景只留這一區的），
 // exits(區域)＝走進房間時記下的出口 { 房間鍵: [出口指令…] }（只有出口行有上下樓的房間；資料沒變要回同一個物件）、
 // keysOn()＝設定頁「第一人稱用方向鍵移動（試用）」有沒有勾、step({ forward, facing, direction, command })＝第一人稱按 ↑（forward 為 true）或 ↓ 且那個方向（direction）有出口時呼叫（command＝實際要送的指令，記下的出口是上下樓時和 direction 不同），
 // 由呼叫端決定送不送（忙碌時不送，回 false）；送出後位置要等伺服器回報才會動，這裡不先動小人、
@@ -333,6 +333,7 @@ function attach(deps) {
     const weapon = String(deps.weapon?.() ?? '');
     const targets = (rooms.length ? deps.targets?.() ?? [] : []).filter(key => known.has(key));
     const springs = (rooms.length ? deps.springs?.() ?? [] : []).filter(key => known.has(key));
+    const tubs = (rooms.length ? deps.tubs?.() ?? [] : []).filter(key => known.has(key));
     // 走到相鄰的房間時，面向轉到走的方向（沒有出口對得上，像被傳送，就維持原本的面向）
     if (self !== lastSelf) {
       const from = lastSelf && scene?.rooms.find(room => room.key === lastSelf);
@@ -344,7 +345,7 @@ function attach(deps) {
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, artKey, mobStates, combat, weapon, targets, springs, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, artKey, mobStates, combat, weapon, targets, springs, tubs, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -359,7 +360,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...scene, selfSprite: sprite, self, players, mobs, mobArt, mobStates, combat, weapon, knownMobs, targets, springs, route: route?.rooms ?? [] };
+    latest = { ...scene, selfSprite: sprite, self, players, mobs, mobArt, mobStates, combat, weapon, knownMobs, targets, springs, tubs, route: route?.rooms ?? [] };
     trackMobHp();
     show('');
     renderInfo();

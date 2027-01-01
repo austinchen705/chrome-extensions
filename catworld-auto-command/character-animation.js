@@ -323,7 +323,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   const skinName = () => mountedSkins[appearanceSelect.value]?.[mountedType] || appearanceSelect.value;
   function updateAtlas() {
     const skin = skins[skinName()];
-    const bath = currentInnScene === 'inn-spring' && ['Fenrir', 'Mukoda'].includes(appearanceSelect.value) ? skins[appearanceSelect.value]?.bath : null;
+    const bath = (currentInnScene === 'inn-spring' || currentInnScene === 'tianfu-hall') && ['Fenrir', 'Mukoda'].includes(appearanceSelect.value) ? skins[appearanceSelect.value]?.bath : null;
     sprite.dataset.bath = String(Boolean(bath));
     sprite.dataset.whipPractice = 'false';
     sprite.dataset.whipCombat = 'false';

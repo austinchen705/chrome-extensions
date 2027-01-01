@@ -2535,22 +2535,30 @@ let characterAnimation = null;
 let map3dFeatureOn = false; // 設定頁「3D 地圖」有沒有勾：開著時角色動畫面板收起來（3D 的立牌照樣用角色圖）
 let characterAnimationOn = false; // 設定頁「顯示角色動畫」有沒有勾（3D 地圖的立牌只在勾了時用角色圖）
 let mainWeaponName = ''; // 設定頁「主要武器類型」（3D 地圖第一人稱畫這把武器；和角色動畫、裝備比較讀同一個 mainWeapon 鍵）
+const ROOM_TITLE_RE = /^(?:>[ \t]*)?([^\s<>]{1,40})[ \t]+-[ \t]*\r?$/gm;
 function readInnScene(text, scene) {
-  for (const match of text.matchAll(/^(?:>[ \t]*)?([^\s<>]{1,40})[ \t]+-[ \t]*\r?$/gm)) {
+  for (const match of text.matchAll(ROOM_TITLE_RE)) {
     scene = { '天福樓': 'tianfu-hall', '天福樓二樓': 'tianfu-upstairs', '客店': 'roadside-inn', '客房': 'guest-room', '窩夫樓': 'inn-spring', '窩夫樓二樓': 'inn-spring' }[match[1]];
   }
   return scene;
 }
-// 窩夫樓（溫泉）：這批輸出裡最後一個房間標題是窩夫樓，等位置跟上（MAP3D_EXITS_SETTLE_MS）後把當下的房間鍵記進 map3dSprings（只放記憶體，重新整理就忘），3D 地圖把那一格畫成溫泉；
-// 等的這段時間裡又換了標題就不記。陣列只在新增時換成新的，3D 地圖靠它判斷有沒有變
+// 窩夫樓（溫泉）、天福樓一樓（木桶浴池）：這批輸出裡最後一個房間標題剛好是窩夫樓／天福樓（二樓的標題不算），等位置跟上（MAP3D_EXITS_SETTLE_MS）後把當下的房間鍵記進
+// map3dSprings／map3dTubs（只放記憶體，重新整理就忘），3D 地圖把那一格畫成溫泉／木桶浴池；等的這段時間裡又換了標題就不記。陣列只在新增時換成新的，3D 地圖靠它判斷有沒有變
 let map3dSprings = [];
+let map3dTubs = [];
+let lastRoomTitle = null;
 let springTimer = 0;
 function watchSpring(text) {
-  if (readInnScene(text, null) !== 'inn-spring') return;
+  for (const match of text.matchAll(ROOM_TITLE_RE)) lastRoomTitle = match[1];
+  const title = lastRoomTitle;
+  if ((title !== '窩夫樓' && title !== '天福樓')) return;
   clearTimeout(springTimer);
   springTimer = setTimeout(() => {
-    const key = animationInn === 'inn-spring' ? CatworldMapCollect.currentRoom(document)?.key : null;
-    if (key && !map3dSprings.includes(key)) map3dSprings = [...map3dSprings, key];
+    if (lastRoomTitle !== title) return;
+    const key = CatworldMapCollect.currentRoom(document)?.key;
+    if (!key) return;
+    if (title === '窩夫樓' && !map3dSprings.includes(key)) map3dSprings = [...map3dSprings, key];
+    if (title === '天福樓' && !map3dTubs.includes(key)) map3dTubs = [...map3dTubs, key];
   }, MAP3D_EXITS_SETTLE_MS);
 }
 const roomHistory = document.getElementById('content');
@@ -2867,6 +2875,7 @@ function initPanel() {
       selfHealth: keePercent, // 自己的氣條（繪製器每一幀讀一次）
       exits: map3dExitsOf,
       springs: () => map3dSprings,
+      tubs: () => map3dTubs,
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
       // 怪物立牌：怪名（加 ID）對應的角色動畫怪物圖，規則和面板的對手圖同一份；動畫關著或沒有圖回 null，那隻怪就畫方塊小人

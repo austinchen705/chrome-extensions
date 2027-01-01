@@ -786,6 +786,27 @@ ui('3D 地圖開著時角色面板收起，立牌照樣拿得到角色圖；關�
   } finally { page.close(); }
 });
 
+test('selfSprite：Fenrir、Mukoda 在天福樓一樓回泡湯圖，二樓與客店不換；其他外觀照原本的圖', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player=dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','','','','','','','','',{
+    Mukoda:{practice:'mukoda-practice.png',combat:'mukoda-combat.png',bath:'mukoda-bath.png'},
+  });
+  player.setAppearance('Mukoda');
+  player.render({practice:true,room:{innScene:'tianfu-hall'}});
+  assert.deepEqual(JSON.parse(JSON.stringify(player.selfSprite())), {url:'mukoda-bath.png',cols:1,rows:1,col:0,row:0,bath:true,combat:null});
+  for (const scene of ['tianfu-upstairs','roadside-inn']) {
+    player.render({practice:true,room:{innScene:scene}});
+    const sprite=player.selfSprite();
+    assert.ok(sprite.url.includes('mukoda-practice.png') && !sprite.bath, scene+': the atlas');
+  }
+  player.setAppearance('');
+  player.render({practice:true,room:{innScene:'tianfu-hall'}});
+  const other=player.selfSprite();
+  assert.ok(other && other.url.includes('hero.png') && !other.bath, 'an appearance without a bath art keeps its atlas');
+  dom.window.close();
+});
+
 test('selfSprite：Fenrir、Mukoda 在窩夫樓回泡湯圖（單格、bath），離開後回原本的圖集；其他外觀在窩夫樓照原本的圖', () => {
   const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
   dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));

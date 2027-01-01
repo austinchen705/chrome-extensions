@@ -74,7 +74,8 @@ function create(container, THREE, options = {}) {
   let houseParts = new Map(); // 房間鍵 → 那間房的房子與看板（第一人稱站在裡面時不畫，不然牆佔滿整個畫面）
   let pickables = []; // 滑鼠可以指到的房間地板與房子（userData.room＝房間鍵）
   let own = []; // 只屬於這一次建出來的世界的材質與貼圖（環、文字看板），重建時一起釋放
-  let springKeys = new Set(); // 這一次建出來的世界裡是溫泉的房間鍵（場景的 springs）
+  let springKeys = new Set(); // 這一次建出來的世界裡是溫泉的房間鍵（場景的 springs 加上 tubs）
+  let tubKeys = new Set(); // 其中是室內木桶浴池的（場景的 tubs，天福樓）
   let springPools = new Map(); // 溫泉房間鍵 → 第一人稱才顯示的大池子
   let steamWorld = []; // 溫泉上的白煙（Sprite，userData 是飄升的狀態）
   let steamFront = []; // 第一人稱面前那一組的白煙（跟著 buildTags 重建）
@@ -371,7 +372,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     disposeWorld();
     pickables = [];
     houseParts = new Map();
-    springKeys = new Set(data.springs ?? []);
+    tubKeys = new Set(data.tubs ?? []);
+    springKeys = new Set([...(data.springs ?? []), ...tubKeys]);
     springPools = new Map();
     steamWorld = [];
     world = new THREE.Group();
@@ -416,9 +418,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       floor.userData.room = room.key;
       pickables.push(floor);
       const spring = springKeys.has(room.key);
-      if (spring) buildSpring(room);
+      if (spring) (tubKeys.has(room.key) ? buildTub : buildSpring)(room);
       if (room.mark) {
-        if (spring) houseParts.set(room.key, []); // 溫泉那格不畫房子，標記字照樣留著
+        if (spring && !houseParts.has(room.key)) houseParts.set(room.key, []); // 溫泉那格不畫房子，標記字照樣留著
         const top = spring ? 0.1 : buildHouse(room);
         const sign = label(room.mark, ANSI[room.color] ?? '#ffffff', 0.42);
         sign.position.set(room.x + 0.18, FLOOR + top + 0.32, room.z - 0.18);
@@ -447,6 +449,69 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
         box(size, 0.06 + (i % 2) * 0.03, size, rock, room.x + dx, FLOOR + 0.04, room.z + dz);
       });
       for (let i = 0; i < 14; i += 1) steamPuff(world, steamWorld, own, room.x + (Math.random() - 0.5) * 0.6, room.z + (Math.random() - 0.5) * 0.6, FLOOR + 0.05, 1, 0.55);
+      riseSteam(0);
+    }
+
+    // 室內木桶浴池（天福樓）：木地板、方形木桶圍住暖色的水、兩根柱子掛紅燈籠、白煙比較濃；第一人稱的大池子是方的
+    function buildTub(room) {
+      const waterMaterial = new THREE.MeshLambertMaterial({ color: '#f4cfa6', transparent: true, opacity: 0.8, emissive: '#5a3418' });
+      own.push(waterMaterial);
+      const wood = textured('wood', '#b07a48');
+      const rim = textured('wood', '#7a4a26');
+      box(0.84, 0.012, 0.84, textured('wood', '#d9b48a'), room.x, FLOOR + 0.006, room.z);
+      const water = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.02, 0.56), waterMaterial);
+      water.position.set(room.x, WATER_TOP + 0.03, room.z);
+      water.userData.room = room.key;
+      pickables.push(water);
+      world.add(water);
+      const parts = houseParts.get(room.key) ?? [];
+      houseParts.set(room.key, parts);
+      const part = (...args) => { const mesh = box(...args); parts.push(mesh); return mesh; };
+      const h = 0.1, side = 0.62, thick = 0.04;
+      part(side, h, thick, wood, room.x, FLOOR + h / 2, room.z - side / 2 + thick / 2);
+      part(side, h, thick, wood, room.x, FLOOR + h / 2, room.z + side / 2 - thick / 2);
+      part(thick, h, side, wood, room.x - side / 2 + thick / 2, FLOOR + h / 2, room.z);
+      part(thick, h, side, wood, room.x + side / 2 - thick / 2, FLOOR + h / 2, room.z);
+      for (const y of [0.025, 0.075]) { // 兩道深色的箍
+        const out = side / 2 + 0.004;
+        part(side + 0.01, 0.012, 0.008, rim, room.x, FLOOR + y, room.z - out);
+        part(side + 0.01, 0.012, 0.008, rim, room.x, FLOOR + y, room.z + out);
+        part(0.008, 0.012, side + 0.01, rim, room.x - out, FLOOR + y, room.z);
+        part(0.008, 0.012, side + 0.01, rim, room.x + out, FLOOR + y, room.z);
+      }
+      const pool = new THREE.Group(); // 第一人稱：方形的大池子、四邊一圈木頭邊框
+      const poolWater = new THREE.Mesh(new THREE.BoxGeometry(POOL_RADIUS * 2, 0.02, POOL_RADIUS * 2), waterMaterial);
+      poolWater.position.set(room.x, WATER_TOP, room.z);
+      pool.add(poolWater);
+      for (const [w, d, dx, dz] of [[POOL_RADIUS * 2 + 0.2, 0.1, 0, -POOL_RADIUS - 0.05], [POOL_RADIUS * 2 + 0.2, 0.1, 0, POOL_RADIUS + 0.05], [0.1, POOL_RADIUS * 2, -POOL_RADIUS - 0.05, 0], [0.1, POOL_RADIUS * 2, POOL_RADIUS + 0.05, 0]]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), rim);
+        edge.position.set(room.x + dx, WATER_TOP + 0.02, room.z + dz);
+        pool.add(edge);
+      }
+      const glow = new THREE.MeshLambertMaterial({ color: '#e0392b', emissive: '#a0180c' });
+      own.push(glow);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(POOL_RADIUS * 2 + 0.2, 0.08, 0.08), rim); // 第一人稱：前面一根橫樑，下面掛一排紅燈籠
+      beam.position.set(room.x, FLOOR + 1.12, room.z - POOL_RADIUS - 0.05);
+      pool.add(beam);
+      for (const dx of [-1.1, -0.4, 0.4, 1.1]) { // 第一人稱：前面一排掛著的紅燈籠
+        const hang = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.16), glow);
+        hang.position.set(room.x + dx, FLOOR + 0.95, room.z - POOL_RADIUS - 0.05);
+        const string = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.06, 0.015), rim);
+        string.position.set(room.x + dx, FLOOR + 1.08, room.z - POOL_RADIUS - 0.05);
+        pool.add(string);
+        pool.add(hang);
+      }
+      pool.visible = false;
+      world.add(pool);
+      springPools.set(room.key, pool);
+      const post = textured('wood', '#6b3a1e');
+      for (const [dx, dz] of [[-0.39, -0.39], [0.39, -0.39]]) {
+        part(0.035, 0.42, 0.035, post, room.x + dx, FLOOR + 0.21, room.z + dz);
+        part(0.12, 0.02, 0.02, post, room.x + dx * 0.8, FLOOR + 0.41, room.z + dz);
+        const lantern = part(0.09, 0.12, 0.09, new THREE.MeshLambertMaterial({ color: '#e0392b', emissive: '#a0180c' }), room.x + dx * 0.72, FLOOR + 0.34, room.z + dz);
+        own.push(lantern.material);
+      }
+      for (let i = 0; i < 20; i += 1) steamPuff(world, steamWorld, own, room.x + (Math.random() - 0.5) * 0.5, room.z + (Math.random() - 0.5) * 0.5, FLOOR + 0.08, 1.1, 0.7);
       riseSteam(0);
     }
 
@@ -1492,7 +1557,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   }
 
   function update(data) {
-    const key = JSON.stringify([data.area, data.rows, data.cols, data.rooms, data.roads, data.portals, data.springs ?? []]);
+    const key = JSON.stringify([data.area, data.rows, data.cols, data.rooms, data.roads, data.portals, data.springs ?? [], data.tubs ?? []]);
     const rebuilt = key !== layoutKey;
     if (rebuilt) {
       layoutKey = key;

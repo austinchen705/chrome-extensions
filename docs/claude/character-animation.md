@@ -18,7 +18,7 @@ Mukoda 的坐騎依 `l` 輸出中 `(mukoda)` 識別字前的角色列自動判�
 
 怪名（加 ID）對應到哪張圖哪一格，面板的對手圖與 3D 地圖的怪物立牌共用 `enemyArtOf`（`ENEMIES` 的比對、紅花會專用圖的特例、對不到用通用小怪圖 `unknownMonsterUrl` 都在裡面；`sheetRows` 是每張圖集的列數）。`attach` 的回傳多一個唯讀的 `enemySprite(名稱, ID)`（3D 地圖的怪物立牌用，見 `map-3d.md`）：回 `{ url, cols, rows, col, row }`，圖集的格子是 `cols: 3`、`rows` 依 `sheetRows`，專用圖與通用圖是單張（1×1），連通用圖都沒有回 null。
 
-`attach` 的回傳多一個唯讀的 `selfSprite()`（3D 地圖的自己立牌用，見 `map-3d.md`）：目前外觀與武器那一列的待機圖 `{ url, cols: 8, rows: 6, col: 0, row, combat }`，沒有圖或是單張的特殊圖（鞭、疲態）回 null；Fenrir、Mukoda 在窩夫樓（`room.innScene` 是 `inn-spring`）顯示泡湯圖時回 `{ url: 泡湯圖, cols: 1, rows: 1, col: 0, row: 0, bath: true, combat: null }`（3D 地圖的溫泉用，見 `map-3d.md`）；`combat`＝戰鬥時播的格子 `{ from, count, ms }`：`data-frames="8"` 的圖整列（0、8、960 毫秒），其他後四欄（4、4、720 毫秒），單張圖（`data-frames="1"`）是 null。
+`attach` 的回傳多一個唯讀的 `selfSprite()`（3D 地圖的自己立牌用，見 `map-3d.md`）：目前外觀與武器那一列的待機圖 `{ url, cols: 8, rows: 6, col: 0, row, combat }`，沒有圖或是單張的特殊圖（鞭、疲態）回 null；Fenrir、Mukoda 在窩夫樓或天福樓一樓（`room.innScene` 是 `inn-spring` 或 `tianfu-hall`；天福樓二樓 `tianfu-upstairs` 不換）顯示泡湯圖時回 `{ url: 泡湯圖, cols: 1, rows: 1, col: 0, row: 0, bath: true, combat: null }`（3D 地圖的溫泉用，見 `map-3d.md`）；`combat`＝戰鬥時播的格子 `{ from, count, ms }`：`data-frames="8"` 的圖整列（0、8、960 毫秒），其他後四欄（4、4、720 毫秒），單張圖（`data-frames="1"`）是 null。
 
 測試：`tests/integration/game/character-animation.test.js` 驗證六系選擇、模式優先與暫停、下載狀態提示；`tests/integration/background/character-assets-background.test.js` 驗證下載、增量、節流與失敗；`tests/unit/injection-lists.test.js` 驗證載入順序。預覽在 `output/imagegen/animation-preview.html`。圖片為生成素材，四格動作有姿勢跳動，並非骨架動畫。
 

@@ -1815,8 +1815,35 @@ ui('spring: the room where the 窩夫樓 title was printed is in scene.springs, 
     assert.deepEqual(springsOf(page), ['t/a'], 'still there after you left');
     located(page, 'c');
     assert.ok(await waitFor(() => lastScene(page).self === 't/c'));
-    titleView(page, '窩夫樓二樓');
-    assert.ok(await waitFor(() => springsOf(page).length === 2, 3000), 'the upstairs title counts too');
+    titleView(page, '窩夫樓');
+    assert.ok(await waitFor(() => springsOf(page).length === 2, 3000), 'the ground floor title counts');
     assert.deepEqual(springsOf(page).sort(), ['t/a', 't/c']);
+  } finally { page.close(); }
+});
+
+const tubsOf = page => JSON.parse(JSON.stringify(lastScene(page).tubs));
+
+ui('tub: the room where the 天福樓 title was printed is in scene.tubs (not springs); the two upstairs titles add to neither', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    assert.deepEqual(tubsOf(page), [], 'never saw the inn: empty');
+    titleView(page, '窩夫樓二樓');
+    await sleep(900);
+    assert.deepEqual(springsOf(page), [], '窩夫樓二樓 is not a spring');
+    assert.deepEqual(tubsOf(page), []);
+    titleView(page, '天福樓二樓');
+    await sleep(900);
+    assert.deepEqual(tubsOf(page), [], '天福樓二樓 is not a tub');
+    assert.deepEqual(springsOf(page), []);
+    titleView(page, '天福樓');
+    assert.ok(await waitFor(() => tubsOf(page).length === 1, 3000), 'the room you stand in');
+    assert.deepEqual(tubsOf(page), ['t/a']);
+    assert.deepEqual(springsOf(page), [], 'a tub is not a spring');
+    titleView(page, '窩夫樓');
+    await sleep(100);
+    titleView(page, '客店');
+    await sleep(900);
+    assert.deepEqual(springsOf(page), [], 'the title changed before the wait ended: nothing recorded');
   } finally { page.close(); }
 });
