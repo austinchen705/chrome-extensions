@@ -747,7 +747,8 @@ function attach(deps) {
     if (!mobHp.key || !fight) return;
     const room = (latest.mobs?.[latest.self] ?? []).map(full => nfkc(plainName(full)));
     const opponent = nfkc(fight.opponent);
-    const crowded = room.filter(name => name === opponent).length > 1;
+    // 房間畫面的名字可能帶頭銜（「紅花會 幫眾」），狀態句只寫「幫眾」：同名照 sameName 一樣看名字結尾
+    const crowded = room.filter(name => name === opponent || name.endsWith(opponent)).length > 1;
     let pct = mobHp.pct;
     for (const status of globalThis.CatworldMap3d.parseMobStatus(nfkc(text), [opponent, ...room])) {
       if (status.name === opponent && (pct === null || !crowded || status.pct <= pct)) pct = status.pct;

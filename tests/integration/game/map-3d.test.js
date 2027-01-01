@@ -1667,6 +1667,20 @@ ui('hp: with three mobs of the same name the status line cannot tell which one i
   } finally { page.close(); }
 });
 
+// 房間畫面的名字帶門派頭銜（「紅花會 幫眾」），戰鬥訊息與狀態句只寫「幫眾」：同名與否要照頭銜後面的名字比
+ui('hp: three titled mobs (紅花會 幫眾) whose status lines only say 幫眾 still count as the same name, so the health only goes down', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['紅花會 幫眾(red pupil)', '紅花會 幫眾(red pupil)', '紅花會 幫眾(red pupil)'], '幫眾', 0);
+    wound(page, '幫眾', 74.9);
+    assert.ok(await waitFor(() => mobHealth(page).length === 1));
+    wound(page, '幫眾', 89.6);
+    await sleep(600);
+    assert.deepEqual(mobHealth(page), [{ index: 0, pct: 74.9 }], 'the higher value is another 幫眾 and is dropped');
+  } finally { page.close(); }
+});
+
 ui('hp: with one mob of that name the latest line wins, so 40 then 60 follows up to 60', async () => {
   const page = await boot();
   try {
