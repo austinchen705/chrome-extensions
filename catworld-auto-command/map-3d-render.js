@@ -1002,12 +1002,14 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     }
     if (info.target) arrowMark(group, sink, x, arrowY, z, arrowSize);
   }
+  // 俯視的怪物立牌站位（相對房間中心）：左右兩側各兩排，一左一右輪流，不擋在自己（鏡頭那一側）前面
+  const SIDE_SLOTS = [[-0.42, 0.12], [0.42, 0.12], [-0.42, 0.4], [0.42, 0.4], [-0.68, 0], [0.68, 0], [-0.68, 0.28], [0.68, 0.28]];
   function buildCrowd(data) {
     disposeCrowd();
     crowd = new THREE.Group();
     const byKey = Object.fromEntries(data.rooms.map(room => [room.key, room]));
     const front = mode === 'first' ? data.self : null; // 第一人稱時自己這格的小人改排在面前（見 buildTags）
-    // 怪最多畫 8 隻（2 排 ×4 列，前排的躺下頭朝北、後排朝南），超過在左下標「×總數」；玩家小人站右下
+    // 怪最多畫 8 隻（方塊小人 2 排 ×4 列，前排的躺下頭朝北、後排朝南；立牌排在自己左右兩側，見 SIDE_SLOTS），超過標「×總數」；玩家小人站右下
     Object.entries(data.mobs ?? {}).forEach(([key, names]) => {
       const room = key === front ? null : byKey[key];
       if (!room) return;
@@ -1015,8 +1017,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       names.slice(0, MAX_MOBS).forEach((name, i) => {
         const info = data.mobStates?.[key]?.[i] ?? {};
         const row = Math.floor(i / 4);
-        const x = wide ? room.x - 0.45 + (i % 4) * 0.3 : room.x - 0.3 + (i % 4) * 0.2;
-        const z = wide ? room.z + 0.05 + row * 0.38 : room.z - 0.2 + row * 0.25;
+        const x = wide ? room.x + SIDE_SLOTS[i][0] : room.x - 0.3 + (i % 4) * 0.2;
+        const z = wide ? room.z + SIDE_SLOTS[i][1] : room.z - 0.2 + row * 0.25;
         const lying = info.state === KNOCKED_OUT;
         const art = data.mobArt?.[key]?.[i] ?? null;
         const rec = (art && mobSprite(art, crowd, crowdOwn, x, z, { size: ART_OVER, lying })) || figure(x, z, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b', crowd, { lying, heading: row ? Math.PI : 0 });
@@ -1026,7 +1028,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       });
       if (names.length > MAX_MOBS) {
         const count = label(`×${names.length}`, '#ffb347', 0.22, crowdOwn);
-        count.position.set(room.x - 0.3, 0.6, room.z + 0.34);
+        if (wide) count.position.set(room.x, 0.5, room.z + 0.55); else count.position.set(room.x - 0.3, 0.6, room.z + 0.34);
         crowd.add(count);
       }
     });
