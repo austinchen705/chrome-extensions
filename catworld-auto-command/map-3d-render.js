@@ -678,7 +678,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       const bob = tween ? Math.sin(tween.t * Math.PI * 2) * 0.015 : 0;
       camera.position.set(me.position.x, EYE + bob, me.position.z);
       camera.rotation.set(-0.06, yaw, 0, 'YXZ');
-      if (tags) { tags.position.set(me.position.x, 0, me.position.z); tags.rotation.y = yaw; }
+      if (tags) tags.position.set(me.position.x, 0, me.position.z);
       sky.position.copy(camera.position);
       return;
     }
@@ -751,14 +751,17 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     if (tween || turning || motion) raf = win.requestAnimationFrame(frame);
   }
 
-  // 第一人稱面前那一組（自己這格的小人與名字）
+  // 第一人稱那一組（自己這格的小人與名字）
   let tags = null;
   let tagsOwn = [];
-  // 第一人稱：自己這格的怪與玩家排在面前（CatworldMap3d.frontSlots），名字浮在頭上；整組跟著人走、跟著面向轉（placeCamera）
+  let frontRoom = null; // 這一組排好時所在的房間與當時的面向：換房間或切回第一人稱才重排，轉向時小人站著不動
+  let frontYaw = 0;
+  // 第一人稱：自己這格的怪與玩家排在走進來時面向的前方（CatworldMap3d.frontSlots），名字浮在頭上；整組跟著人走（placeCamera），不跟著轉
   function buildTags() {
     if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; tags = null; }
     const room = lastData?.self ? rooms[lastData.self] : null;
-    if (mode !== 'first' || !room) return;
+    if (mode !== 'first' || !room) { frontRoom = null; return; }
+    if (room.key !== frontRoom) { frontRoom = room.key; frontYaw = turning ? turning.to : yaw; } // 走到相鄰的房間時 UI 先轉向再更新，用轉完的方向
     tags = new THREE.Group();
     const people = (lastData.mobs?.[room.key] ?? []).slice(0, 4).map(name => ({ text: name.replace(/\(.*\)$/, ''), color: '#ffb347', body: MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], head: '#f0c27b' }));
     const ids = lastData.players?.[room.key] ?? [];
@@ -770,7 +773,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       tags.add(tag);
     });
     tags.position.set(me.position.x, 0, me.position.z);
-    tags.rotation.y = yaw;
+    tags.rotation.y = frontYaw;
     scene.add(tags);
   }
 
@@ -788,7 +791,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     scene.fog = mode === 'first' ? new THREE.Fog(HORIZON, 2, 10) : null;
     clouds.visible = mode === 'first';
     clouds.position.set(me.position.x, 0, me.position.z);
-    camera.fov = mode === 'first' ? 70 : 50;
+    camera.fov = mode === 'first' ? 80 : 50;
     camera.updateProjectionMatrix();
     me.visible = mode === 'over' && Boolean(lastData?.self);
     drag = null;
