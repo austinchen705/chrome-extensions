@@ -725,3 +725,27 @@ test('enemySprite：和面板的對手圖同一套對應，回 3D 地圖立牌�
   assert.equal(bare.enemySprite('野狗'), null, 'the sheet has no url: same as the panel, falls back to the generic image, which is missing');
   dom.window.close();
 });
+
+test('騎馬時用騎馬圖集：Mukoda 拿鞭也不換成鞭的單張圖，3D 地圖的 selfSprite 拿到騎馬圖；下馬才回鞭的單張圖', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player=dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','','','','','','','','',{
+    Mukoda:{practice:'mukoda-practice.png',combat:'mukoda-combat.png',whipPractice:'whip-practice.png',whipCombat:'whip-combat.png'},
+    'Mukoda・騎赤兔馬':{practice:'redhare-practice.png',combat:'redhare-combat.png',frames:8},
+  });
+  player.setAppearance('Mukoda');
+  player.setWeapon('鞭');
+  const sprite=dom.window.document.querySelector('.cw-character-sprite');
+  player.render({practice:true});
+  assert.ok(sprite.style.backgroundImage.includes('whip-practice.png'), 'on foot with a whip: the whip art');
+  player.setMount('redhare');
+  player.render({practice:true});
+  assert.ok(sprite.style.backgroundImage.includes('redhare-practice.png'), 'mounted: the riding atlas, not the whip art');
+  const self=player.selfSprite();
+  assert.ok(self && self.url.includes('redhare-practice.png'), '3D map gets the riding atlas');
+  assert.equal(self.row, dom.window.CatworldCharacterAnimation.WEAPONS.indexOf('鞭'));
+  player.setMount(null);
+  player.render({practice:true});
+  assert.ok(sprite.style.backgroundImage.includes('whip-practice.png'), 'dismounted: back to the whip art');
+  dom.window.close();
+});

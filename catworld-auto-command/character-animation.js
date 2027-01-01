@@ -336,7 +336,8 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
       return;
     }
     const mode = currentMode === 'combat' ? 'combat' : 'practice';
-    const whipArt = appearanceSelect.value === 'Mukoda' && select.value === '鞭' ? skins.Mukoda?.[mode === 'combat' ? 'whipCombat' : 'whipPractice'] : null;
+    // 騎馬時用騎馬圖集（它有六系武器列，鞭也在裡面），鞭的單張圖只在沒騎馬時用
+    const whipArt = appearanceSelect.value === 'Mukoda' && select.value === '鞭' && skinName() === 'Mukoda' ? skins.Mukoda?.[mode === 'combat' ? 'whipCombat' : 'whipPractice'] : null;
     if (whipArt) {
       sprite.dataset.whipPractice = String(mode === 'practice');
       sprite.dataset.whipCombat = String(mode === 'combat');
