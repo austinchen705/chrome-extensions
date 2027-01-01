@@ -80,6 +80,23 @@ const ENEMIES = [
   ['taoist', /道士|道人|道長|\btaoist\b/i, 4],
   ['soldier', /士兵|守軍|官兵|\bsoldier\b|\bguard\b/i, 5],
 ];
+// 每張怪物圖集的列數（每列三欄、每格 128px）：第 0、5 張兩列，第 1～4 張四列，第 6 張五列
+const sheetRows = sheet => (sheet === 6 ? 5 : sheet && sheet < 5 ? 4 : 2);
+// 對手名字（加 ID）對應到的怪物圖：面板的對手圖與 3D 地圖的怪物立牌共用這一份。
+// sheets＝圖集網址依序（和 ENEMIES 的第四個欄位對齊），urls＝通用圖與紅花會專用圖；回 { kind, known, special, url, frame, sheet }：
+// special＝紅花會專用的單張圖，known＝名字對得上而且有圖（special 或圖集），url＝該畫的圖（對不到用通用圖，可能是空字串）
+function enemyArtOf(name, id, sheets, { unknownMonsterUrl = '', redFlowerHenchmanUrl = '', redFlowerMemberUrl = '', redFlowerSeniorUrl = '' } = {}) {
+  const entry = ENEMIES.find(([, pattern]) => pattern.test(`${name} ${id || ''}`));
+  const [kind, , frame = 0, sheet = 0] = entry || ['unknown'];
+  const isHenchman = /(?:囉嘍|嘍囉)/.test(name)
+    && (/紅花會/.test(name) || /^(?:囉嘍|嘍囉)$/.test(name.trim()) || /^red pupil$/i.test(String(id || '').trim()))
+    && redFlowerHenchmanUrl;
+  const isRedFlower = /紅花會/.test(name) || /^red pupil$/i.test(String(id || '').trim()) || /^(?:高級幫眾|幫眾)$/.test(name.trim());
+  const special = isHenchman || (isRedFlower && (/高級幫眾/.test(name) ? redFlowerSeniorUrl : /幫眾/.test(name) ? redFlowerMemberUrl : ''));
+  const url = special || sheets[Number(sheet)];
+  const known = Boolean(special || (entry && url));
+  return { kind, known, special, url: known ? url : unknownMonsterUrl, frame, sheet };
+}
 // 從遊戲的新輸出追蹤對手，與送指令的來源、timer、巡怪開關無關。
 function createCombatTracker(startOf, endWords) {
   const opponents = new Map();
@@ -402,6 +419,8 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   sprite.addEventListener('animationend', event => {
     if (event.animationName === 'cw-special-attack') finishSpecialAttack();
   });
+  const monsterSheets = [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl, factionMonsterUrl];
+  const artUrls = { unknownMonsterUrl, redFlowerHenchmanUrl, redFlowerMemberUrl, redFlowerSeniorUrl };
   function render({ combat = false, practice = false, paused = false, fainted = false, opponent = null, room = null, qi = null, nearbyPlayers = [] } = {}) {
     currentInnScene = room?.innScene || '';
     currentMode = paused ? 'idle' : combat ? 'combat' : practice ? 'practice' : 'idle';
@@ -452,19 +471,10 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     enemy.hidden = !name;
     enemyName.textContent = name;
     enemyName.title = name;
-    const entry = ENEMIES.find(([, pattern]) => pattern.test(`${name} ${opponent?.id || ''}`));
-    const [kind, , frame = 0, sheet = 0] = entry || ['unknown'];
-    const isHenchman = /(?:囉嘍|嘍囉)/.test(name)
-      && (/紅花會/.test(name) || /^(?:囉嘍|嘍囉)$/.test(name.trim()) || /^red pupil$/i.test(String(opponent?.id || '').trim()))
-      && redFlowerHenchmanUrl;
-    const isRedFlower = /紅花會/.test(name) || /^red pupil$/i.test(String(opponent?.id || '').trim()) || /^(?:高級幫眾|幫眾)$/.test(name.trim());
-    const specialUrl = isHenchman || (isRedFlower && (/高級幫眾/.test(name) ? redFlowerSeniorUrl : /幫眾/.test(name) ? redFlowerMemberUrl : ''));
-    const url = specialUrl || [monsterUrl, extraMonsterUrl, batchMonsterUrl, commonMonsterUrl, wildMonsterUrl, tombMonsterUrl, factionMonsterUrl][Number(sheet)];
+    const { kind, known, special: specialUrl, url: artUrl, frame, sheet } = enemyArtOf(name, opponent?.id, monsterSheets, artUrls);
     enemy.dataset.kind = kind;
-    const known = Boolean(specialUrl || (entry && url));
-    const artUrl = known ? url : unknownMonsterUrl;
     enemyArt.style.backgroundImage = artUrl ? `url("${artUrl}")` : 'none';
-    enemyArt.style.backgroundSize = known && !specialUrl ? `384px ${sheet === 6 ? 640 : sheet && sheet < 5 ? 512 : 256}px` : 'contain';
+    enemyArt.style.backgroundSize = known && !specialUrl ? `384px ${sheetRows(sheet) * 128}px` : 'contain';
     enemyArt.style.backgroundPosition = known && !specialUrl ? `${-(frame % 3) * 128}px ${-Math.floor(frame / 3) * 128}px` : 'center';
     enemyArt.textContent = artUrl ? '' : '外觀待補';
     enemyArt.setAttribute('role', 'img');
@@ -487,7 +497,14 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     const combat = sprite.dataset.frames === '8' ? { from: 0, count: 8, ms: 960 } : sprite.dataset.frames === '1' ? null : { from: 4, count: 4, ms: 720 };
     return match ? { url: match[1], cols: 8, rows: 6, col: 0, row: Math.max(0, WEAPONS.indexOf(select.value)), combat } : null;
   }
-  return { setWeapon, setAppearance, setMount, render, setMotion, specialAttack, selfSprite };
+  // 3D 地圖的怪物立牌用（唯讀）：怪名（加 ID）對應的圖 { url, cols, rows, col, row }，對應規則和面板的對手圖是同一份（enemyArtOf）；
+  // 圖集的格子是 3 欄、列數依哪張圖集（sheetRows），專用圖與通用圖是單張（1×1）；連通用圖都沒有回 null
+  function enemySprite(name, id) {
+    const art = enemyArtOf(String(name ?? '').slice(0, 120), id, monsterSheets, artUrls);
+    if (!art.url) return null;
+    return art.known && !art.special ? { url: art.url, cols: 3, rows: sheetRows(art.sheet), col: art.frame % 3, row: Math.floor(art.frame / 3) } : { url: art.url, cols: 1, rows: 1, col: 0, row: 0 };
+  }
+  return { setWeapon, setAppearance, setMount, render, setMotion, specialAttack, selfSprite, enemySprite };
 }
 // 動畫留在遊戲頁，主控制面板收合或移入置頂視窗都不會帶走它。
 function attachFloating(root, ...urls) {

@@ -93,7 +93,7 @@ test('a scene room carries its recorded exits as up and down entries and null wh
   assert.equal(scene.rooms[1].recorded, null);
 });
 
-// 第一人稱同格的小人排在面前（鏡頭座標：前方是 -z）：最多 9 個（8 隻怪加 1 個玩家小人），超過 5 個分前後兩排；每個都在畫面裡（左右不超過 30°）、
+// 第一人稱同格的小人排在面前（鏡頭座標：前方是 -z）：最多 9 個（8 隻怪加 1 個玩家小人），超過 5 個分前後兩排；每個都在畫面裡（左右不超過 35°，視窗比 1.6:1 寬時畫面左右各約 54°，立牌半寬再加約 13°）、
 // 前排夠近、腳也看得到（眼睛 0.42、地板 0.16，視角 80°，上下看得到約 40°），後排更遠，彼此不重疊
 test('front slots: up to nine figures stand in front of the first-person camera in two rows, inside the view and apart', () => {
   const { frontSlots } = globalThis.CatworldMap3d;
@@ -106,7 +106,7 @@ test('front slots: up to nine figures stand in front of the first-person camera 
       assert.ok(z < 0, 'in front');
       const dist = Math.hypot(x, z);
       assert.ok(dist >= 0.45 && dist <= 1.6, `distance ${dist}`);
-      assert.ok(Math.abs(Math.atan2(x, -z)) <= Math.PI / 6, `angle of ${x},${z}`);
+      assert.ok(Math.abs(Math.atan2(x, -z)) <= (35 * Math.PI) / 180, `angle of ${x},${z}`);
       if (row === 0) assert.ok(Math.atan2(0.26, -z) <= (40 * Math.PI) / 180, `feet of ${x},${z} are in the view`);
     });
     for (let i = 0; i < slots.length; i++) for (let j = i + 1; j < slots.length; j++) {

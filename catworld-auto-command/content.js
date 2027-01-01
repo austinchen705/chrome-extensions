@@ -2849,6 +2849,8 @@ function initPanel() {
       exits: map3dExitsOf,
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
+      // 怪物立牌：怪名（加 ID）對應的角色動畫怪物圖，規則和面板的對手圖同一份；動畫關著或沒有圖回 null，那隻怪就畫方塊小人
+      enemySprite: (name, id) => (characterAnimationOn ? characterAnimation?.enemySprite?.(name, id) ?? null : null),
       // 「走過去」：巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行就停用（定時、隨機不算；automationBusy，裝備列自動讀取與商人自動 list 也用它）；送出走 startMacro，閒置時佇列不送單一指令，巨集在跑才算 active()
       isBusy: automationBusy,
       send: command => startMacro(command, 'map3d'),

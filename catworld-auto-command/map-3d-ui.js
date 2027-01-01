@@ -67,6 +67,7 @@ function restoreSize(table) {
 // seen()＝自己那間房最近一次房間畫面裡的怪 { roomKey, names, mobs: [{ full, state, position }] }、fightTarget()＝巡怪現在打的那一隻 { full, position } 或 null、
 // isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）、
 // selfSprite()＝自己的立牌圖 { url, cols, rows, col, row, combat }（角色動畫現在的外觀與武器，沒有圖或動畫關著回 null，繪製器就畫方塊小人）、
+// enemySprite(名稱, ID)＝怪物的立牌圖 { url, cols, rows, col, row }（角色動畫怪物圖的同一套對應，對不到是通用小怪圖；動畫關著或沒有圖回 null，那隻怪就畫方塊小人）、
 // combat()＝正在打的對手 { name } 或 null（巡怪已確認開戰的對手，沒有就看角色動畫共用的戰鬥追蹤器；不論角色動畫開不開）、weapon()＝設定頁的主要武器（劍、刀…，沒設是空字串）、
 // exits(區域)＝走進房間時記下的出口 { 房間鍵: [出口指令…] }（只有出口行有上下樓的房間；資料沒變要回同一個物件）、
 // keysOn()＝設定頁「第一人稱用方向鍵移動（試用）」有沒有勾、step({ forward, facing, direction, command })＝第一人稱按 ↑（forward 為 true）或 ↓ 且那個方向（direction）有出口時呼叫（command＝實際要送的指令，記下的出口是上下樓時和 direction 不同），
@@ -308,6 +309,11 @@ function attach(deps) {
     // 每隻的狀態（<…> 裡的字）與巡怪正在打的那一隻：同一個順位又同名的那隻，沒有就同名第一隻醒著的（昏迷的不算）
     const fight = here ? deps.fightTarget?.() ?? null : null;
     const aimed = fight ? here.find(mob => mob.position === fight.position && mob.full === fight.full) ?? here.find(mob => mob.full === fight.full && mob.state !== KNOCKED_OUT) : null;
+    const mobArt = here ? { [self]: here.map(mob => {
+      const id = /\((.*)\)$/.exec(mob.full)?.[1];
+      return deps.enemySprite?.(plainName(mob.full), id) ?? null;
+    }) } : {};
+    const artKey = here ? mobArt[self].map(art => (art ? `${art.url.length}:${art.url.slice(-40)}:${art.col}:${art.row}` : '')) : []; // 網址可能是很長的 data URL，簽章只放頭尾的特徵
     const mobStates = here ? { [self]: here.map(mob => ({ state: mob.state, target: mob === aimed })) } : {};
     // 正在打的對手：有對手名字就是打鬥中；動的那一隻＝巡怪的目標（名字對得上時），沒有就是同名的第一隻醒著的怪（手動打），對不到是 -1
     const fightName = String(deps.combat?.()?.name ?? '').trim();
@@ -327,7 +333,7 @@ function attach(deps) {
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, mobStates, combat, weapon, targets, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, artKey, mobStates, combat, weapon, targets, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -341,7 +347,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...scene, selfSprite: sprite, self, players, mobs, mobStates, combat, weapon, knownMobs, targets, route: route?.rooms ?? [] };
+    latest = { ...scene, selfSprite: sprite, self, players, mobs, mobArt, mobStates, combat, weapon, knownMobs, targets, route: route?.rooms ?? [] };
     show('');
     renderInfo();
     renderRoute();

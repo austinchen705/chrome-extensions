@@ -5,6 +5,7 @@
 // 滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
+// 怪物用角色動畫的怪物圖（scene.mobArt，和 scene.mobs 同順序，沒有圖的那隻畫方塊小人）做成面向鏡頭的立牌：同一個網址只載入一份，格子靠 repeat／offset 切。
 // 打鬥（scene.combat 有對手時）：對手的手臂來回揮、身體往前撲，自己在俯視時播立牌的攻擊格子（沒有圖就揮方塊小人的手臂、朝對手轉身），第一人稱右下角依 scene.weapon 畫一把方塊武器、揮一下；
 // hit() 收到傷害事件：打出去的對手閃白、頭上跳黃色數字，被打的畫面下方跳紅色數字、第一人稱畫面晃一下。這些全部只在動態效果開著時播。
 // 最多每秒 30 張；動態效果（樹搖、雲飄、打鬥動作）關掉、而且沒有移動或轉向動畫、視角沒變時不排下一張；視窗關著（setVisible(false)）一張都不畫。
@@ -26,6 +27,8 @@ const CLICK_PX = 5; // 按下到放開移動不超過這麼多像素才算點一
 const ANSI = { N0: '#666666', N1: '#cd0000', N2: '#00cd00', N3: '#cdcd00', N4: '#0000ee', N5: '#cd00cd', N6: '#00cdcd', N7: '#e5e5e5', H0: '#7f7f7f', H1: '#ff0000', H2: '#00ff00', H3: '#ffff00', H4: '#5c5cff', H5: '#ff00ff', H6: '#00ffff', H7: '#ffffff' };
 const MAX_MOBS = 8; // 同格的怪最多畫幾隻，超過標「×總數」
 const KNOCKED_OUT = '昏迷不醒'; // 房間畫面裡怪的 <狀態>：小人倒在地上
+const ART_FIRST = 0.34; // 第一人稱怪物立牌的邊長（圖集每格與單張圖都是正方形）
+const ART_OVER = 0.5; // 俯視的立牌畫大一點（鏡頭遠）
 const FONT = '600 64px "Microsoft JhengHei", "PingFang TC", sans-serif';
 
 // 像素貼圖的畫法：[基色 r,g,b, 雜訊幅度, 加上去的細節（g＝2D 畫筆、px(x,y,色)、rnd）]
@@ -668,6 +671,75 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   const bobbing = { crowd: [], tags: [] };
   const figs = { crowd: [], tags: [] }; // 自己這間房的怪：序號（和 scene.mobs 同一個順序）→ figure() 的紀錄，打鬥動作與閃白用
   const ARROW_RED = '#ff3b30';
+  // ---------- 怪物立牌 ----------
+  const artSheets = new Map(); // 網址 → { base, state: 'loading'|'ready'|'failed', watchers }：同一個網址只載入一次
+  const artCells = new Map(); // 網址|格 → 貼圖：clone 自該網址的貼圖，共用同一份圖（GPU 上也只有一份），只差 repeat／offset；整個繪製器壽命共用，dispose 才釋放
+  function rebuildMobs() {
+    crowdKey = '';
+    if (lastData) buildCrowd(lastData);
+    buildTags();
+    invalidate();
+  }
+  function artSheet(url) {
+    if (artSheets.has(url)) return artSheets.get(url);
+    const sheet = { base: null, state: 'loading', watchers: [] };
+    artSheets.set(url, sheet);
+    sheet.base = new THREE.TextureLoader().load(url, () => {
+      sheet.state = 'ready';
+      sheet.watchers.splice(0).forEach(run => run());
+      invalidate();
+    }, undefined, error => {
+      console.warn('[catworld] 3D 地圖的怪物圖載入失敗，改用方塊小人', error);
+      sheet.state = 'failed';
+      sheet.watchers.length = 0;
+      rebuildMobs();
+    });
+    return sheet;
+  }
+  function artCell(art, sheet) {
+    const key = `${art.url}|${art.col}|${art.row}|${art.cols}|${art.rows}`;
+    if (artCells.has(key)) return artCells.get(key);
+    const texture = sheet.base.clone();
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.repeat.set(1 / art.cols, 1 / art.rows);
+    texture.offset.set(art.col / art.cols, 1 - (art.row + 1) / art.rows);
+    const ready = () => { texture.needsUpdate = true; };
+    if (sheet.state === 'ready') ready(); else sheet.watchers.push(ready);
+    artCells.set(key, texture);
+    return texture;
+  }
+  // 材質多一個 uFlash：1 時整張變白（保留透明度的輪廓），SpriteMaterial 的顏色乘不過 1，所以用著色器混白
+  function artMaterial(texture, lying) {
+    const material = new THREE.SpriteMaterial({ map: texture, color: lying ? '#777777' : '#ffffff' });
+    material.userData.flash = { value: 0 };
+    material.onBeforeCompile = shader => {
+      shader.uniforms.uFlash = material.userData.flash;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('uniform vec3 diffuse;', 'uniform vec3 diffuse;\nuniform float uFlash;')
+        .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), uFlash);');
+    };
+    material.customProgramCacheKey = () => 'mob-flash';
+    return material;
+  }
+  // 怪物立牌：永遠面向鏡頭，腳下有假陰影；圖載入完才顯示（之前不畫，免得出現白方塊）。回和 figure() 一樣的紀錄（多了 sprite、size、top＝頭頂的高度），
+  // 圖載入失敗回 null，呼叫端畫方塊小人。y 是墊高（第一人稱後排）
+  function mobSprite(art, group, sink, x, z, { size, lying = false, y = 0 }) {
+    const sheet = artSheet(art.url);
+    if (sheet.state === 'failed') return null;
+    const material = artMaterial(artCell(art, sheet), lying);
+    sink.push(material);
+    const sprite = new THREE.Sprite(material);
+    sprite.scale.setScalar(size);
+    sprite.position.set(x, y + FLOOR + size * (lying ? 0.42 : 0.48), z);
+    sprite.renderOrder = 1;
+    const show = () => { sprite.visible = sheet.state === 'ready'; };
+    show();
+    if (sheet.state === 'loading') sheet.watchers.push(show);
+    material.rotation = lying ? Math.PI / 2 : 0;
+    group.add(sprite);
+    group.add(blob(x, FLOOR + y + 0.004, z, size * 0.3));
+    return { sprite, size, x, z, lying, flash: 0, top: FLOOR + size * (lying ? 0.8 : 1) };
+  }
   function battleSprite(size) {
     if (!battle) {
       const proto = label('戰', '#ffb14a', 1, battleOwn);
@@ -703,6 +775,14 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   // 手臂與身體：active 時兩隻手臂輪流往前揮、身體跟著往前撲一下；收手回到原位
   function poseFigure(rec, t, active) {
     const wave = active ? Math.sin(t * Math.PI * 2 / SWING_SEC) : 0;
+    if (rec.sprite) { // 立牌：往前撲、放大一點、左右晃；閃白靠材質的 uFlash；昏迷的躺著不動
+      const k = Math.max(0, wave);
+      rec.sprite.position.z = rec.z + 0.16 * rec.size * k;
+      rec.sprite.scale.setScalar(rec.size * (1 + 0.08 * k));
+      rec.sprite.material.rotation = rec.lying ? Math.PI / 2 : 0.14 * wave;
+      rec.sprite.material.userData.flash.value = rec.flash > 0 ? 1 : 0;
+      return;
+    }
     rec.arms[0].rotation.x = -1.4 * Math.max(0, -wave);
     rec.arms[1].rotation.x = -1.4 * Math.max(0, wave);
     rec.body.position.z = rec.z + 0.05 * Math.max(0, wave);
@@ -931,15 +1011,18 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     Object.entries(data.mobs ?? {}).forEach(([key, names]) => {
       const room = key === front ? null : byKey[key];
       if (!room) return;
+      const wide = (data.mobArt?.[key] ?? []).some(Boolean); // 立牌比方塊小人寬，站位拉開才不會疊成一團
       names.slice(0, MAX_MOBS).forEach((name, i) => {
         const info = data.mobStates?.[key]?.[i] ?? {};
         const row = Math.floor(i / 4);
-        const x = room.x - 0.3 + (i % 4) * 0.2;
-        const z = room.z - 0.2 + row * 0.25;
+        const x = wide ? room.x - 0.45 + (i % 4) * 0.3 : room.x - 0.3 + (i % 4) * 0.2;
+        const z = wide ? room.z + 0.05 + row * 0.38 : room.z - 0.2 + row * 0.25;
         const lying = info.state === KNOCKED_OUT;
-        const rec = figure(x, z, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b', crowd, { lying, heading: row ? Math.PI : 0 });
+        const art = data.mobArt?.[key]?.[i] ?? null;
+        const rec = (art && mobSprite(art, crowd, crowdOwn, x, z, { size: ART_OVER, lying })) || figure(x, z, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b', crowd, { lying, heading: row ? Math.PI : 0 });
         if (key === data.self) figs.crowd[i] = rec;
-        markFigure(crowd, 'crowd', x, z, { battleY: 0.52, battleSize: 0.16, arrowY: lying ? 0.35 : 0.72, arrowSize: 0.2 }, lying ? { target: info.target } : info);
+        const head = rec.top ?? (lying ? 0.35 : 0.72);
+        markFigure(crowd, 'crowd', x, z, { battleY: rec.sprite ? head - 0.08 : 0.52, battleSize: 0.16, arrowY: rec.sprite ? head + 0.12 : head, arrowSize: 0.2 }, lying ? { target: info.target } : info);
       });
       if (names.length > MAX_MOBS) {
         const count = label(`×${names.length}`, '#ffb347', 0.22, crowdOwn);
@@ -1114,14 +1197,15 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     slots.forEach(({ x, z, y }, i) => {
       const { info } = people[i];
       const lying = info.state === KNOCKED_OUT;
-      const rec = figure(x, z, people[i].body, people[i].head, tags, { lying, y });
+      const art = i < names.length ? lastData.mobArt?.[room.key]?.[i] ?? null : null;
+      const rec = (art && mobSprite(art, tags, tagsOwn, x, z, { size: ART_FIRST, lying, y })) || figure(x, z, people[i].body, people[i].head, tags, { lying, y });
       if (i < Math.min(names.length, MAX_MOBS)) figs.tags[i] = rec; // 後面接的是玩家小人，不是怪
       // 名字浮在頭上，同一排相鄰的一高一低，長名字才不會疊在一起；躺下的名字壓低貼在身上
-      const nameY = lying ? y + 0.3 : y + 0.56 + (i % 2) * 0.07;
+      const nameY = rec.sprite ? y + rec.top + 0.02 + (i % 2) * 0.07 : lying ? y + 0.3 : y + 0.56 + (i % 2) * 0.07;
       const tag = label(people[i].text, people[i].color, 0.04, tagsOwn);
       tag.position.set(x, nameY, z);
       tags.add(tag);
-      markFigure(tags, 'tags', x, z, { battleY: y + 0.48, battleSize: 0.04, arrowY: nameY + 0.08, arrowSize: 0.06 }, lying ? { target: info.target } : info);
+      markFigure(tags, 'tags', x, z, { battleY: rec.sprite ? nameY + 0.075 : y + 0.48, battleSize: 0.04, arrowY: nameY + (rec.sprite ? 0.16 : 0.08), arrowSize: 0.06 }, lying ? { target: info.target } : info);
     });
     if (names.length > MAX_MOBS) {
       const count = label(`×${names.length}`, '#ffb347', 0.05, tagsOwn);
@@ -1191,7 +1275,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       rooms = Object.fromEntries(data.rooms.map(room => [room.key, room]));
       build(data);
     }
-    const nextCrowd = JSON.stringify([data.players, data.mobs, data.mobStates, data.targets, data.route, mode === 'first' ? data.self : '']);
+    const artKey = Object.values(data.mobArt ?? {}).flat().map(art => (art ? `${art.url.length}:${art.url.slice(-40)}:${art.col}:${art.row}` : '')); // 網址可能是很長的 data URL，只放頭尾的特徵
+    const nextCrowd = JSON.stringify([data.players, data.mobs, artKey, data.mobStates, data.targets, data.route, mode === 'first' ? data.self : '']);
     if (rebuilt || nextCrowd !== crowdKey) {
       crowdKey = nextCrowd;
       buildCrowd(data);
@@ -1303,6 +1388,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     floats = [];
     weaponOwn.forEach(item => item.dispose());
     flashMaterial.dispose();
+    artCells.forEach(item => item.dispose());
+    artSheets.forEach(sheet => sheet.base.dispose());
     battleOwn.forEach(item => item.dispose());
     arrowShape?.dispose();
     materials.forEach(item => item.dispose());

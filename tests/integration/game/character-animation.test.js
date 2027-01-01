@@ -700,3 +700,28 @@ ui('動畫開著的遊戲頁載入時請 background 檢查角色圖，沒開就�
     assert.equal(off.messages.some(message => message.type === 'CHARACTER_ASSETS_CHECK'), false);
   } finally { off.close(); }
 });
+
+test('enemySprite：和面板的對手圖同一套對應，回 3D 地圖立牌用的 { url, col, row, cols, rows }', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const urls = ['hero.png','m0.png','m1.png','m2.png','m3.png','m4.png','m5.png','m6.png'];
+  const options = { unknownMonsterUrl:'unknown.png', redFlowerHenchmanUrl:'henchman.png', redFlowerMemberUrl:'member.png', redFlowerSeniorUrl:'senior.png' };
+  const player = dom.window.CatworldCharacterAnimation.attach(dom.window.document.body, ...urls, '', {}, options);
+  const plain = sprite => sprite && JSON.parse(JSON.stringify(sprite));
+  assert.deepEqual(plain(player.enemySprite('野狼', 'wolf')), { url:'m0.png', col:0, row:0, cols:3, rows:2 });
+  assert.deepEqual(plain(player.enemySprite('老虎')), { url:'m0.png', col:1, row:0, cols:3, rows:2 });
+  assert.deepEqual(plain(player.enemySprite('藍蜘', 'spider')), { url:'m1.png', col:0, row:1, cols:3, rows:4 });
+  assert.deepEqual(plain(player.enemySprite('劉正風', 'liu zheng feng')), { url:'m5.png', col:2, row:1, cols:3, rows:2 });
+  assert.deepEqual(plain(player.enemySprite('征南大將軍 蒙古將軍')), { url:'m6.png', col:2, row:2, cols:3, rows:5 });
+  assert.deepEqual(plain(player.enemySprite('紅花會 幫眾', 'red pupil')), { url:'member.png', col:0, row:0, cols:1, rows:1 }, '紅花會的專用圖是單張');
+  assert.deepEqual(plain(player.enemySprite('紅花會 高級幫眾', 'red pupil')), { url:'senior.png', col:0, row:0, cols:1, rows:1 });
+  assert.deepEqual(plain(player.enemySprite('紅花會 囉嘍', 'red pupil')), { url:'henchman.png', col:0, row:0, cols:1, rows:1 });
+  assert.deepEqual(plain(player.enemySprite('無名怪', 'nobody')), { url:'unknown.png', col:0, row:0, cols:1, rows:1 }, '對不到用通用小怪圖');
+  assert.deepEqual(plain(player.enemySprite('<img src=x>')), { url:'unknown.png', col:0, row:0, cols:1, rows:1 });
+  assert.doesNotThrow(() => player.enemySprite(), 'no name does not throw');
+  const bare = dom.window.CatworldCharacterAnimation.attach(dom.window.document.body, 'hero.png', 'm0.png');
+  assert.equal(bare.enemySprite('無名怪'), null, 'no generic image: null');
+  assert.equal(bare.enemySprite('老虎').url, 'm0.png');
+  assert.equal(bare.enemySprite('野狗'), null, 'the sheet has no url: same as the panel, falls back to the generic image, which is missing');
+  dom.window.close();
+});

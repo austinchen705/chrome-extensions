@@ -1612,3 +1612,47 @@ ui('shop: a list output pops the goods scroll once, ordinary output does not, an
     assert.equal(page.sent.length, sent);
   } finally { page.close(); }
 });
+
+// ---------- 怪物立牌（角色動畫的怪物圖） ----------
+const MOB_ART_ASSETS = ['characters', 'monsters', 'enemy-unknown', 'red-flower-member'];
+const mobArtOf = (page, key = 't/a') => { const art = lastScene(page).mobArt?.[key]; return art ? JSON.parse(JSON.stringify(art)) : null; };
+
+ui('mob art: with the character animation on every mob in your room gets the animation art of its name, unknown names the generic image, in the order of scene.mobs', async () => {
+  const page = await bootWithArt({ characterAnimationEnabled: true }, MOB_ART_ASSETS);
+  try {
+    await ready(page);
+    roomView(page, 'east', ['野狼(wolf)', '紅花會 幫眾(red pupil)', '無名怪(nobody)']);
+    assert.ok(await waitFor(() => mobArtOf(page)));
+    assert.deepEqual(mobArtOf(page), [
+      { url: 'assets/monsters.png', col: 0, row: 0, cols: 3, rows: 2 },
+      { url: 'assets/red-flower-member.png', col: 0, row: 0, cols: 1, rows: 1 },
+      { url: 'assets/enemy-unknown.png', col: 0, row: 0, cols: 1, rows: 1 },
+    ]);
+  } finally { page.close(); }
+});
+
+ui('mob art: animation off or no image means no art (null for each mob, so the renderer keeps the block figures), and it follows the switch while the page is open', async () => {
+  const off = await bootWithArt({}, MOB_ART_ASSETS);
+  try {
+    await ready(off);
+    roomView(off, 'east', ['野狼(wolf)', '無名怪(nobody)']);
+    assert.ok(await waitFor(() => lastScene(off).mobs['t/a']));
+    assert.deepEqual(mobArtOf(off), [null, null]);
+  } finally { off.close(); }
+  const none = await bootWithArt({ characterAnimationEnabled: true }, []);
+  try {
+    await ready(none);
+    roomView(none, 'east', ['野狼(wolf)']);
+    assert.ok(await waitFor(() => lastScene(none).mobs['t/a']));
+    await sleep(500);
+    assert.deepEqual(mobArtOf(none), [null]);
+  } finally { none.close(); }
+  const page = await bootWithArt({ characterAnimationEnabled: true }, MOB_ART_ASSETS);
+  try {
+    await ready(page);
+    roomView(page, 'east', ['野狼(wolf)']);
+    assert.ok(await waitFor(() => mobArtOf(page)?.[0]));
+    page.changeListeners.forEach(listener => listener({ characterAnimationEnabled: { newValue: false } }, 'local'));
+    assert.ok(await waitFor(() => mobArtOf(page)?.[0] === null), 'switched off: back to the block figures');
+  } finally { page.close(); }
+});

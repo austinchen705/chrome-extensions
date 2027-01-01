@@ -166,10 +166,10 @@ function frontSlots(count) {
     const x = k === 1 ? 0 : -half + 2 * half * i / (k - 1);
     return { x, z: -(near - bow * (x / half) ** 2) };
   });
-  if (n <= 5) return arc(n, 0.36, 0.8, 0.1).map(slot => ({ ...slot, y: 0, row: 0 }));
+  if (n <= 5) return arc(n, 0.48, 0.85, 0.1).map(slot => ({ ...slot, y: 0, row: 0 }));
   const front = Math.ceil(n / 2);
   const back = n - front;
-  return [...arc(front, 0.36, 0.8, 0.1).map(slot => ({ ...slot, y: 0, row: 0 })), ...arc(back, 0.42, 1.3, 0.15).map(slot => ({ ...slot, y: 0.1, row: 1 }))];
+  return [...arc(front, 0.48, 0.85, 0.1).map(slot => ({ ...slot, y: 0, row: 0 })), ...arc(back, 0.6, 1.35, 0.15).map(slot => ({ ...slot, y: 0.1, row: 1 }))];
 }
 
 // 遊戲印出的傷害句：「造成了 667 點割傷。」前面是這一招的描述（空行、上一句傷害或「( 狀態 )」行之後，第一個「你」或怪名開頭的句子就是主詞），
