@@ -1,11 +1,13 @@
 // 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出像素風的方塊世界（草地、石板房間、土路、單行道箭頭、依標記字蓋的各種小房子與標記字、
 // 通往別區的環、固定亂數的樹與石頭、方塊小人、上下樓的階梯與洞）。自己在俯視時用角色動畫的圖（scene.selfSprite）做成面向鏡頭的立牌，沒有圖就用方塊小人。貼圖全部執行時用 canvas 畫成 16×16 再用最近點取樣放大，沒有任何圖檔；
 // 天空是漸層的大球、第一人稱時有緩緩飄動的方塊雲；不開真陰影，小人與樹腳下用圓形的假陰影；樹會輕輕搖（頂點著色器裡算，不用每張更新矩陣）。
-// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), refit(), dispose() }，
+// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵) }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), hit({ side, amount, index }), refit(), dispose() }，
 // 滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
-// 最多每秒 30 張；動態效果（樹搖、雲飄）關掉、而且沒有移動或轉向動畫、視角沒變時不排下一張；視窗關著（setVisible(false)）一張都不畫。
+// 打鬥（scene.combat 有對手時）：對手的手臂來回揮、身體往前撲，自己在俯視時播立牌的攻擊格子（沒有圖就揮方塊小人的手臂、朝對手轉身），第一人稱右下角依 scene.weapon 畫一把方塊武器、揮一下；
+// hit() 收到傷害事件：打出去的對手閃白、頭上跳黃色數字，被打的畫面下方跳紅色數字、第一人稱畫面晃一下。這些全部只在動態效果開著時播。
+// 最多每秒 30 張；動態效果（樹搖、雲飄、打鬥動作）關掉、而且沒有移動或轉向動畫、視角沒變時不排下一張；視窗關著（setVisible(false)）一張都不畫。
 (() => {
 if (globalThis.CatworldMap3dRender) return;
 
@@ -196,10 +198,20 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     [0.07, 0.2, 0.07, '#9a7b25', -0.06, 0.26, 0], [0.07, 0.2, 0.07, '#9a7b25', 0.06, 0.26, 0],
     [0.06, 0.24, 0.07, '#f2cc60', -0.14, 0.38, 0], [0.06, 0.24, 0.07, '#f2cc60', 0.14, 0.38, 0],
   ];
-  meParts.forEach(([w, h, d, color, x, y, z]) => {
+  const meArms = []; // 兩隻手臂繞肩膀轉（打鬥時揮動）
+  meParts.forEach(([w, h, d, color, x, y, z], i) => {
     const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material(color));
-    part.position.set(x, y + 0.02, z);
-    meVoxel.add(part);
+    if (i >= 4) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, y + 0.02 + h / 2, z);
+      part.position.set(0, -h / 2, 0);
+      pivot.add(part);
+      meVoxel.add(pivot);
+      meArms.push(pivot);
+    } else {
+      part.position.set(x, y + 0.02, z);
+      meVoxel.add(part);
+    }
   });
   const halo = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 32), new THREE.MeshBasicMaterial({ color: '#f2cc60', side: THREE.DoubleSide }));
   halo.rotation.x = -Math.PI / 2;
@@ -211,7 +223,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   // 自己的立牌：角色動畫的圖（八欄六列的圖集）裁出一格，貼在面向鏡頭的 Sprite 上，腳底站在房間地板。
   // 圖的網址可能是擴充功能的檔案或存下來的 data URL：先 fetch 成 blob 再畫到 canvas（直接當材質會因為跨來源讓 WebGL 拒收），都是本機資料，不碰網路
   const bitmaps = new Map(); // 網址 → Promise<ImageBitmap>
-  let card = null; // { sprite, texture, material, key }
+  let card = null; // { sprite, texture, material, info, bitmap, cell, col }：cell 是貼圖的畫布，戰鬥時每隔一格重畫成下一格
   let cardKey = '';
   let cardToken = 0;
   function clearCard() {
@@ -244,7 +256,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       sprite.scale.set(1.3, 1.3, 1);
       sprite.position.y = FLOOR;
       me.add(sprite);
-      card = { sprite, texture, material: spriteMaterial };
+      card = { sprite, texture, material: spriteMaterial, info, bitmap, cell, col: info.col };
       meVoxel.visible = false;
       invalidate();
     }).catch(error => {
@@ -254,6 +266,18 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       meVoxel.visible = true;
       bitmaps.delete(info.url);
     });
+  }
+
+  // 立牌換成圖集的第 col 欄（戰鬥時播攻擊格子，收手回待機格）
+  function showCardCol(col) {
+    if (!card || card.col === col) return;
+    card.col = col;
+    const { info, bitmap, cell } = card;
+    const cw = bitmap.width / info.cols, ch = bitmap.height / info.rows;
+    const ctx = cell.getContext('2d');
+    ctx.clearRect(0, 0, cell.width, cell.height);
+    ctx.drawImage(bitmap, col * cw, info.row * ch, cw, ch, 0, 0, cell.width, cell.height);
+    card.texture.needsUpdate = true;
   }
 
   // 文字貼圖（看板）
@@ -594,6 +618,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     crowdOwn.forEach(item => item.dispose());
     crowdOwn = [];
     bobbing.crowd = [];
+    figs.crowd = [];
     crowd = null;
   }
   // 其他玩家與怪物的方塊小人：身體、頭、兩條腿、兩隻手臂、兩顆眼睛（臉朝南，預設的相機看得到），腳下有圓形假陰影；
@@ -608,10 +633,23 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       [0.03, 0.13, 0.04, bodyColor, -0.075, 0.25, 0], [0.03, 0.13, 0.04, bodyColor, 0.075, 0.25, 0],
       [0.018, 0.02, 0.01, '#241a1a', -0.022, 0.385, 0.048], [0.018, 0.02, 0.01, '#241a1a', 0.022, 0.385, 0.048]];
     const body = new THREE.Group();
-    parts.forEach(([w, h, d, color, dx, partY, dz]) => {
+    const arms = []; // 手臂繞肩膀轉（對手打鬥時揮動）
+    const meshes = []; // 閃白時整隻換材質
+    parts.forEach(([w, h, d, color, dx, partY, dz], i) => {
       const mesh = new THREE.Mesh(crowdGeometry(w, h, d), material(color));
-      mesh.position.set(dx, partY + 0.01 - FOOT, dz);
-      body.add(mesh);
+      mesh.userData.original = mesh.material;
+      meshes.push(mesh);
+      if (i === 4 || i === 5) {
+        const pivot = new THREE.Group();
+        pivot.position.set(dx, partY + 0.01 - FOOT + h / 2, dz);
+        mesh.position.set(0, -h / 2, 0);
+        pivot.add(mesh);
+        body.add(pivot);
+        arms.push(pivot);
+      } else {
+        mesh.position.set(dx, partY + 0.01 - FOOT, dz);
+        body.add(mesh);
+      }
     });
     body.position.set(x, lying ? FLOOR + 0.05 + y : FOOT + y, z);
     if (lying) {
@@ -621,12 +659,14 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     }
     group.add(body);
     group.add(blob(x, FLOOR + y + 0.004, z, lying ? 0.2 : 0.13));
+    return { body, arms, meshes, x, z, lying, flash: 0 };
   }
   // 小人頭上的記號：忙碌中標「戰」，巡怪正在打的那一隻再加一個紅箭頭（動態效果開著時上下跳）；高度與大小由呼叫端依俯視或第一人稱給
   let battle = null; // 「戰」的共用貼圖與材質
   let battleOwn = [];
   let arrowShape = null;
   const bobbing = { crowd: [], tags: [] };
+  const figs = { crowd: [], tags: [] }; // 自己這間房的怪：序號（和 scene.mobs 同一個順序）→ figure() 的紀錄，打鬥動作與閃白用
   const ARROW_RED = '#ff3b30';
   function battleSprite(size) {
     if (!battle) {
@@ -653,6 +693,166 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const wave = Math.sin(seconds * 6);
     [...bobbing.crowd, ...bobbing.tags].forEach(mesh => { mesh.position.y = mesh.userData.bob.base + wave * mesh.userData.bob.amp; });
   }
+  // ---------- 打鬥動作（全部只在動態效果開著時播，見 frame 與 setMotion） ----------
+  const SWING_SEC = 0.8; // 手臂來回一次
+  const FLASH_SEC = 0.16;
+  const FLOAT_SEC = 1;
+  const MAX_FLOATS = 12;
+  const flashMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  // 手臂與身體：active 時兩隻手臂輪流往前揮、身體跟著往前撲一下；收手回到原位
+  function poseFigure(rec, t, active) {
+    const wave = active ? Math.sin(t * Math.PI * 2 / SWING_SEC) : 0;
+    rec.arms[0].rotation.x = -1.4 * Math.max(0, -wave);
+    rec.arms[1].rotation.x = -1.4 * Math.max(0, wave);
+    rec.body.position.z = rec.z + 0.05 * Math.max(0, wave);
+    const white = rec.flash > 0;
+    rec.meshes.forEach(mesh => { mesh.material = white ? flashMaterial : mesh.userData.original; });
+  }
+  // 自己（俯視）：有立牌就播圖集的攻擊格子；方塊小人揮手臂、朝對手轉身
+  function poseSelf(t, active, opponent) {
+    const wave = active ? Math.sin(t * Math.PI * 2 / SWING_SEC) : 0;
+    meArms[0].rotation.x = -1.4 * Math.max(0, -wave);
+    meArms[1].rotation.x = -1.4 * Math.max(0, wave);
+    meVoxel.rotation.y = active && opponent ? Math.atan2(opponent.x - me.position.x, opponent.z - me.position.z) : 0;
+    if (card) {
+      const combat = card.info.combat;
+      showCardCol(active && combat ? combat.from + Math.floor(t * 1000 / (combat.ms / combat.count)) % combat.count : card.info.col);
+    }
+  }
+  function animateFight(t, dt) {
+    const combat = lastData?.combat ?? null;
+    const moving = combat ? combat.index : -1;
+    [figs.crowd, figs.tags].forEach(list => list.forEach((rec, i) => {
+      if (!rec) return;
+      rec.flash = Math.max(0, rec.flash - dt);
+      poseFigure(rec, t, i === moving && !rec.lying);
+    }));
+    poseSelf(t, Boolean(combat) && mode === 'over', figs.crowd[moving]);
+    poseWeapon(t, Boolean(combat) && mode === 'first');
+    shake = Math.max(0, shake - dt);
+    floats = floats.filter(item => {
+      item.age += dt;
+      const k = item.age / FLOAT_SEC;
+      if (k >= 1) { dropFloat(item); return false; }
+      item.sprite.position.y = item.y + item.rise * Math.sqrt(k);
+      item.sprite.material.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      return true;
+    });
+  }
+  // 動態效果關掉：所有打鬥動作回到靜止的樣子
+  function settleFight() {
+    [figs.crowd, figs.tags].forEach(list => list.forEach(rec => { if (rec) { rec.flash = 0; poseFigure(rec, 0, false); } }));
+    poseSelf(0, false, null);
+    poseWeapon(0, false);
+    shake = 0;
+    floats.forEach(dropFloat);
+    floats = [];
+  }
+
+  // 第一人稱右下角的方塊武器（掛在相機上）：依主要武器畫，攻擊時揮一下
+  const rig = new THREE.Group();
+  const REST = { x: 0.3, y: -0.4, z: -0.62 };
+  rig.position.set(REST.x, REST.y, REST.z);
+  rig.visible = false;
+  camera.add(rig);
+  scene.add(camera);
+  let weaponName = null;
+  let weaponOwn = [];
+  let rigPose = { lean: 0.3, pitch: -0.3, jab: 0, lift: 0 }; // jab＝往前戳的程度（不是大幅揮）、lift＝整把往上抬（短的拳套、暗器、空手不然會掉出畫面）
+  function buildWeapon(name) {
+    weaponName = name;
+    [...rig.children].forEach(child => rig.remove(child));
+    weaponOwn.forEach(item => item.dispose());
+    weaponOwn = [];
+    const piece = (w, h, d, color, x, y, z, rotZ = 0) => {
+      const mesh = new THREE.Mesh(crowdGeometry(w, h, d), material(color));
+      mesh.position.set(x, y, z);
+      mesh.rotation.z = rotZ;
+      rig.add(mesh);
+      return mesh;
+    };
+    const SKIN = '#f0c27b', WOOD = '#6e4724', STEEL = '#dfe6ee', GOLD = '#d4af37';
+    rigPose = { lean: 0.3, pitch: -0.3, jab: 0, lift: 0 };
+    if (name === '劍') {
+      piece(0.035, 0.14, 0.035, WOOD, 0, 0, 0); piece(0.15, 0.03, 0.055, GOLD, 0, 0.09, 0);
+      piece(0.055, 0.46, 0.014, STEEL, 0, 0.34, 0); piece(0.035, 0.06, 0.014, STEEL, 0, 0.6, 0);
+    } else if (name === '刀') {
+      piece(0.035, 0.14, 0.035, WOOD, 0, 0, 0); piece(0.09, 0.025, 0.06, '#8a6a2a', 0, 0.09, 0);
+      piece(0.075, 0.38, 0.014, '#cfd6de', 0, 0.3, 0); piece(0.014, 0.38, 0.035, '#98a2ad', -0.034, 0.3, 0); piece(0.05, 0.07, 0.014, '#cfd6de', 0.012, 0.54, 0);
+    } else if (name === '杖') {
+      piece(0.04, 1.1, 0.04, '#8a5a2b', 0, 0.3, 0); piece(0.05, 0.04, 0.05, '#4a321d', 0, 0.2, 0); piece(0.05, 0.04, 0.05, '#4a321d', 0, 0.55, 0);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.16, 4), material(STEEL));
+      weaponOwn.push(tip.geometry);
+      tip.position.set(0, 0.93, 0);
+      rig.add(tip);
+      rigPose = { lean: 0.22, pitch: -0.2, jab: 0.1, lift: 0 };
+    } else if (name === '鞭') {
+      piece(0.04, 0.16, 0.04, '#3b2a1a', 0, 0, 0);
+      for (let i = 0; i < 7; i += 1) piece(0.022, 0.1, 0.022, '#8a5a2b', 0.07 * Math.sin(i * 0.8), 0.14 + 0.08 * i, 0.03 * Math.cos(i * 0.8), -0.5 * Math.cos(i * 0.8));
+    } else if (name === '拳套') {
+      [-0.09, 0.09].forEach(x => { piece(0.105, 0.105, 0.13, '#c0392b', x, 0.02, 0); piece(0.115, 0.04, 0.115, '#f4f4f4', x, -0.05, 0.02); });
+      rigPose = { lean: 0, pitch: 0, jab: 0.3, lift: 0.26 };
+    } else if (name === '暗器') {
+      piece(0.07, 0.07, 0.07, SKIN, 0, 0, 0);
+      [-0.5, 0, 0.5].forEach(angle => piece(0.025, 0.13, 0.014, STEEL, 0.09 * Math.sin(angle), 0.13 + 0.03 * Math.cos(angle), 0, -angle));
+      rigPose = { lean: 0.2, pitch: -0.2, jab: 0.2, lift: 0.22 };
+    } else {
+      piece(0.09, 0.09, 0.12, SKIN, 0, 0.02, 0); // 沒設主要武器：空手
+      rigPose = { lean: 0, pitch: 0, jab: 0.22, lift: 0.26 };
+    }
+    poseWeapon(0, false);
+  }
+  // 攻擊時揮一下：每 0.9 秒一次，很快揮出去、慢慢收回來；收手就是放鬆的姿勢
+  function poseWeapon(t, active) {
+    const phase = active ? (t % 0.9) / 0.9 : 1;
+    const s = phase < 0.25 ? phase / 0.25 : Math.max(0, 1 - (phase - 0.25) / 0.45);
+    rig.rotation.set(rigPose.pitch - 0.5 * s * (rigPose.jab ? 0.4 : 1), 0, rigPose.lean + 0.9 * s * (rigPose.jab ? 0.3 : 1));
+    rig.position.set(REST.x - 0.08 * s, REST.y + rigPose.lift + 0.05 * s, REST.z - (0.12 + rigPose.jab) * s);
+  }
+
+  // 傷害數字：打出去的在對手頭上（世界座標，跟著畫面不動）、被打的在畫面下方（掛在相機上），往上飄、淡掉
+  let floats = [];
+  let floatSeq = 0;
+  let shake = 0; // 被打時第一人稱畫面晃動的剩餘秒數
+  const floatLayer = new THREE.Group();
+  scene.add(floatLayer);
+  const hud = new THREE.Group();
+  camera.add(hud);
+  function dropFloat(item) {
+    item.parent.remove(item.sprite);
+    item.sink.forEach(thing => thing.dispose());
+  }
+  function spawnFloat(text, color, parent, size, x, y, z, rise) {
+    const sink = [];
+    const sprite = label(text, color, size, sink);
+    sprite.material.depthTest = false;
+    sprite.material.fog = false;
+    sprite.renderOrder = 10;
+    sprite.position.set(x, y, z);
+    parent.add(sprite);
+    floats.push({ sprite, sink, parent, age: 0, y, rise });
+    while (floats.length > MAX_FLOATS) { dropFloat(floats[0]); floats.shift(); }
+  }
+  // 傷害事件：side 'out' 是你打出去的（index＝被打的怪在 scene.mobs 的序號，-1 不畫），'in' 是你被打的
+  function hit({ side, amount, index }) {
+    if (!motion || !visible || !lastData) return;
+    const text = String(amount);
+    if (side === 'out') {
+      const rec = (mode === 'first' ? figs.tags : figs.crowd)[index];
+      if (!rec) return;
+      rec.flash = FLASH_SEC;
+      const spot = new THREE.Vector3(rec.x, mode === 'first' ? 0.66 : 0.78, rec.z);
+      if (mode === 'first' && tags) { tags.updateMatrixWorld(true); tags.localToWorld(spot); }
+      spawnFloat(text, '#ffe14a', floatLayer, mode === 'first' ? 0.07 : 0.3, spot.x, spot.y, spot.z, mode === 'first' ? 0.12 : 0.45);
+    } else {
+      const half = Math.tan(camera.fov * Math.PI / 360);
+      spawnFloat(text, '#ff4d4d', hud, 0.13 * half, ((floatSeq % 3) - 1) * 0.12 * half * camera.aspect, -0.62 * half, -1, 0.14 * half);
+      floatSeq += 1;
+      if (mode === 'first') shake = 0.3;
+    }
+    invalidate();
+  }
+
   function markFigure(group, sink, x, z, { battleY, battleSize, arrowY, arrowSize }, info) {
     if (info.state === '忙碌中') {
       const fight = battleSprite(battleSize);
@@ -676,7 +876,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
         const x = room.x - 0.3 + (i % 4) * 0.2;
         const z = room.z - 0.2 + row * 0.25;
         const lying = info.state === KNOCKED_OUT;
-        figure(x, z, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b', crowd, { lying, heading: row ? Math.PI : 0 });
+        const rec = figure(x, z, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b', crowd, { lying, heading: row ? Math.PI : 0 });
+        if (key === data.self) figs.crowd[i] = rec;
         markFigure(crowd, 'crowd', x, z, { battleY: 0.52, battleSize: 0.16, arrowY: lying ? 0.35 : 0.72, arrowSize: 0.2 }, lying ? { target: info.target } : info);
       });
       if (names.length > MAX_MOBS) {
@@ -735,6 +936,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   let yaw = yawOf('s'); // 第一人稱現在朝的方向
   let turning = null; // { from, to, t }：轉向的短動畫
   let lastData = null;
+  let clock = 0; // 動態效果開著時每張更新的時間（秒），第一人稱的晃動用
   let tween = null; // { from, to, t }：小人走到新房間的短動畫
   const pan = new THREE.Vector3();
   const orbit = { theta: Math.atan2(8, 12), phi: Math.acos(14 / Math.hypot(8, 14, 12)), radius: Math.hypot(8, 14, 12) };
@@ -745,6 +947,12 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       const bob = tween ? Math.sin(tween.t * Math.PI * 2) * 0.015 : 0;
       camera.position.set(me.position.x, EYE + bob, me.position.z);
       camera.rotation.set(-0.06, yaw, 0, 'YXZ');
+      if (shake > 0) {
+        const k = shake / 0.3;
+        camera.position.x += Math.sin(clock * 70) * 0.012 * k;
+        camera.position.y += Math.cos(clock * 55) * 0.01 * k;
+        camera.rotation.z = Math.sin(clock * 60) * 0.015 * k;
+      }
       if (tags) tags.position.set(me.position.x, 0, me.position.z);
       sky.position.copy(camera.position);
       return;
@@ -801,7 +1009,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     // 動態效果開著就一直畫（每秒最多 30 張）：樹搖靠時間、雲在第一人稱時才飄；關掉時時間固定在 0，閒置就不再排下一張
     if (motion) {
       timeUniform.value = now / 1000;
+      clock = now / 1000;
       bobArrows(now / 1000);
+      animateFight(now / 1000, dt);
       if (mode === 'first') {
         clouds.children.forEach(cloud => {
           cloud.position.x += cloud.userData.speed * dt;
@@ -826,7 +1036,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   let frontYaw = 0;
   // 第一人稱：自己這格的怪與玩家排在走進來時面向的前方（CatworldMap3d.frontSlots），名字浮在頭上；整組跟著人走（placeCamera），不跟著轉
   function buildTags() {
-    if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; bobbing.tags = []; tags = null; }
+    if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; bobbing.tags = []; figs.tags = []; tags = null; }
     const room = lastData?.self ? rooms[lastData.self] : null;
     if (mode !== 'first' || !room) { frontRoom = null; return; }
     if (room.key !== frontRoom) { frontRoom = room.key; frontYaw = turning ? turning.to : yaw; } // 走到相鄰的房間時 UI 先轉向再更新，用轉完的方向
@@ -842,7 +1052,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     slots.forEach(({ x, z, y }, i) => {
       const { info } = people[i];
       const lying = info.state === KNOCKED_OUT;
-      figure(x, z, people[i].body, people[i].head, tags, { lying, y });
+      const rec = figure(x, z, people[i].body, people[i].head, tags, { lying, y });
+      if (i < Math.min(names.length, MAX_MOBS)) figs.tags[i] = rec; // 後面接的是玩家小人，不是怪
       // 名字浮在頭上，同一排相鄰的一高一低，長名字才不會疊在一起；躺下的名字壓低貼在身上
       const nameY = lying ? y + 0.3 : y + 0.56 + (i % 2) * 0.07;
       const tag = label(people[i].text, people[i].color, 0.04, tagsOwn);
@@ -877,6 +1088,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     camera.fov = mode === 'first' ? 80 : 50;
     camera.updateProjectionMatrix();
     me.visible = mode === 'over' && Boolean(lastData?.self);
+    rig.visible = mode === 'first' && lastData !== null;
     drag = null;
     applyHouses();
     if (lastData) { crowdKey = ''; buildCrowd(lastData); }
@@ -898,7 +1110,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   function setMotion(on) {
     if (Boolean(on) === motion) return;
     motion = Boolean(on);
-    if (!motion) { timeUniform.value = 0; bobArrows(0); }
+    if (!motion) { timeUniform.value = 0; bobArrows(0); settleFight(); }
     invalidate();
   }
 
@@ -927,6 +1139,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     applyHouses();
     setSelfSprite(data.selfSprite ?? null);
     buildTags();
+    if ((data.weapon ?? '') !== weaponName) buildWeapon(data.weapon ?? '');
+    rig.visible = mode === 'first';
     if (spot) {
       const next = new THREE.Vector3(spot.x, 0, spot.z);
       if (rebuilt || me.position.distanceTo(next) < 1e-6) { me.position.copy(next); tween = null; }
@@ -1020,6 +1234,10 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     crowdGeometries.forEach(item => item.dispose());
     me.traverse(node => { if (node.geometry !== blobGeometry) node.geometry?.dispose(); });
     halo.material.dispose();
+    floats.forEach(dropFloat);
+    floats = [];
+    weaponOwn.forEach(item => item.dispose());
+    flashMaterial.dispose();
     battleOwn.forEach(item => item.dispose());
     arrowShape?.dispose();
     materials.forEach(item => item.dispose());
@@ -1031,7 +1249,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     canvas.remove();
   }
 
-  return { update, setVisible, setMode, setFacing, setMotion, refit, dispose };
+  return { update, setVisible, setMode, setFacing, setMotion, hit, refit, dispose };
 }
 
 globalThis.CatworldMap3dRender = { loadThree, create };

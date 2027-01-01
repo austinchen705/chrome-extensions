@@ -172,5 +172,32 @@ function frontSlots(count) {
   return [...arc(front, 0.36, 0.8, 0.1).map(slot => ({ ...slot, y: 0, row: 0 })), ...arc(back, 0.42, 1.3, 0.15).map(slot => ({ ...slot, y: 0.1, row: 1 }))];
 }
 
-globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots };
+// 遊戲印出的傷害句：「造成了 667 點割傷。」前面是這一招的描述（空行、上一句傷害或「( 狀態 )」行之後的第一行就是主詞），
+// 主詞以「你」開頭＝你打出去的（side 'out'）、以 names 裡某隻怪的名字開頭＝你被打的（'in'），認不出主詞就不算。只認「造成了 N 點」這一種寫法。
+// 回 { events: [{ side, amount }], rest }：rest 是最後一句傷害之後的文字（沒有傷害句就是整段），呼叫端帶到下一次呼叫的前面，
+// 一招的描述與傷害句被分在兩段輸出時才接得起來，也不會把同一句算兩次
+function parseDamage(text, names = []) {
+  const lines = String(text).split(/\r?\n/);
+  const clean = line => line.replace(/^(?:>\s*)+/, '').trim();
+  const events = [];
+  let blockStart = 0;
+  let restFrom = 0;
+  lines.forEach((raw, i) => {
+    const line = clean(raw);
+    const hit = /^造成了\s*([\d,]+)\s*點/.exec(line);
+    if (!hit) {
+      if (!line || line.startsWith('(')) blockStart = i + 1;
+      return;
+    }
+    const subject = lines.slice(blockStart, i).map(clean).find(Boolean) ?? '';
+    const side = subject.startsWith('你') ? 'out' : names.some(name => name && subject.startsWith(name)) ? 'in' : null;
+    const amount = Number(hit[1].replace(/,/g, ''));
+    if (side && amount > 0) events.push({ side, amount });
+    blockStart = i + 1;
+    restFrom = i + 1;
+  });
+  return { events, rest: lines.slice(restFrom).join('\n') };
+}
+
+globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage };
 })();

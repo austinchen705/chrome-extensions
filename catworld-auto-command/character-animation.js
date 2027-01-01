@@ -479,11 +479,13 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   motion.addEventListener('change', () => setMotion(motion.checked));
   setMotion(!doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   setWeapon('劍'); render();
-  // 3D 地圖用（唯讀）：目前外觀與武器那一列的待機圖（圖集第一欄）：{ url, cols, rows, col, row }；沒有圖、或現在是單張的特殊圖（泡湯、鞭、疲態）回 null
+  // 3D 地圖用（唯讀）：目前外觀與武器那一列的待機圖（圖集第一欄）：{ url, cols, rows, col, row, combat }；沒有圖、或現在是單張的特殊圖（泡湯、鞭、疲態）回 null。
+  // combat＝戰鬥時播的格子 { from, count, ms }，和上面 cw-combat／cw-eight 的欄數與速度一樣（八格的圖整列播，其他是後四欄）；單張的圖是 null
   function selfSprite() {
     if (sprite.dataset.vitalArt === 'true' || sprite.dataset.bath === 'true') return null;
     const match = /url\("(.*)"\)/.exec(sprite.style.backgroundImage ?? '');
-    return match ? { url: match[1], cols: 8, rows: 6, col: 0, row: Math.max(0, WEAPONS.indexOf(select.value)) } : null;
+    const combat = sprite.dataset.frames === '8' ? { from: 0, count: 8, ms: 960 } : sprite.dataset.frames === '1' ? null : { from: 4, count: 4, ms: 720 };
+    return match ? { url: match[1], cols: 8, rows: 6, col: 0, row: Math.max(0, WEAPONS.indexOf(select.value)), combat } : null;
   }
   return { setWeapon, setAppearance, setMount, render, setMotion, specialAttack, selfSprite };
 }

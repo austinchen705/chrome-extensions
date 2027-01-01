@@ -14,7 +14,7 @@ const located = (page, code, map = 't') => gmcp(page, 'room.location', { map, co
 
 // 假繪製器：記在頁面的 __map3d 裡，測試從外面讀（JSON 複製一份，才不會碰到 jsdom 視窗的 Array 原型）
 const PRELOAD = `
-globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], refits: 0, failLoad: false, failCreate: false };
+globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], refits: 0, failLoad: false, failCreate: false };
 globalThis.CatworldMap3dRender = {
   loadThree: async () => { __map3d.imports += 1; if (__map3d.failLoad) throw new Error('no three'); return {}; },
   create: (container, THREE, options) => {
@@ -27,6 +27,7 @@ globalThis.CatworldMap3dRender = {
       setMode: mode => __map3d.modes.push(mode),
       setFacing: (dir, animate) => __map3d.facings.push(dir + (animate === false ? '!' : '')),
       setMotion: on => __map3d.motions.push(on),
+      hit: event => __map3d.hits.push(JSON.stringify(event)),
       refit: () => { __map3d.refits += 1; },
       dispose: () => __map3d.calls.push('dispose'),
     };
@@ -35,6 +36,7 @@ globalThis.CatworldMap3dRender = {
 const fake = page => page.w.__map3d;
 const scenes = page => fake(page).scenes.map(text => JSON.parse(text));
 const lastScene = page => scenes(page).at(-1);
+const hits = page => Array.from(fake(page).hits, text => JSON.parse(text)); // 頁面的 Array 和測試的不同個，deepEqual 要先換成這邊的
 
 // a ─ b(客) → c，右邊隔兩格是通往別區的標記；區域 u 是另一張圖（沒顯示）
 const AREA_T = '<a class="H7" id="m-t-a">□</a>─<a class="H3 B5" id="m-t-b">客</a>→<a class="H7" id="m-t-c">□</a>　<a class="N6" id="m-t-z0">出</a>';
@@ -1276,7 +1278,7 @@ ui('self sprite: with the character animation on and the image available the sce
   try {
     await ready(page);
     assert.ok(await waitFor(() => spriteOf(page) !== null), 'the sprite arrives');
-    assert.deepEqual(spriteOf(page), { url: 'assets/characters.png', cols: 8, rows: 6, col: 0, row: 0 });
+    assert.deepEqual(spriteOf(page), { url: 'assets/characters.png', cols: 8, rows: 6, col: 0, row: 0, combat: { from: 4, count: 4, ms: 720 } }); // 戰鬥時播的格子：後四欄，和角色動畫面板的 cw-combat 一樣的速度
   } finally { page.close(); }
   const off = await bootWithArt({}, ['characters']);
   try {
@@ -1498,5 +1500,97 @@ ui('game drag: an old pinned top from 1.232.x (recorded in the size attribute) i
     assert.equal(table.style.bottom, '100px', 'the game anchoring is back');
     assert.equal(table.style.width, '');
     assert.equal(table.hasAttribute('data-catworld-map3d-size'), false);
+  } finally { page.close(); }
+});
+
+// ---------- 打鬥動作：對手、武器、傷害事件 ----------
+ui('combat: the scene names the opponent and which mob it is (the first awake one with that name), with the character animation off', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    roomView(page, 'east', ['真怪(r1) <昏迷不醒>', '真怪(r2)', '真怪(r3)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    assert.equal(lastScene(page).combat, null, 'no fight yet');
+    page.output('<span>看起來真怪想殺死你！\n</span>');
+    assert.ok(await waitFor(() => lastScene(page).combat), 'the tracker feeds the 3D map even though the character animation is off');
+    assert.deepEqual(lastScene(page).combat, { opponent: '真怪', index: 1 }, 'the knocked-out one is skipped');
+    page.output('<span>真怪死了。\n</span>');
+    assert.ok(await waitFor(() => lastScene(page).combat === null, 3000));
+  } finally { page.close(); }
+});
+
+ui('combat: a fight with nobody in the room view to match still gives the opponent, with no mob', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    page.output('<span>看起來真怪想殺死你！\n</span>');
+    assert.ok(await waitFor(() => lastScene(page).combat));
+    assert.deepEqual(lastScene(page).combat, { opponent: '真怪', index: -1 });
+  } finally { page.close(); }
+});
+
+ui('combat: the mob the hunt fights is the one in motion, not the first mob with the same name', async () => {
+  const { SCALE, boot: bootHunt, MOB, mobsAt, world, huntText, click, MOB_LINE } = huntWorld;
+  const page = await bootHunt({ scale: SCALE, preload: PRELOAD, initialStore: { zapFeatures: { map3d: true } } });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntPicks = { t: [MOB] };
+    const game = world(page, { at: 'a', looks: { c: { lines: ['  ※測試怪(test mob 1) [fight][kill]', MOB_LINE] } }, script: (command, { say: tell }) => {
+      if (command.startsWith('fight')) { tell('你對著測試怪喝道：「看招！」'); return true; }
+      return false;
+    } });
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).scenes.length > 0));
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => lastScene(page).combat && lastScene(page).mobStates?.['t/c']?.some(mob => mob.target), 6000), `${huntText(page)} ${game.log.join('|')}`);
+    assert.deepEqual(lastScene(page).combat, { opponent: '測試怪', index: 1 }, 'the target (second line), not the first mob of that name');
+  } finally { page.close(); }
+});
+
+ui('combat: the main weapon is in the scene and follows the setting', async () => {
+  const page = await boot({ mainWeapon: '劍' });
+  try {
+    await ready(page);
+    assert.ok(await waitFor(() => lastScene(page).weapon === '劍'));
+    page.store['mainWeapon@小明'] = '鞭';
+    page.changeListeners.forEach(listener => listener({ 'mainWeapon@小明': { newValue: '鞭' } }, 'local'));
+    assert.ok(await waitFor(() => lastScene(page).weapon === '鞭'));
+  } finally { page.close(); }
+  const none = await boot();
+  try {
+    await ready(none);
+    assert.equal(lastScene(none).weapon, '', 'not set: empty');
+  } finally { none.close(); }
+});
+
+ui('damage: the renderer is told about the hits you deal and take, with the fighting mob, and the same line is not sent twice', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    roomView(page, 'east', ['野狼(w1)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    page.output('<span>看起來野狼想殺死你！\n\n</span>'); // 真實輸出裡每一招之間有空行
+    assert.ok(await waitFor(() => lastScene(page).combat?.index === 0));
+    page.output('<span>你一招「春風拂柳」纏繞住野狼的前腳！\n結果只聽見野狼一聲慘嚎！\n造成了 667 點割傷。\n( 野狼受傷過重。 )\n</span>');
+    assert.ok(await waitFor(() => hits(page).length === 1));
+    assert.deepEqual(hits(page), [{ side: 'out', amount: 667, index: 0 }]);
+    page.output('<span>\n野狼撲上來張嘴往你的左肩狠狠地一咬！\n造成了 90 點咬傷。\n</span>');
+    assert.ok(await waitFor(() => hits(page).length === 2));
+    assert.deepEqual(hits(page)[1], { side: 'in', amount: 90, index: 0 });
+    await sleep(700);
+    assert.equal(hits(page).length, 2, 'the refresh timer does not replay them');
+  } finally { page.close(); }
+});
+
+ui('damage: a hit line whose attacker is unclear sends nothing, and with the motion switch off the hits are still sent (the renderer is the one that does not play them)', async () => {
+  const page = await boot({ zapFeatures: { map3d: true, map3dMotion: false } });
+  try {
+    await ready(page);
+    page.output('<span>老虎撲了過來！\n造成了 50 點咬傷。\n</span>');
+    await sleep(500);
+    assert.deepEqual(hits(page), []);
+    page.output('<span>你一劍刺出！\n造成了 70 點刺傷。\n</span>');
+    assert.ok(await waitFor(() => hits(page).length === 1));
+    assert.equal(fake(page).motions.at(-1), false);
   } finally { page.close(); }
 });

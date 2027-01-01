@@ -18,6 +18,8 @@ const KEY_NOTE_MS = 1800; // 「這個方向沒有路」顯示多久
 const STEP_WAIT_MS = 1500; // 送出一步之後，等伺服器回報新位置的最長時間；這段期間再按 ↑ ↓ 不重複送（同一個房間的出口會再送同一步）
 const MIN_SIZE = { width: 300, height: 220 };
 const KNOCKED_OUT = '昏迷不醒'; // 房間畫面裡怪的 <狀態>：昏迷的不會被當成「巡怪正在打」的那一隻
+const plainName = full => String(full).replace(/\(.*\)$/, '').trim(); // 名稱(ID) 去掉 (ID)
+const DAMAGE_CARRY = 400; // 傷害句解析帶到下一段輸出的最多字數（一招的描述與傷害句被分在兩段時接得起來）
 // 八個方向（順時針）與面向：dx、dz 是格子座標的單位向量（北是 z 變小），yaw 是 three.js 相機朝向該方向的 Y 軸旋轉
 const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 const ORDER = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
@@ -64,7 +66,8 @@ function restoreSize(table) {
 // players(區域, 房間代號[])＝其他玩家 { 房間鍵: [ID] }、mobs(區域)＝怪物 { 房間鍵: [名稱] }（資料沒變要回同一個物件）、targets()＝巡怪還沒處理的目標房間鍵陣列、
 // seen()＝自己那間房最近一次房間畫面裡的怪 { roomKey, names, mobs: [{ full, state, position }] }、fightTarget()＝巡怪現在打的那一隻 { full, position } 或 null、
 // isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）、
-// selfSprite()＝自己的立牌圖 { url, cols, rows, col, row }（角色動畫現在的外觀與武器，沒有圖或動畫關著回 null，繪製器就畫方塊小人）、
+// selfSprite()＝自己的立牌圖 { url, cols, rows, col, row, combat }（角色動畫現在的外觀與武器，沒有圖或動畫關著回 null，繪製器就畫方塊小人）、
+// combat()＝正在打的對手 { name } 或 null（巡怪已確認開戰的對手，沒有就看角色動畫共用的戰鬥追蹤器；不論角色動畫開不開）、weapon()＝設定頁的主要武器（劍、刀…，沒設是空字串）、
 // exits(區域)＝走進房間時記下的出口 { 房間鍵: [出口指令…] }（只有出口行有上下樓的房間；資料沒變要回同一個物件）、
 // keysOn()＝設定頁「第一人稱用方向鍵移動（試用）」有沒有勾、step({ forward, facing, direction, command })＝第一人稱按 ↑（forward 為 true）或 ↓ 且那個方向（direction）有出口時呼叫（command＝實際要送的指令，記下的出口是上下樓時和 direction 不同），
 // 由呼叫端決定送不送（忙碌時不送，回 false）；送出後位置要等伺服器回報才會動，這裡不先動小人
@@ -92,6 +95,7 @@ function attach(deps) {
   let stepSent = null; // { from, until }：剛送出的一步，位置還沒更新
   let keyNoteTimer = 0;
   let lastSignature = '';
+  let damageRest = ''; // parseDamage 的 rest：上一段輸出裡還沒配成傷害句的尾巴
   let base = { html: '', area: '', version: 0, scene: null }; // 文字地圖解出來的場景底（不含自己、玩家、怪物、目標）
   let lastExits = null;
   let exitsVersion = 0;
@@ -305,6 +309,12 @@ function attach(deps) {
     const fight = here ? deps.fightTarget?.() ?? null : null;
     const aimed = fight ? here.find(mob => mob.position === fight.position && mob.full === fight.full) ?? here.find(mob => mob.full === fight.full && mob.state !== KNOCKED_OUT) : null;
     const mobStates = here ? { [self]: here.map(mob => ({ state: mob.state, target: mob === aimed })) } : {};
+    // 正在打的對手：有對手名字就是打鬥中；動的那一隻＝巡怪的目標（名字對得上時），沒有就是同名的第一隻醒著的怪（手動打），對不到是 -1
+    const fightName = String(deps.combat?.()?.name ?? '').trim();
+    const sameName = mob => { const plain = plainName(mob.full); return plain === fightName || plain.endsWith(fightName); };
+    const moving = here && fightName ? (aimed && aimed.state !== KNOCKED_OUT && sameName(aimed) ? aimed : here.find(mob => mob.state !== KNOCKED_OUT && sameName(mob))) : null;
+    const combat = fightName ? { opponent: fightName, index: moving ? here.indexOf(moving) : -1 } : null;
+    const weapon = String(deps.weapon?.() ?? '');
     const targets = (rooms.length ? deps.targets?.() ?? [] : []).filter(key => known.has(key));
     // 走到相鄰的房間時，面向轉到走的方向（沒有出口對得上，像被傳送，就維持原本的面向）
     if (self !== lastSelf) {
@@ -317,7 +327,7 @@ function attach(deps) {
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, mobStates, targets, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, mobStates, combat, weapon, targets, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -331,7 +341,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...scene, selfSprite: sprite, self, players, mobs, mobStates, knownMobs, targets, route: route?.rooms ?? [] };
+    latest = { ...scene, selfSprite: sprite, self, players, mobs, mobStates, combat, weapon, knownMobs, targets, route: route?.rooms ?? [] };
     show('');
     renderInfo();
     renderRoute();
@@ -710,12 +720,26 @@ function attach(deps) {
   }
 
   // 動態效果開關：功能還沒開、繪製器還沒建出來時只記著，建好就套用
+  // 新出現的遊戲輸出（content.js 每批都呼叫）：認得出的「造成了 N 點」交給繪製器（事件，不進場景簽章）；
+  // 誰打誰看這一招描述的主詞（你＝打出去，對手或房間裡怪的名字＝被打），繪製器自己決定播不播（動態效果關著不播）
+  function feed(text) {
+    if (!renderer || !drawing || !latest) { damageRest = ''; return; }
+    const names = [latest.combat?.opponent, ...(latest.mobs?.[latest.self] ?? []).map(plainName)].filter(Boolean);
+    const { events, rest } = globalThis.CatworldMap3d.parseDamage(damageRest + String(text), names);
+    damageRest = rest.slice(-DAMAGE_CARRY);
+    try {
+      events.forEach(event => renderer.hit?.({ ...event, index: latest.combat?.index ?? -1 }));
+    } catch (error) {
+      fail(error);
+    }
+  }
+
   function setMotion(on) {
     motion = on !== false;
     renderer?.setMotion?.(motion);
   }
 
-  return { setEnabled, setMotion, destroy: () => setEnabled(false), facing: () => facing };
+  return { setEnabled, setMotion, feed, destroy: () => setEnabled(false), facing: () => facing };
 }
 
 globalThis.CatworldMap3dUI = { attach };

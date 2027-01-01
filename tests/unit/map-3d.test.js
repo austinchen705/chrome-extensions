@@ -122,3 +122,41 @@ test('front slots: up to nine figures stand in front of the first-person camera 
   }
   assert.deepEqual(frontSlots(1), [{ x: 0, z: frontSlots(1)[0].z, y: 0, row: 0 }], 'one figure stands straight ahead');
 });
+
+// ---------- 傷害句（parseDamage）：只認「造成了 N 點」，主詞是你＝你打出去的、是怪＝你被打的，認不出的不算 ----------
+const WOLF = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'hunt', 'wolf-fight.txt'), 'utf8'); // 遊戲真實輸出：你砍野狼三次
+const { parseDamage } = globalThis.CatworldMap3d;
+
+test('damage: the real wolf fight gives the three hits you dealt, in order, and none of the wolf\'s attacks', () => {
+  const { events } = parseDamage(WOLF, ['野狼']);
+  assert.deepEqual(events, [{ side: 'out', amount: 667 }, { side: 'out', amount: 608 }, { side: 'out', amount: 652 }]);
+});
+
+test('damage: a hit whose attack description starts with the mob name is a hit on you (same shape as the real lines, the mob as the subject)', () => {
+  const text = '野狼撲上來張嘴往你的左肩狠狠地一咬！\n結果你被咬個正著！\n造成了 123 點咬傷。\n( 你受傷不輕。 )\n';
+  assert.deepEqual(parseDamage(text, ['野狼']).events, [{ side: 'in', amount: 123 }]);
+});
+
+test('damage: unsure cases are skipped — unknown subject, no attack line in front, other damage wording', () => {
+  assert.deepEqual(parseDamage('老虎撲了過來！\n造成了 50 點咬傷。\n', ['野狼']).events, [], 'a subject that is neither you nor a known mob');
+  assert.deepEqual(parseDamage('造成了 50 點割傷。\n', ['野狼']).events, [], 'nothing in front to tell who hit');
+  assert.deepEqual(parseDamage('你一劍刺出！\n你受到 50 點傷害。\n', ['野狼']).events, [], 'other wording is not read');
+  assert.deepEqual(parseDamage('你一劍刺出！\n\n野狼哼了一聲。\n造成了 50 點割傷。\n', ['野狼']).events, [{ side: 'in', amount: 50 }], 'the block after the blank line decides');
+});
+
+test('damage: the attack block ends at the previous damage or status line, so back-to-back blocks are not mixed up', () => {
+  const text = '你一劍刺出！\n造成了 10 點刺傷。\n( 野狼受傷。 )\n野狼撲上來一咬！\n造成了 20 點咬傷。\n';
+  assert.deepEqual(parseDamage(text, ['野狼']).events, [{ side: 'out', amount: 10 }, { side: 'in', amount: 20 }]);
+});
+
+test('damage: a block split across two chunks is read when the rest is carried to the next call, and is not counted twice', () => {
+  const first = parseDamage('你一劍刺出！\n結果只聽見野狼一聲慘嚎！\n造成了 6', ['野狼']);
+  assert.deepEqual(first.events, []);
+  const second = parseDamage(first.rest + '7 點刺傷。\n', ['野狼']);
+  assert.deepEqual(second.events, [{ side: 'out', amount: 67 }]);
+  assert.deepEqual(parseDamage(second.rest, ['野狼']).events, [], 'the carried rest holds no damage line any more');
+});
+
+test('damage: prompt marks in front of a line are ignored and a comma in the number is read', () => {
+  assert.deepEqual(parseDamage('> 你一劍刺出！\n> 造成了 1,234 點刺傷。\n', []).events, [{ side: 'out', amount: 1234 }]);
+});

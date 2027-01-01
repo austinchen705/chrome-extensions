@@ -895,6 +895,7 @@ const captchaObserver = new MutationObserver(allRecords => {
   const previousInn = animationInn;
   animationInn = readInnScene(addedText, animationInn);
   const combatChanged = animationCombat?.feed(addedText);
+  map3d?.feed(addedText);
   const faintChanged = animationFaint?.feed(addedText);
   const mountChanged = animationMount?.feed(addedText);
   if (mountChanged) characterAnimation?.setMount(animationMount.mount());
@@ -2528,6 +2529,7 @@ document.addEventListener('submit', event => {
 let statsBlock = null;
 let characterAnimation = null;
 let characterAnimationOn = false; // 設定頁「顯示角色動畫」有沒有勾（3D 地圖的立牌只在勾了時用角色圖）
+let mainWeaponName = ''; // 設定頁「主要武器類型」（3D 地圖第一人稱畫這把武器；和角色動畫、裝備比較讀同一個 mainWeapon 鍵）
 function readInnScene(text, scene) {
   for (const match of text.matchAll(/^(?:>[ \t]*)?([^\s<>]{1,40})[ \t]+-[ \t]*\r?$/gm)) {
     scene = { '天福樓': 'tianfu-hall', '天福樓二樓': 'tianfu-upstairs', '客店': 'roadside-inn', '客房': 'guest-room', '窩夫樓': 'inn-spring', '窩夫樓二樓': 'inn-spring' }[match[1]];
@@ -2715,16 +2717,18 @@ function initPanel() {
       characterAnimation?.setStatus(status.text, status.level);
       characterStore.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {});
     };
+    const loadMainWeapon = () => characterStore.get('mainWeapon').then(data => { mainWeaponName = data.mainWeapon ?? ''; }).catch(() => {});
+    loadMainWeapon();
     // 動畫開著時遊戲頁一載入就請 background 檢查角色圖要不要更新（節流與補檔由 background 判斷）
     chrome.storage.local.get('characterAnimationEnabled').then(data => {
       if (data.characterAnimationEnabled === true) chrome.runtime.sendMessage({ type: globalThis.CatworldCharacterAssets.CHECK_MESSAGE }).catch(() => {});
     }).catch(() => {});
     mountCharacterAnimation().catch(error => console.error('[catworld] 角色動畫初始化失敗', error));
     watchSpecialAttackCooldown();
-    CatworldCharacterStore.onCharacter(() => characterStore.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {}));
+    CatworldCharacterStore.onCharacter(() => { loadMainWeapon(); characterStore.get('mainWeapon').then(data => characterAnimation?.setWeapon(data.mainWeapon)).catch(() => {}); });
     characterStore.onChanged((changes, area) => {
       if (area !== 'local') return;
-      if (changes.mainWeapon) characterAnimation?.setWeapon(changes.mainWeapon.newValue);
+      if (changes.mainWeapon) { mainWeaponName = changes.mainWeapon.newValue ?? ''; characterAnimation?.setWeapon(changes.mainWeapon.newValue); }
       if (changes.characterAnimationEnabled) characterAnimationOn = changes.characterAnimationEnabled.newValue === true;
       if (changes.characterAssets || changes.characterAnimationEnabled?.newValue === true) mountCharacterAnimation().catch(() => {});
     });
@@ -2839,6 +2843,9 @@ function initPanel() {
       seen: () => map3dSeen, // 自己這間房最近一次房間畫面裡真的看到的怪（畫成小人的只有這個）
       targets: () => hunt?.targetRooms() ?? [],
       fightTarget: () => hunt?.fightTarget() ?? null, // 巡怪現在打的那一隻（{ full, position }），3D 地圖標紅箭頭
+      // 正在打的對手（角色動畫同一個判斷：巡怪已確認開戰的，沒有就看戰鬥追蹤器；animationCombat 不論角色動畫開不開都在吃輸出）與主要武器
+      combat: () => hunt?.opponent() || animationCombat?.opponent() || null,
+      weapon: () => mainWeaponName,
       exits: map3dExitsOf,
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
