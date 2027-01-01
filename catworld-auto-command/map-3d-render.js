@@ -598,27 +598,28 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   const PLAYER_CLOTHES = ['#4aa3ff', '#3b82d6', '#5fb0e8', '#6a8fe0', '#2f9bb0', '#7a9be8'];
   const MOB_CLOTHES = ['#c0392b', '#d35a2f', '#a93226', '#b5473a', '#cf4a4a', '#e0623a'];
   const hashOf = text => [...String(text)].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  function figure(x, z, bodyColor, headColor) {
+  function figure(x, z, bodyColor, headColor, group = crowd) {
     const parts = [[0.1, 0.16, 0.08, bodyColor, 0, 0.24, 0], [0.09, 0.09, 0.09, headColor, 0, 0.37, 0], [0.035, 0.1, 0.045, '#3a3040', -0.03, 0.17, 0], [0.035, 0.1, 0.045, '#3a3040', 0.03, 0.17, 0],
       [0.03, 0.13, 0.04, bodyColor, -0.075, 0.25, 0], [0.03, 0.13, 0.04, bodyColor, 0.075, 0.25, 0],
       [0.018, 0.02, 0.01, '#241a1a', -0.022, 0.385, 0.048], [0.018, 0.02, 0.01, '#241a1a', 0.022, 0.385, 0.048]];
     parts.forEach(([w, h, d, color, dx, y, dz]) => {
       const mesh = new THREE.Mesh(crowdGeometry(w, h, d), material(color));
       mesh.position.set(x + dx, y + 0.01, z + dz);
-      crowd.add(mesh);
+      group.add(mesh);
     });
-    crowd.add(blob(x, FLOOR + 0.004, z, 0.13));
+    group.add(blob(x, FLOOR + 0.004, z, 0.13));
   }
   function buildCrowd(data) {
     disposeCrowd();
     crowd = new THREE.Group();
     const byKey = Object.fromEntries(data.rooms.map(room => [room.key, room]));
+    const front = mode === 'first' ? data.self : null; // 第一人稱時自己這格的小人改排在面前（見 buildTags）
     Object.entries(data.mobs ?? {}).forEach(([key, names]) => {
-      const room = byKey[key];
+      const room = key === front ? null : byKey[key];
       if (room) names.slice(0, 4).forEach((name, i) => figure(room.x - 0.28 + (i % 2) * 0.22, room.z + 0.12 + Math.floor(i / 2) * 0.2, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b'));
     });
     Object.entries(data.players ?? {}).forEach(([key, ids]) => {
-      const room = byKey[key];
+      const room = key === front ? null : byKey[key];
       if (!room || !ids.length) return;
       figure(room.x + 0.26, room.z + 0.22, PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], '#f0d2b0');
       if (ids.length > 1) {
@@ -677,6 +678,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       const bob = tween ? Math.sin(tween.t * Math.PI * 2) * 0.015 : 0;
       camera.position.set(me.position.x, EYE + bob, me.position.z);
       camera.rotation.set(-0.06, yaw, 0, 'YXZ');
+      if (tags) { tags.position.set(me.position.x, 0, me.position.z); tags.rotation.y = yaw; }
       sky.position.copy(camera.position);
       return;
     }
@@ -749,19 +751,26 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     if (tween || turning || motion) raf = win.requestAnimationFrame(frame);
   }
 
-  // 第一人稱：自己所在房間的怪物名字（只在這間房畫，標籤的貼圖不便宜）
+  // 第一人稱面前那一組（自己這格的小人與名字）
   let tags = null;
   let tagsOwn = [];
+  // 第一人稱：自己這格的怪與玩家排在面前（CatworldMap3d.frontSlots），名字浮在頭上；整組跟著人走、跟著面向轉（placeCamera）
   function buildTags() {
     if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; tags = null; }
     const room = lastData?.self ? rooms[lastData.self] : null;
     if (mode !== 'first' || !room) return;
     tags = new THREE.Group();
-    (lastData.mobs?.[room.key] ?? []).slice(0, 4).forEach((name, i) => {
-      const tag = label(name.replace(/\(.*\)$/, ''), '#ffb347', 0.04, tagsOwn);
-      tag.position.set(room.x - 0.28 + (i % 2) * 0.22, 0.52, room.z + 0.12 + Math.floor(i / 2) * 0.2);
+    const people = (lastData.mobs?.[room.key] ?? []).slice(0, 4).map(name => ({ text: name.replace(/\(.*\)$/, ''), color: '#ffb347', body: MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], head: '#f0c27b' }));
+    const ids = lastData.players?.[room.key] ?? [];
+    if (ids.length) people.push({ text: ids.length > 1 ? `玩家 ×${ids.length}` : '玩家', color: '#9ecbff', body: PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], head: '#f0d2b0' });
+    globalThis.CatworldMap3d.frontSlots(people.length).forEach(({ x, z }, i) => {
+      figure(x, z, people[i].body, people[i].head, tags);
+      const tag = label(people[i].text, people[i].color, 0.04, tagsOwn);
+      tag.position.set(x, i % 2 ? 0.58 : 0.5, z); // 相鄰的名字一高一低，長名字才不會疊在一起
       tags.add(tag);
     });
+    tags.position.set(me.position.x, 0, me.position.z);
+    tags.rotation.y = yaw;
     scene.add(tags);
   }
 
@@ -784,6 +793,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     me.visible = mode === 'over' && Boolean(lastData?.self);
     drag = null;
     applyHouses();
+    if (lastData) { crowdKey = ''; buildCrowd(lastData); }
     buildTags();
     invalidate();
   }
@@ -820,7 +830,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       rooms = Object.fromEntries(data.rooms.map(room => [room.key, room]));
       build(data);
     }
-    const nextCrowd = JSON.stringify([data.players, data.mobs, data.targets, data.route]);
+    const nextCrowd = JSON.stringify([data.players, data.mobs, data.targets, data.route, mode === 'first' ? data.self : '']);
     if (rebuilt || nextCrowd !== crowdKey) {
       crowdKey = nextCrowd;
       buildCrowd(data);

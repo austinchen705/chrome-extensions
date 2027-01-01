@@ -157,5 +157,15 @@ function routeTo(scene, from, to) {
   return { steps, rooms, command: walkCommand(steps) };
 }
 
-globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand };
+// 第一人稱同格的小人要排在面前的位置（鏡頭座標，前方是 -z、右邊是 +x）：最多 5 個，左右攤開成淺淺的弧，中間的遠一點；
+// 距離約 0.7～0.8，腳也落在畫面裡（眼睛 0.42、地板 0.16），最邊邊的左右約 27°，不會跑出畫面
+function frontSlots(count) {
+  const n = Math.min(Math.max(count, 0), 5);
+  return Array.from({ length: n }, (_, i) => {
+    const x = n === 1 ? 0 : -0.36 + 0.72 * i / (n - 1);
+    return { x, z: -(0.8 - 0.1 * (x / 0.36) ** 2) };
+  });
+}
+
+globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots };
 })();

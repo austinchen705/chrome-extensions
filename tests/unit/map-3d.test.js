@@ -92,3 +92,22 @@ test('a scene room carries its recorded exits as up and down entries and null wh
   assert.deepEqual(scene.rooms[1].updown, []);
   assert.equal(scene.rooms[1].recorded, null);
 });
+
+// 第一人稱同格的小人排在面前（鏡頭座標：前方是 -z）：最多 5 個，每個都在畫面裡（左右不超過 30°）、夠遠讓腳也看得到（眼睛 0.42、地板 0.16，上下只看得到約 30°），彼此不重疊
+test('front slots: up to five figures stand in front of the first-person camera, inside the view and apart', () => {
+  const { frontSlots } = globalThis.CatworldMap3d;
+  assert.equal(frontSlots(0).length, 0);
+  assert.equal(frontSlots(9).length, 5);
+  for (let count = 1; count <= 5; count++) {
+    const slots = frontSlots(count);
+    assert.equal(slots.length, count);
+    slots.forEach(({ x, z }) => {
+      assert.ok(z < 0, 'in front');
+      const dist = Math.hypot(x, z);
+      assert.ok(dist >= 0.45 && dist <= 0.9, `distance ${dist}`);
+      assert.ok(Math.abs(Math.atan2(x, -z)) <= Math.PI / 6, `angle of ${x},${z}`);
+    });
+    for (let i = 1; i < slots.length; i++) assert.ok(Math.hypot(slots[i].x - slots[i - 1].x, slots[i].z - slots[i - 1].z) >= 0.13, 'apart');
+  }
+  assert.deepEqual(frontSlots(1), [{ x: 0, z: frontSlots(1)[0].z }], 'one figure stands straight ahead');
+});
