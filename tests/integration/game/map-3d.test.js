@@ -1385,6 +1385,39 @@ ui('real mobs: other rooms list the data mobs as grey 常出沒, truncated like 
   } finally { page.close(); }
 });
 
+// ---------- 打怪時：每隻的狀態與巡怪正在打的那一隻 ----------
+ui('fight marks: the scene carries the state of every mob the room view printed, and nobody is the target when no hunt fights', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    roomView(page, 'east', ['真怪甲(r1) <忙碌中>', '真怪乙(r2) <昏迷不醒>', '真怪丙(r3)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    assert.deepEqual(lastScene(page).mobs, { 't/a': ['真怪甲(r1)', '真怪乙(r2)', '真怪丙(r3)'] }, 'the names stay as they were');
+    assert.deepEqual(lastScene(page).mobStates, { 't/a': [{ state: '忙碌中', target: false }, { state: '昏迷不醒', target: false }, { state: '', target: false }] });
+  } finally { page.close(); }
+});
+
+ui('fight marks: the mob the hunt is fighting is the target, matched by position and name, and the mark goes when the fight is over', async () => {
+  const { SCALE, boot: bootHunt, MOB, mobsAt, world, huntText, click, say, FIGHT, MOB_LINE } = huntWorld;
+  const page = await bootHunt({ scale: SCALE, preload: PRELOAD, initialStore: { zapFeatures: { map3d: true } } });
+  try {
+    page.store.mapMonsters = mobsAt('c');
+    page.store.mapHuntPicks = { t: [MOB] };
+    const game = world(page, { at: 'a', looks: { c: { lines: ['  ※另一隻怪(other mob) [fight][kill]', MOB_LINE] } }, script: (command, { say: tell }) => {
+      if (command.startsWith('fight')) { tell('你對著測試怪喝道：「看招！」'); return true; } // 開打了，怪不倒
+      return false;
+    } });
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).scenes.length > 0));
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => lastScene(page).mobStates?.['t/c']?.some(mob => mob.target), 6000), `${huntText(page)} ${game.log.join('|')}`);
+    assert.deepEqual(lastScene(page).mobs['t/c'], ['另一隻怪(other mob)', '測試怪(test mob)']);
+    assert.deepEqual(lastScene(page).mobStates['t/c'].map(mob => mob.target), [false, true], 'the second line is the one being fought');
+    say(page, '測試怪死了。');
+    assert.ok(await waitFor(() => !lastScene(page).mobStates?.['t/c']?.some(mob => mob.target), 6000), 'the mark is gone after the fight');
+  } finally { page.close(); }
+});
+
 // ---------- 遊戲自己的拖曳（標題列）要一直能用：遊戲的程式用 inline 的 bottom 定位地圖視窗，從不設 top ----------
 // 照遊戲 catworld.js 的寫法：#map_header 按下去記 bottom 與 left，window 的 mousemove 在 target.top 有值時算 top，否則算 bottom
 function installGameDrag(page) {

@@ -17,6 +17,7 @@ const PREF_KEY = 'map3dView'; // { mode: 'over' | 'first', width, height }：上
 const KEY_NOTE_MS = 1800; // 「這個方向沒有路」顯示多久
 const STEP_WAIT_MS = 1500; // 送出一步之後，等伺服器回報新位置的最長時間；這段期間再按 ↑ ↓ 不重複送（同一個房間的出口會再送同一步）
 const MIN_SIZE = { width: 300, height: 220 };
+const KNOCKED_OUT = '昏迷不醒'; // 房間畫面裡怪的 <狀態>：昏迷的不會被當成「巡怪正在打」的那一隻
 // 八個方向（順時針）與面向：dx、dz 是格子座標的單位向量（北是 z 變小），yaw 是 three.js 相機朝向該方向的 Y 軸旋轉
 const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 const ORDER = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
@@ -61,6 +62,7 @@ function restoreSize(table) {
 // deps：location()＝目前位置 { key, area, room } 或 null（content.js 傳 CatworldMapCollect.currentRoom，伺服器位置與地圖視窗後備都在裡面）、
 // visibleArea()＝地圖視窗現在顯示的區域、alive()＝擴充功能的連線還活著（失效就自己收掉）、
 // players(區域, 房間代號[])＝其他玩家 { 房間鍵: [ID] }、mobs(區域)＝怪物 { 房間鍵: [名稱] }（資料沒變要回同一個物件）、targets()＝巡怪還沒處理的目標房間鍵陣列、
+// seen()＝自己那間房最近一次房間畫面裡的怪 { roomKey, names, mobs: [{ full, state, position }] }、fightTarget()＝巡怪現在打的那一隻 { full, position } 或 null、
 // isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）、
 // selfSprite()＝自己的立牌圖 { url, cols, rows, col, row }（角色動畫現在的外觀與武器，沒有圖或動畫關著回 null，繪製器就畫方塊小人）、
 // exits(區域)＝走進房間時記下的出口 { 房間鍵: [出口指令…] }（只有出口行有上下樓的房間；資料沒變要回同一個物件）、
@@ -297,7 +299,12 @@ function attach(deps) {
     if (knownMobs !== lastMobs) { lastMobs = knownMobs; mobsVersion += 1; }
     // 畫成小人的只有自己這間房最近一次房間畫面真的看到的怪；走到別間就沒有，直到那裡有新的房間畫面
     const seen = deps.seen?.() ?? null;
-    const mobs = seen && self && seen.roomKey === self && seen.names.length ? { [self]: seen.names } : {};
+    const here = seen && self && seen.roomKey === self && seen.mobs.length ? seen.mobs : null;
+    const mobs = here ? { [self]: here.map(mob => mob.full) } : {};
+    // 每隻的狀態（<…> 裡的字）與巡怪正在打的那一隻：同一個順位又同名的那隻，沒有就同名第一隻醒著的（昏迷的不算）
+    const fight = here ? deps.fightTarget?.() ?? null : null;
+    const aimed = fight ? here.find(mob => mob.position === fight.position && mob.full === fight.full) ?? here.find(mob => mob.full === fight.full && mob.state !== KNOCKED_OUT) : null;
+    const mobStates = here ? { [self]: here.map(mob => ({ state: mob.state, target: mob === aimed })) } : {};
     const targets = (rooms.length ? deps.targets?.() ?? [] : []).filter(key => known.has(key));
     // 走到相鄰的房間時，面向轉到走的方向（沒有出口對得上，像被傳送，就維持原本的面向）
     if (self !== lastSelf) {
@@ -310,7 +317,7 @@ function attach(deps) {
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, targets, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, mobStates, targets, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -324,7 +331,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...scene, selfSprite: sprite, self, players, mobs, knownMobs, targets, route: route?.rooms ?? [] };
+    latest = { ...scene, selfSprite: sprite, self, players, mobs, mobStates, knownMobs, targets, route: route?.rooms ?? [] };
     show('');
     renderInfo();
     renderRoute();

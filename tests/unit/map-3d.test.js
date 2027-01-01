@@ -93,21 +93,32 @@ test('a scene room carries its recorded exits as up and down entries and null wh
   assert.equal(scene.rooms[1].recorded, null);
 });
 
-// 第一人稱同格的小人排在面前（鏡頭座標：前方是 -z）：最多 5 個，每個都在畫面裡（左右不超過 30°）、夠遠讓腳也看得到（眼睛 0.42、地板 0.16，上下只看得到約 30°），彼此不重疊
-test('front slots: up to five figures stand in front of the first-person camera, inside the view and apart', () => {
+// 第一人稱同格的小人排在面前（鏡頭座標：前方是 -z）：最多 9 個（8 隻怪加 1 個玩家小人），超過 5 個分前後兩排；每個都在畫面裡（左右不超過 30°）、
+// 前排夠近、腳也看得到（眼睛 0.42、地板 0.16，視角 80°，上下看得到約 40°），後排更遠，彼此不重疊
+test('front slots: up to nine figures stand in front of the first-person camera in two rows, inside the view and apart', () => {
   const { frontSlots } = globalThis.CatworldMap3d;
   assert.equal(frontSlots(0).length, 0);
-  assert.equal(frontSlots(9).length, 5);
-  for (let count = 1; count <= 5; count++) {
+  assert.equal(frontSlots(12).length, 9);
+  for (let count = 1; count <= 9; count++) {
     const slots = frontSlots(count);
     assert.equal(slots.length, count);
-    slots.forEach(({ x, z }) => {
+    slots.forEach(({ x, z, row }) => {
       assert.ok(z < 0, 'in front');
       const dist = Math.hypot(x, z);
-      assert.ok(dist >= 0.45 && dist <= 0.9, `distance ${dist}`);
+      assert.ok(dist >= 0.45 && dist <= 1.6, `distance ${dist}`);
       assert.ok(Math.abs(Math.atan2(x, -z)) <= Math.PI / 6, `angle of ${x},${z}`);
+      if (row === 0) assert.ok(Math.atan2(0.26, -z) <= (40 * Math.PI) / 180, `feet of ${x},${z} are in the view`);
     });
-    for (let i = 1; i < slots.length; i++) assert.ok(Math.hypot(slots[i].x - slots[i - 1].x, slots[i].z - slots[i - 1].z) >= 0.13, 'apart');
+    for (let i = 0; i < slots.length; i++) for (let j = i + 1; j < slots.length; j++) {
+      assert.ok(Math.hypot(slots[i].x - slots[j].x, slots[i].z - slots[j].z) >= 0.13, `${count}: ${i} and ${j} apart`);
+    }
+    if (count <= 5) assert.ok(slots.every(slot => slot.row === 0), 'up to five stand in one row');
+    else {
+      assert.ok(slots.some(slot => slot.row === 1), 'more than five use a second row');
+      const front = Math.max(...slots.filter(slot => slot.row === 0).map(slot => slot.z));
+      const back = Math.min(...slots.filter(slot => slot.row === 1).map(slot => slot.z));
+      assert.ok(back < front - 0.2, 'the back row is farther than the front row');
+    }
   }
-  assert.deepEqual(frontSlots(1), [{ x: 0, z: frontSlots(1)[0].z }], 'one figure stands straight ahead');
+  assert.deepEqual(frontSlots(1), [{ x: 0, z: frontSlots(1)[0].z, y: 0, row: 0 }], 'one figure stands straight ahead');
 });

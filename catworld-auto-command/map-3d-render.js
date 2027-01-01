@@ -22,6 +22,8 @@ const yawOf = dir => Math.atan2(-DIRS[dir][0], -DIRS[dir][1]);
 const CLICK_PX = 5; // 按下到放開移動不超過這麼多像素才算點一下，再多就是拖曳旋轉或平移
 // ansi.css 的 XTerm 色碼
 const ANSI = { N0: '#666666', N1: '#cd0000', N2: '#00cd00', N3: '#cdcd00', N4: '#0000ee', N5: '#cd00cd', N6: '#00cdcd', N7: '#e5e5e5', H0: '#7f7f7f', H1: '#ff0000', H2: '#00ff00', H3: '#ffff00', H4: '#5c5cff', H5: '#ff00ff', H6: '#00ffff', H7: '#ffffff' };
+const MAX_MOBS = 8; // 同格的怪最多畫幾隻，超過標「×總數」
+const KNOCKED_OUT = '昏迷不醒'; // 房間畫面裡怪的 <狀態>：小人倒在地上
 const FONT = '600 64px "Microsoft JhengHei", "PingFang TC", sans-serif';
 
 // 像素貼圖的畫法：[基色 r,g,b, 雜訊幅度, 加上去的細節（g＝2D 畫筆、px(x,y,色)、rnd）]
@@ -591,6 +593,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     scene.remove(crowd);
     crowdOwn.forEach(item => item.dispose());
     crowdOwn = [];
+    bobbing.crowd = [];
     crowd = null;
   }
   // 其他玩家與怪物的方塊小人：身體、頭、兩條腿、兩隻手臂、兩顆眼睛（臉朝南，預設的相機看得到），腳下有圓形假陰影；
@@ -598,33 +601,97 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   const PLAYER_CLOTHES = ['#4aa3ff', '#3b82d6', '#5fb0e8', '#6a8fe0', '#2f9bb0', '#7a9be8'];
   const MOB_CLOTHES = ['#c0392b', '#d35a2f', '#a93226', '#b5473a', '#cf4a4a', '#e0623a'];
   const hashOf = text => [...String(text)].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  function figure(x, z, bodyColor, headColor, group = crowd) {
+  // lying：昏迷不醒的小人躺在地上（繞腳底倒下，臉朝上，頭朝 heading 方向：0＝遠離鏡頭的北邊、π＝南邊），縮成 0.8 倍；y 是墊高（第一人稱後排）
+  const FOOT = 0.13; // 小人的腳底高度
+  function figure(x, z, bodyColor, headColor, group = crowd, { lying = false, y = 0, heading = 0 } = {}) {
     const parts = [[0.1, 0.16, 0.08, bodyColor, 0, 0.24, 0], [0.09, 0.09, 0.09, headColor, 0, 0.37, 0], [0.035, 0.1, 0.045, '#3a3040', -0.03, 0.17, 0], [0.035, 0.1, 0.045, '#3a3040', 0.03, 0.17, 0],
       [0.03, 0.13, 0.04, bodyColor, -0.075, 0.25, 0], [0.03, 0.13, 0.04, bodyColor, 0.075, 0.25, 0],
       [0.018, 0.02, 0.01, '#241a1a', -0.022, 0.385, 0.048], [0.018, 0.02, 0.01, '#241a1a', 0.022, 0.385, 0.048]];
-    parts.forEach(([w, h, d, color, dx, y, dz]) => {
+    const body = new THREE.Group();
+    parts.forEach(([w, h, d, color, dx, partY, dz]) => {
       const mesh = new THREE.Mesh(crowdGeometry(w, h, d), material(color));
-      mesh.position.set(x + dx, y + 0.01, z + dz);
-      group.add(mesh);
+      mesh.position.set(dx, partY + 0.01 - FOOT, dz);
+      body.add(mesh);
     });
-    group.add(blob(x, FLOOR + 0.004, z, 0.13));
+    body.position.set(x, lying ? FLOOR + 0.05 + y : FOOT + y, z);
+    if (lying) {
+      body.rotation.order = 'YXZ';
+      body.rotation.set(-Math.PI / 2, heading, 0);
+      body.scale.setScalar(0.8);
+    }
+    group.add(body);
+    group.add(blob(x, FLOOR + y + 0.004, z, lying ? 0.2 : 0.13));
+  }
+  // 小人頭上的記號：忙碌中標「戰」，巡怪正在打的那一隻再加一個紅箭頭（動態效果開著時上下跳）；高度與大小由呼叫端依俯視或第一人稱給
+  let battle = null; // 「戰」的共用貼圖與材質
+  let battleOwn = [];
+  let arrowShape = null;
+  const bobbing = { crowd: [], tags: [] };
+  const ARROW_RED = '#ff3b30';
+  function battleSprite(size) {
+    if (!battle) {
+      const proto = label('戰', '#ffb14a', 1, battleOwn);
+      battle = { material: proto.material, ratio: proto.scale.x };
+    }
+    const sprite = new THREE.Sprite(battle.material);
+    sprite.scale.set(size * battle.ratio, size, 1);
+    return sprite;
+  }
+  function arrowMark(group, sink, x, y, z, k) {
+    arrowShape ??= new THREE.ConeGeometry(0.5, 1, 4);
+    const key = `b|${ARROW_RED}`;
+    if (!materials.has(key)) materials.set(key, new THREE.MeshBasicMaterial({ color: ARROW_RED }));
+    const mesh = new THREE.Mesh(arrowShape, materials.get(key));
+    mesh.scale.set(k, k, k);
+    mesh.rotation.x = Math.PI;
+    mesh.position.set(x, y, z);
+    mesh.userData.bob = { base: y, amp: 0.3 * k };
+    group.add(mesh);
+    bobbing[sink].push(mesh);
+  }
+  function bobArrows(seconds) {
+    const wave = Math.sin(seconds * 6);
+    [...bobbing.crowd, ...bobbing.tags].forEach(mesh => { mesh.position.y = mesh.userData.bob.base + wave * mesh.userData.bob.amp; });
+  }
+  function markFigure(group, sink, x, z, { battleY, battleSize, arrowY, arrowSize }, info) {
+    if (info.state === '忙碌中') {
+      const fight = battleSprite(battleSize);
+      fight.position.set(x, battleY, z);
+      group.add(fight);
+    }
+    if (info.target) arrowMark(group, sink, x, arrowY, z, arrowSize);
   }
   function buildCrowd(data) {
     disposeCrowd();
     crowd = new THREE.Group();
     const byKey = Object.fromEntries(data.rooms.map(room => [room.key, room]));
     const front = mode === 'first' ? data.self : null; // 第一人稱時自己這格的小人改排在面前（見 buildTags）
+    // 怪最多畫 8 隻（2 排 ×4 列，前排的躺下頭朝北、後排朝南），超過在左下標「×總數」；玩家小人站右下
     Object.entries(data.mobs ?? {}).forEach(([key, names]) => {
       const room = key === front ? null : byKey[key];
-      if (room) names.slice(0, 4).forEach((name, i) => figure(room.x - 0.28 + (i % 2) * 0.22, room.z + 0.12 + Math.floor(i / 2) * 0.2, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b'));
+      if (!room) return;
+      names.slice(0, MAX_MOBS).forEach((name, i) => {
+        const info = data.mobStates?.[key]?.[i] ?? {};
+        const row = Math.floor(i / 4);
+        const x = room.x - 0.3 + (i % 4) * 0.2;
+        const z = room.z - 0.2 + row * 0.25;
+        const lying = info.state === KNOCKED_OUT;
+        figure(x, z, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b', crowd, { lying, heading: row ? Math.PI : 0 });
+        markFigure(crowd, 'crowd', x, z, { battleY: 0.52, battleSize: 0.16, arrowY: lying ? 0.35 : 0.72, arrowSize: 0.2 }, lying ? { target: info.target } : info);
+      });
+      if (names.length > MAX_MOBS) {
+        const count = label(`×${names.length}`, '#ffb347', 0.22, crowdOwn);
+        count.position.set(room.x - 0.3, 0.6, room.z + 0.34);
+        crowd.add(count);
+      }
     });
     Object.entries(data.players ?? {}).forEach(([key, ids]) => {
       const room = key === front ? null : byKey[key];
       if (!room || !ids.length) return;
-      figure(room.x + 0.26, room.z + 0.22, PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], '#f0d2b0');
+      figure(room.x + 0.26, room.z + 0.34, PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], '#f0d2b0');
       if (ids.length > 1) {
         const count = label(`×${ids.length}`, '#9ecbff', 0.22, crowdOwn);
-        count.position.set(room.x + 0.26, 0.58, room.z + 0.22);
+        count.position.set(room.x + 0.26, 0.58, room.z + 0.34);
         crowd.add(count);
       }
     });
@@ -734,6 +801,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     // 動態效果開著就一直畫（每秒最多 30 張）：樹搖靠時間、雲在第一人稱時才飄；關掉時時間固定在 0，閒置就不再排下一張
     if (motion) {
       timeUniform.value = now / 1000;
+      bobArrows(now / 1000);
       if (mode === 'first') {
         clouds.children.forEach(cloud => {
           cloud.position.x += cloud.userData.speed * dt;
@@ -758,20 +826,35 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   let frontYaw = 0;
   // 第一人稱：自己這格的怪與玩家排在走進來時面向的前方（CatworldMap3d.frontSlots），名字浮在頭上；整組跟著人走（placeCamera），不跟著轉
   function buildTags() {
-    if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; tags = null; }
+    if (tags) { scene.remove(tags); tagsOwn.forEach(item => item.dispose()); tagsOwn = []; bobbing.tags = []; tags = null; }
     const room = lastData?.self ? rooms[lastData.self] : null;
     if (mode !== 'first' || !room) { frontRoom = null; return; }
     if (room.key !== frontRoom) { frontRoom = room.key; frontYaw = turning ? turning.to : yaw; } // 走到相鄰的房間時 UI 先轉向再更新，用轉完的方向
     tags = new THREE.Group();
-    const people = (lastData.mobs?.[room.key] ?? []).slice(0, 4).map(name => ({ text: name.replace(/\(.*\)$/, ''), color: '#ffb347', body: MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], head: '#f0c27b' }));
-    const ids = lastData.players?.[room.key] ?? [];
-    if (ids.length) people.push({ text: ids.length > 1 ? `玩家 ×${ids.length}` : '玩家', color: '#9ecbff', body: PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], head: '#f0d2b0' });
-    globalThis.CatworldMap3d.frontSlots(people.length).forEach(({ x, z }, i) => {
-      figure(x, z, people[i].body, people[i].head, tags);
-      const tag = label(people[i].text, people[i].color, 0.04, tagsOwn);
-      tag.position.set(x, i % 2 ? 0.58 : 0.5, z); // 相鄰的名字一高一低，長名字才不會疊在一起
-      tags.add(tag);
+    const names = lastData.mobs?.[room.key] ?? [];
+    const people = names.slice(0, MAX_MOBS).map((name, i) => {
+      const info = lastData.mobStates?.[room.key]?.[i] ?? {};
+      return { text: name.replace(/\(.*\)$/, ''), color: info.target ? ARROW_RED : '#ffb347', body: MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], head: '#f0c27b', info };
     });
+    const ids = lastData.players?.[room.key] ?? [];
+    if (ids.length) people.push({ text: ids.length > 1 ? `玩家 ×${ids.length}` : '玩家', color: '#9ecbff', body: PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], head: '#f0d2b0', info: {} });
+    const slots = globalThis.CatworldMap3d.frontSlots(people.length);
+    slots.forEach(({ x, z, y }, i) => {
+      const { info } = people[i];
+      const lying = info.state === KNOCKED_OUT;
+      figure(x, z, people[i].body, people[i].head, tags, { lying, y });
+      // 名字浮在頭上，同一排相鄰的一高一低，長名字才不會疊在一起；躺下的名字壓低貼在身上
+      const nameY = lying ? y + 0.3 : y + 0.56 + (i % 2) * 0.07;
+      const tag = label(people[i].text, people[i].color, 0.04, tagsOwn);
+      tag.position.set(x, nameY, z);
+      tags.add(tag);
+      markFigure(tags, 'tags', x, z, { battleY: y + 0.48, battleSize: 0.04, arrowY: nameY + 0.08, arrowSize: 0.06 }, lying ? { target: info.target } : info);
+    });
+    if (names.length > MAX_MOBS) {
+      const count = label(`×${names.length}`, '#ffb347', 0.05, tagsOwn);
+      count.position.set(0.58, 0.3, -0.8); // 前排右邊外側，不壓到名字
+      tags.add(count);
+    }
     tags.position.set(me.position.x, 0, me.position.z);
     tags.rotation.y = frontYaw;
     scene.add(tags);
@@ -815,7 +898,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   function setMotion(on) {
     if (Boolean(on) === motion) return;
     motion = Boolean(on);
-    if (!motion) timeUniform.value = 0;
+    if (!motion) { timeUniform.value = 0; bobArrows(0); }
     invalidate();
   }
 
@@ -833,7 +916,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       rooms = Object.fromEntries(data.rooms.map(room => [room.key, room]));
       build(data);
     }
-    const nextCrowd = JSON.stringify([data.players, data.mobs, data.targets, data.route, mode === 'first' ? data.self : '']);
+    const nextCrowd = JSON.stringify([data.players, data.mobs, data.mobStates, data.targets, data.route, mode === 'first' ? data.self : '']);
     if (rebuilt || nextCrowd !== crowdKey) {
       crowdKey = nextCrowd;
       buildCrowd(data);
@@ -937,6 +1020,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     crowdGeometries.forEach(item => item.dispose());
     me.traverse(node => { if (node.geometry !== blobGeometry) node.geometry?.dispose(); });
     halo.material.dispose();
+    battleOwn.forEach(item => item.dispose());
+    arrowShape?.dispose();
     materials.forEach(item => item.dispose());
     textures.forEach(item => item.dispose());
     [sway.trunk, sway.leaf, blobMaterial, cloudMaterial, sky.material].forEach(item => item.dispose());

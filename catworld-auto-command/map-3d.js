@@ -157,14 +157,19 @@ function routeTo(scene, from, to) {
   return { steps, rooms, command: walkCommand(steps) };
 }
 
-// 第一人稱同格的小人要排在面前的位置（鏡頭座標，前方是 -z、右邊是 +x）：最多 5 個，左右攤開成淺淺的弧，中間的遠一點；
-// 距離約 0.7～0.8，腳也落在畫面裡（眼睛 0.42、地板 0.16），最邊邊的左右約 27°，不會跑出畫面
+// 第一人稱同格的小人要排在面前的位置（鏡頭座標，前方是 -z、右邊是 +x）：最多 9 個（8 隻怪加 1 個玩家小人）。
+// 5 個以內一排：左右攤開成淺淺的弧，中間的遠一點，距離約 0.7～0.8，腳也落在畫面裡（眼睛 0.42、地板 0.16），最邊邊的左右約 27°，不會跑出畫面；
+// 超過 5 個分兩排：前排（row 0）一半（無條件進位），後排（row 1）在更遠的 1.15～1.3、墊高 0.1（y），站位和前排錯開，才不會被前排擋住
 function frontSlots(count) {
-  const n = Math.min(Math.max(count, 0), 5);
-  return Array.from({ length: n }, (_, i) => {
-    const x = n === 1 ? 0 : -0.36 + 0.72 * i / (n - 1);
-    return { x, z: -(0.8 - 0.1 * (x / 0.36) ** 2) };
+  const n = Math.min(Math.max(count, 0), 9);
+  const arc = (k, half, near, bow) => Array.from({ length: k }, (_, i) => {
+    const x = k === 1 ? 0 : -half + 2 * half * i / (k - 1);
+    return { x, z: -(near - bow * (x / half) ** 2) };
   });
+  if (n <= 5) return arc(n, 0.36, 0.8, 0.1).map(slot => ({ ...slot, y: 0, row: 0 }));
+  const front = Math.ceil(n / 2);
+  const back = n - front;
+  return [...arc(front, 0.36, 0.8, 0.1).map(slot => ({ ...slot, y: 0, row: 0 })), ...arc(back, 0.42, 1.3, 0.15).map(slot => ({ ...slot, y: 0.1, row: 1 }))];
 }
 
 globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots };

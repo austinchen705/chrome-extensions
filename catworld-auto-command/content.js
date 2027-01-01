@@ -2166,7 +2166,7 @@ const MAP3D_EXITS_KEY = 'map3dExits';
 const MAP3D_EXITS_MAX = 3000; // 最多記這麼多間，超過就丟最舊的
 const MAP3D_EXITS_SETTLE_MS = 600;
 const MAP3D_EXIT_LINE = /^[ \t]*這裡(?:明顯的出口是|唯一的出口是)[^\n]*/gm;
-// 同一段房間畫面也記「這間房真的看到的怪物」（只放記憶體，不存檔）：map3dSeen＝{ roomKey, names（名稱(ID)） }，3D 地圖只在自己還在那間房時畫成小人；
+// 同一段房間畫面也記「這間房真的看到的怪物」（只放記憶體，不存檔）：map3dSeen＝{ roomKey, names（名稱(ID)）, mobs（每隻的 full、state〔<…> 裡的字〕、position〔第幾個 ※ 怪物行〕） }，3D 地圖只在自己還在那間房時畫成小人；
 // 之後再有房間畫面（走進來、l）就整個換掉，所以打死的下一次 l 就沒了。解析沿用巡怪的 parseLook（出口行之後的怪物行）
 let map3dSeen = null;
 let exitWatch = null; // { line（最後一段出口行）, text（最後一段出口行起到現在的輸出）, timer }
@@ -2181,7 +2181,8 @@ function watchExits(text) {
   watch.timer = setTimeout(() => {
     exitWatch = null;
     const key = CatworldMapCollect.currentRoom(document)?.key;
-    map3dSeen = key ? { roomKey: key, names: CatworldHuntParse.parseLook(watch.text).monsters.map(mob => mob.full) } : null;
+    const seenMobs = key ? CatworldHuntParse.parseLook(watch.text).monsters.map(({ full, state, position }) => ({ full, state, position })) : [];
+    map3dSeen = key ? { roomKey: key, names: seenMobs.map(mob => mob.full), mobs: seenMobs } : null;
     if (key) recordMap3dExits(key, CatworldHuntParse.parseExits(watch.line)).catch(error => console.error('[catworld] 記錄出口失敗', error));
   }, MAP3D_EXITS_SETTLE_MS);
 }
@@ -2837,6 +2838,7 @@ function initPanel() {
       mobs: map3dMobsOf, // 資料上常出沒的怪（只給說明框，滑過別間房時列出）
       seen: () => map3dSeen, // 自己這間房最近一次房間畫面裡真的看到的怪（畫成小人的只有這個）
       targets: () => hunt?.targetRooms() ?? [],
+      fightTarget: () => hunt?.fightTarget() ?? null, // 巡怪現在打的那一隻（{ full, position }），3D 地圖標紅箭頭
       exits: map3dExitsOf,
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
