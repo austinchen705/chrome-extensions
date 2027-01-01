@@ -53,3 +53,5 @@ Mukoda 的坐騎依 `l` 輸出中 `(mukoda)` 識別字前的角色列自動判�
 ## 單張角色素材
 
 `appearances` 可提供 `bath`、`whipPractice` 和 `whipCombat` 單張素材。浴湯圖依房間場景切換；鞭法素材依練功或戰鬥模式選取，並以 CSS 動作保持角色動態；騎馬時一律用騎馬圖集（它有六系武器列），鞭的單張圖只在沒騎馬時用，所以騎馬時 3D 地圖的 `selfSprite()` 也拿得到騎馬圖；沒騎馬、面板顯示鞭的單張圖時，`selfSprite()` 改回 Mukoda 圖集（練功或戰鬥那張）的鞭那一列，3D 地圖才不會退回方塊小人。
+
+- **3D 地圖開著時收起面板**：`attachFloating` 回傳的 `setSuppressed(on)` 讓面板藏起來（`host.hidden = !enabled || suppressed`），圖與狀態照常更新，3D 的 `selfSprite`／`enemySprite` 照樣拿得到；content.js 在 `applyZapFeatures` 依 `zapFeatures.map3d` 呼叫，重建面板時也補套一次。測試：`character-animation.test.js` 的「3D 地圖開著時角色面板收起…」。

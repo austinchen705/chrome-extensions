@@ -630,8 +630,10 @@ function attachFloating(root, ...urls) {
       host.style.right = host.style.bottom = 'auto';
     }
   }
+  // suppressed：3D 地圖開著時由 content.js 收起面板（畫面太擠）；圖與狀態照常更新，3D 的立牌照樣拿得到
+  let suppressed = false;
   function show() {
-    host.hidden = !enabled;
+    host.hidden = !enabled || suppressed;
     box.open = enabled && !ui.collapsed;
     place();
   }
@@ -693,6 +695,7 @@ function attachFloating(root, ...urls) {
     ...api,
     setWeapon(weapon) { if (!customWeapon) api.setWeapon(weapon); },
     render(state) { api.render(state); place(); },
+    setSuppressed(on) { suppressed = on === true; show(); },
     // 角色圖下載狀態：空字串就隱藏；level 'warn' 用琥珀色，換訊息時舊的上色一併清掉
     setStatus(text, level) {
       assetStatus.textContent = text || '';

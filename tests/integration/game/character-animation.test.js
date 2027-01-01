@@ -769,3 +769,19 @@ test('selfSprite：Mukoda 拿鞭（面板顯示鞭的單張圖）時，3D 地圖
   assert.ok(self && self.url.includes('mukoda-combat.png'), 'in combat the combat atlas');
   dom.window.close();
 });
+
+// 3D 地圖開著時角色動畫面板收起來（3D 的立牌照樣用角色圖），關掉 3D 地圖面板就回來；設定頁的「顯示角色動畫」不受影響
+ui('3D 地圖開著時角色面板收起，立牌照樣拿得到角色圖；關掉 3D 地圖面板回來', async () => {
+  const page = await boot({ initialStore:{ characterAnimationEnabled:true, zapFeatures:{ map3d:true }, characterPanelUi:{left:50,top:60,collapsed:false} } });
+  try {
+    const host = page.w.document.getElementById('catworld-character-panel');
+    assert.ok(host, 'the panel is still built');
+    assert.ok(await waitFor(() => host.hidden === true), '3D map on: the panel is hidden');
+    assert.equal(page.store.characterAnimationEnabled, true, 'the animation setting itself is untouched');
+    const setFeatures = value => { page.store.zapFeatures = value; page.changeListeners.forEach(listener => listener({ zapFeatures:{ newValue:value } }, 'local')); };
+    setFeatures({ map3d:false });
+    assert.ok(await waitFor(() => host.hidden === false), '3D map off: the panel comes back');
+    setFeatures({ map3d:true });
+    assert.ok(await waitFor(() => host.hidden === true), '3D map on again: hidden again');
+  } finally { page.close(); }
+});
