@@ -14,7 +14,7 @@ const located = (page, code, map = 't') => gmcp(page, 'room.location', { map, co
 
 // 假繪製器：記在頁面的 __map3d 裡，測試從外面讀（JSON 複製一份，才不會碰到 jsdom 視窗的 Array 原型）
 const PRELOAD = `
-globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], refits: 0, failLoad: false, failCreate: false };
+globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], shops: 0, refits: 0, failLoad: false, failCreate: false };
 globalThis.CatworldMap3dRender = {
   loadThree: async () => { __map3d.imports += 1; if (__map3d.failLoad) throw new Error('no three'); return {}; },
   create: (container, THREE, options) => {
@@ -28,6 +28,7 @@ globalThis.CatworldMap3dRender = {
       setFacing: (dir, animate) => __map3d.facings.push(dir + (animate === false ? '!' : '')),
       setMotion: on => __map3d.motions.push(on),
       hit: event => __map3d.hits.push(JSON.stringify(event)),
+      shopPop: () => { __map3d.shops += 1; },
       refit: () => { __map3d.refits += 1; },
       dispose: () => __map3d.calls.push('dispose'),
     };
@@ -1592,5 +1593,22 @@ ui('damage: a hit line whose attacker is unclear sends nothing, and with the mot
     page.output('<span>你一劍刺出！\n造成了 70 點刺傷。\n</span>');
     assert.ok(await waitFor(() => hits(page).length === 1));
     assert.equal(fake(page).motions.at(-1), false);
+  } finally { page.close(); }
+});
+
+// 商人的 list：印出商品清單時繪製器彈出貨品卷軸（一批輸出只彈一次），一般輸出不彈；什麼指令都不送
+ui('shop: a list output pops the goods scroll once, ordinary output does not, and nothing is sent', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    page.output('<span>你對店小二說道：你好。\n</span>');
+    await sleep(300);
+    assert.equal(fake(page).shops, 0);
+    const sent = page.sent.length;
+    page.output('<span>商人現在有賣以下貨物：\n 1 黃金鎖鍊              價格：60S       2 虹色項鍊              價格：22S     \n 3 笨重的金刀            價格：32S\n</span>');
+    assert.ok(await waitFor(() => fake(page).shops === 1));
+    await sleep(500);
+    assert.equal(fake(page).shops, 1, 'the refresh timer does not pop it again');
+    assert.equal(page.sent.length, sent);
   } finally { page.close(); }
 });

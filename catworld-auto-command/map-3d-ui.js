@@ -724,6 +724,10 @@ function attach(deps) {
   // 誰打誰看這一招描述的主詞（你＝打出去，對手或房間裡怪的名字＝被打），繪製器自己決定播不播（動態效果關著不播）
   function feed(text) {
     if (!renderer || !drawing || !latest) { damageRest = ''; return; }
+    // 商人的 list（裝備資料庫的 parseList 認得出商品行）：繪製器在商人頭上彈出貨品卷軸；只是動畫，內容照舊看文字
+    if (globalThis.CatworldShopCollect?.parseList(String(text)).length) {
+      try { renderer.shopPop?.(); } catch (error) { fail(error); }
+    }
     const names = [latest.combat?.opponent, ...(latest.mobs?.[latest.self] ?? []).map(plainName)].filter(Boolean);
     const { events, rest } = globalThis.CatworldMap3d.parseDamage(damageRest + String(text), names);
     damageRest = rest.slice(-DAMAGE_CARRY);

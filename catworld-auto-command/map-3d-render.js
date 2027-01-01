@@ -858,6 +858,62 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     invalidate();
   }
 
+  // 商人的貨品卷軸：遊戲印出 list 的商品清單時彈出，SHOP_SEC 秒後消失。同格剛好一個 NPC 就在他頭上，不然第一人稱在面前、俯視在自己那格上面；
+  // 位置在彈出時換成世界座標掛在場景上（面前那組小人每次 update 都重建），換房間就收掉。動態效果開著時彈出放大、上下晃，關著靜靜擺著
+  const SHOP_SEC = 5;
+  let shopIcon = null; // { group, age, base, size, timer }
+  function dropShop() {
+    if (!shopIcon) return;
+    scene.remove(shopIcon.group);
+    win.clearTimeout(shopIcon.timer);
+    shopIcon = null;
+    invalidate();
+  }
+  function shopPop() {
+    const room = lastData?.self ? rooms[lastData.self] : null;
+    if (!visible || !room) return;
+    dropShop();
+    const group = new THREE.Group();
+    const part = (w, h, d, color, y, z = 0) => {
+      const mesh = new THREE.Mesh(crowdGeometry(w, h, d), material(color));
+      mesh.position.set(0, y, z);
+      group.add(mesh);
+    };
+    part(0.16, 0.12, 0.012, '#e8d3a2', 0); // 紙
+    part(0.19, 0.026, 0.026, '#6b4423', 0.066); // 上下的軸
+    part(0.19, 0.026, 0.026, '#6b4423', -0.066);
+    [0.03, 0, -0.03].forEach(y => part(0.11, 0.008, 0.004, '#8a6a3a', y, 0.008)); // 字
+    const first = mode === 'first';
+    const size = first ? 1 : 4; // 俯視的鏡頭遠，放大才看得到
+    const list = first ? figs.tags : figs.crowd;
+    const rec = (lastData.mobs?.[room.key] ?? []).length === 1 ? list[0] : null;
+    const spot = new THREE.Vector3();
+    if (rec) {
+      spot.set(rec.x, first ? 0.66 : 1.2, rec.z);
+      if (first && tags) { tags.updateMatrixWorld(true); tags.localToWorld(spot); }
+    } else if (first) {
+      spot.set(me.position.x - Math.sin(yaw) * 0.7, 0.62, me.position.z - Math.cos(yaw) * 0.7);
+    } else {
+      spot.set(room.x, 1.35, room.z);
+    }
+    group.position.copy(spot);
+    group.rotation.y = first ? yaw : 0;
+    group.scale.setScalar(motion ? 0.01 : size);
+    scene.add(group);
+    shopIcon = { group, age: 0, base: spot.y, size, timer: win.setTimeout(dropShop, SHOP_SEC * 1000) };
+    invalidate();
+  }
+  function animateShop(dt) {
+    if (!shopIcon) return;
+    const item = shopIcon;
+    item.age += dt;
+    const k = Math.min(1, item.age / 0.3);
+    const pop = k < 1 ? 1 + 0.25 * Math.sin(k * Math.PI) : 1; // 彈出時先放大一點再回來
+    item.group.scale.setScalar(item.size * Math.max(0.01, k) * pop);
+    item.group.position.y = item.base + Math.sin(item.age * 3) * 0.02 * item.size;
+    item.group.rotation.z = Math.sin(item.age * 2.2) * 0.08;
+  }
+
   function markFigure(group, sink, x, z, { battleY, battleSize, arrowY, arrowSize }, info) {
     if (info.state === '忙碌中') {
       const fight = battleSprite(battleSize);
@@ -1017,6 +1073,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       clock = now / 1000;
       bobArrows(now / 1000);
       animateFight(now / 1000, dt);
+      animateShop(dt);
       if (mode === 'first') {
         clouds.children.forEach(cloud => {
           cloud.position.x += cloud.userData.speed * dt;
@@ -1087,6 +1144,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   function setMode(next) {
     if (next === mode) return;
     mode = next;
+    dropShop();
     scene.fog = mode === 'first' ? new THREE.Fog(HORIZON, 2, 10) : null;
     clouds.visible = mode === 'first';
     clouds.position.set(me.position.x, 0, me.position.z);
@@ -1115,7 +1173,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   function setMotion(on) {
     if (Boolean(on) === motion) return;
     motion = Boolean(on);
-    if (!motion) { timeUniform.value = 0; bobArrows(0); settleFight(); }
+    if (!motion) { timeUniform.value = 0; bobArrows(0); settleFight(); if (shopIcon) { shopIcon.group.scale.setScalar(shopIcon.size); shopIcon.group.position.y = shopIcon.base; shopIcon.group.rotation.z = 0; } }
     invalidate();
   }
 
@@ -1139,6 +1197,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       buildCrowd(data);
     }
     const spot = data.self ? rooms[data.self] : null;
+    if (lastData && lastData.self !== data.self) dropShop(); // 換房間：貨品卷軸跟著商人留在那一格，收掉
     lastData = data;
     me.visible = Boolean(spot) && mode === 'over';
     applyHouses();
@@ -1229,6 +1288,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     visible = false;
     if (raf) win.cancelAnimationFrame(raf);
     raf = 0;
+    if (shopIcon) win.clearTimeout(shopIcon.timer);
     disposeWorld();
     disposeCrowd();
     lastData = null;
@@ -1254,7 +1314,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     canvas.remove();
   }
 
-  return { update, setVisible, setMode, setFacing, setMotion, hit, refit, dispose };
+  return { update, setVisible, setMode, setFacing, setMotion, hit, shopPop, refit, dispose };
 }
 
 globalThis.CatworldMap3dRender = { loadThree, create };
