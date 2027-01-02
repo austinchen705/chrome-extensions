@@ -20,6 +20,19 @@ const TURN_SEC = 0.22;
 const EYE = 0.42; // 第一人稱的眼睛高度
 const HORIZON = '#d6ebfa'; // 天邊的顏色，第一人稱的霧也用它，遠處的地面才會融進天空
 const NIGHT = '#0d1117';
+// 六種天氣（場景的 weather，見 CatworldMap3d.weatherOf）：天空漸層（天頂、半空、天邊）、半球光（天空色、地面色、強度）、平行光（太陽或月光）、雲的顏色與不透明度、雨雪粒子；
+// 天邊的顏色同時是霧色（第一人稱的霧、俯視非晴天的遠霧），clear 就是原本的樣子
+const WEATHERS = {
+  clear: { top: '#3d82d4', mid: '#7fb6ea', horizon: HORIZON, hemi: ['#eef6ff', '#6b7b50', 1.2], sun: ['#fff1d2', 1.15], cloud: ['#ffffff', 0.93], fog: null, fall: '' },
+  cloudy: { top: '#7f90a3', mid: '#a3b1bf', horizon: '#c3ccd5', hemi: ['#dfe4ea', '#7a8272', 1.2], sun: ['#dcdcd8', 0.5], cloud: ['#d3d9df', 0.95], fog: [10, 48], fall: '' },
+  rain: { top: '#4f5a66', mid: '#6d7985', horizon: '#8a949e', hemi: ['#bcc8d4', '#4f5850', 0.9], sun: ['#b8c4d0', 0.22], cloud: ['#8f98a2', 0.97], fog: [14, 55], fall: 'rain' },
+  storm: { top: '#20262e', mid: '#38414c', horizon: '#525b66', hemi: ['#8f9bab', '#3a4238', 0.6], sun: ['#8e9aab', 0.12], cloud: ['#4c545e', 0.98], fog: [10, 44], fall: 'storm' },
+  snow: { top: '#aebccb', mid: '#cdd8e3', horizon: '#e6edf3', hemi: ['#ffffff', '#c8d2dc', 1.6], sun: ['#f4f2ee', 0.6], cloud: ['#f3f6f9', 0.95], fog: [6, 34], fall: 'snow' },
+  night: { top: '#060a16', mid: '#101a38', horizon: '#1d2a4e', hemi: ['#7f97e0', '#39446e', 0.78], sun: ['#8fa8ff', 0.6], cloud: ['#27314f', 0.9], fog: [18, 65], fall: '' },
+};
+const FALL = { rain: { count: 900, speed: 15, opacity: 0.6 }, storm: { count: 1300, speed: 22, opacity: 0.7 }, snow: { count: 800, speed: 1.6, opacity: 0.95 } };
+const FALL_HEIGHT = 16;
+const FLASH_SEC = 0.2;
 const FLOOR = 0.16; // 房間地板的頂面高度
 const WATER_TOP = FLOOR + 0.04; // 溫泉水面的高度
 const SOAK_SINK = 0.16; // 泡在溫泉裡：一般的立牌與第一人稱那一組往下沉這麼多（露出胸口以上）
@@ -66,7 +79,8 @@ function create(container, THREE, options = {}) {
   scene.background = new THREE.Color(NIGHT);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 800);
   // 柔和的光：天空與地面反光的半球光加一盞斜上方的平行光，方塊各面深淺不同就有立體感；不開陰影
-  scene.add(new THREE.HemisphereLight('#eef6ff', '#6b7b50', 1.2));
+  const hemi = new THREE.HemisphereLight('#eef6ff', '#6b7b50', 1.2);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff1d2', 1.15);
   sun.position.set(20, 40, 15);
   scene.add(sun);
@@ -159,25 +173,51 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   };
 
   // 天空：很大的反面球，漸層從天頂的藍到天邊的淡色；跟著相機走，永遠在最遠處
+  const paintSky = (g, weather) => {
+    const grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, weather.top);
+    grad.addColorStop(0.35, weather.mid);
+    grad.addColorStop(0.5, weather.horizon);
+    grad.addColorStop(1, weather.horizon);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 2, 256);
+  };
   const sky = (() => {
     const c = doc.createElement('canvas');
     c.width = 2;
     c.height = 256;
     const g = c.getContext('2d');
-    const grad = g.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#3d82d4');
-    grad.addColorStop(0.35, '#7fb6ea');
-    grad.addColorStop(0.5, HORIZON);
-    grad.addColorStop(1, HORIZON);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 2, 256);
+    paintSky(g, WEATHERS.clear);
     const texture = new THREE.CanvasTexture(c);
     texture.colorSpace = THREE.SRGBColorSpace;
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16), new THREE.MeshBasicMaterial({ map: texture, side: THREE.BackSide, fog: false, depthWrite: false }));
     mesh.renderOrder = -1;
+    mesh.userData.repaint = weather => { paintSky(g, weather); texture.needsUpdate = true; };
     scene.add(mesh);
     return mesh;
   })();
+
+  // 雨、雪：一個 LineSegments（雨絲）與一個 Points（雪花），放在自己（第一人稱）或視線中心（俯視）周圍一個方盒裡，落到底從上面回來；
+  // 粒子位置在 CPU 上每張更新，只在動態效果開著時畫（關著只換顏色）
+  const fallMax = Math.max(...Object.values(FALL).map(item => item.count));
+  const fallSpots = new Float32Array(fallMax * 3); // 每個粒子在方盒裡的 x、y、z
+  (() => {
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < fallMax; i += 1) fallSpots.set([(rnd() - 0.5), rnd() * FALL_HEIGHT, (rnd() - 0.5)], i * 3);
+  })();
+  const rainGeometry = new THREE.BufferGeometry();
+  rainGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(fallMax * 6), 3));
+  const rainMaterial = new THREE.LineBasicMaterial({ color: '#c6d4e2', transparent: true, opacity: 0.5, fog: false, depthWrite: false });
+  const rain = new THREE.LineSegments(rainGeometry, rainMaterial);
+  const snowGeometry = new THREE.BufferGeometry();
+  snowGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(fallMax * 3), 3));
+  const snowMaterial = new THREE.PointsMaterial({ color: '#ffffff', size: 0.24, transparent: true, opacity: 0.95, fog: false, depthWrite: false });
+  const snow = new THREE.Points(snowGeometry, snowMaterial);
+  [rain, snow].forEach(item => { item.frustumCulled = false; item.visible = false; item.renderOrder = 5; scene.add(item); });
+  let weatherName = 'clear';
+  let fallTime = 0;
+  const lightning = { next: 3, flash: 0 };
 
   // 雲：幾團白色方塊（只在第一人稱看得到，俯視時在相機下面會擋住地圖），在自己頭頂的範圍內緩緩飄、飄出去從另一邊回來
   const cloudMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.93, fog: false });
@@ -1547,6 +1587,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       }
       if (tags) tags.position.set(me.position.x, 0, me.position.z);
       sky.position.copy(camera.position);
+      rain.position.set(me.position.x, 0, me.position.z);
+      snow.position.copy(rain.position);
       return;
     }
     target.copy(me.position).add(pan);
@@ -1554,6 +1596,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     camera.position.set(target.x + orbit.radius * s * Math.sin(orbit.theta), target.y + orbit.radius * Math.cos(orbit.phi), target.z + orbit.radius * s * Math.cos(orbit.theta));
     camera.lookAt(target);
     sky.position.copy(camera.position);
+    rain.position.set(target.x, 0, target.z);
+    snow.position.copy(rain.position);
   }
 
   function resize() {
@@ -1609,6 +1653,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       animateLoots(dt);
       animateShop(dt);
       animateBars(dt);
+      animateWeather(dt);
       if (mode === 'first') {
         clouds.children.forEach(cloud => {
           cloud.position.x += cloud.userData.speed * dt;
@@ -1694,10 +1739,91 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   // 第一人稱站在溫泉那格：大池子才顯示（圈住同格的人），霧氣比平常近一點
   const fogNormal = new THREE.Fog(HORIZON, 2, 10);
   const fogSpring = new THREE.Fog(HORIZON, 1, 6);
+  const fogOver = new THREE.Fog(HORIZON, 26, 75); // 俯視：只有非晴天才有，遠處的地面融進天氣的顏色
   function applySprings() {
     const here = mode === 'first' ? lastData?.self : null;
     springPools.forEach((pool, key) => { pool.visible = key === here; });
-    scene.fog = mode === 'first' ? (springKeys.has(here) ? fogSpring : fogNormal) : null;
+    scene.fog = mode === 'first' ? (springKeys.has(here) ? fogSpring : fogNormal) : weatherName === 'clear' ? null : fogOver;
+  }
+
+  // 天氣（場景的 weather，不認得的當晴）：天空、光線、霧、雲換顏色；雨雪粒子只在動態效果開著時顯示，雷雨的閃光也是
+  function showFall() {
+    const kind = WEATHERS[weatherName].fall;
+    rain.visible = motion && (kind === 'rain' || kind === 'storm');
+    snow.visible = motion && kind === 'snow';
+    if (kind && FALL[kind]) {
+      rainMaterial.opacity = FALL[kind].opacity;
+      rain.geometry.setDrawRange(0, FALL[kind].count * 2);
+      snow.geometry.setDrawRange(0, FALL[kind].count);
+    }
+  }
+  function applyWeather(name) {
+    const next = WEATHERS[name] ? name : 'clear';
+    if (next !== weatherName) {
+      weatherName = next;
+      const weather = WEATHERS[next];
+      sky.userData.repaint(weather);
+      hemi.color.set(weather.hemi[0]);
+      hemi.groundColor.set(weather.hemi[1]);
+      sun.color.set(weather.sun[0]);
+      cloudMaterial.color.set(weather.cloud[0]);
+      cloudMaterial.opacity = weather.cloud[1];
+      [fogNormal, fogSpring, fogOver].forEach(fog => fog.color.set(weather.horizon));
+      if (weather.fog) [fogOver.near, fogOver.far] = weather.fog;
+      lightning.flash = 0;
+      lightning.next = 2 + Math.random() * 3;
+      applySprings();
+    }
+    lightDim();
+    showFall();
+    invalidate();
+  }
+  // 光的強度：天氣的值，雷雨閃光時加亮一下（天空與半球光）
+  function lightDim() {
+    const weather = WEATHERS[weatherName];
+    const k = lightning.flash > 0 ? Math.min(1, lightning.flash / (FLASH_SEC * 0.5)) : 0;
+    hemi.intensity = weather.hemi[2] + k * 2.4;
+    sun.intensity = weather.sun[1] + k * 1.2;
+    sky.material.color.setScalar(1 + k * 1.6);
+  }
+  // 每張更新：粒子往下掉（雪再左右飄）、雷雨隨機閃光
+  function animateWeather(dt) {
+    const kind = WEATHERS[weatherName].fall;
+    if (!kind) return;
+    const spec = FALL[kind];
+    fallTime += dt;
+    const span = mode === 'first' ? 15 : 24;
+    const top = mode === 'first' ? FALL_HEIGHT * 0.7 : FALL_HEIGHT;
+    if (kind === 'snow') {
+      const out = snow.geometry.attributes.position.array;
+      for (let i = 0; i < spec.count; i += 1) {
+        const at = i * 3;
+        fallSpots[at + 1] -= spec.speed * dt * (0.7 + (i % 5) * 0.15);
+        if (fallSpots[at + 1] < 0) fallSpots[at + 1] += FALL_HEIGHT;
+        out[at] = (fallSpots[at] + Math.sin(fallTime * 0.8 + i) * 0.012) * span;
+        out[at + 1] = fallSpots[at + 1] * top / FALL_HEIGHT;
+        out[at + 2] = fallSpots[at + 2] * span;
+      }
+      snow.geometry.attributes.position.needsUpdate = true;
+    } else {
+      const out = rain.geometry.attributes.position.array;
+      for (let i = 0; i < spec.count; i += 1) {
+        const at = i * 3;
+        fallSpots[at + 1] -= spec.speed * dt * (0.85 + (i % 4) * 0.1);
+        if (fallSpots[at + 1] < 0) fallSpots[at + 1] += FALL_HEIGHT;
+        const x = fallSpots[at] * span, y = fallSpots[at + 1] * top / FALL_HEIGHT, z = fallSpots[at + 2] * span;
+        const o = i * 6;
+        out[o] = x; out[o + 1] = y; out[o + 2] = z;
+        out[o + 3] = x + 0.12; out[o + 4] = y + (kind === 'storm' ? 0.9 : 0.65); out[o + 5] = z;
+      }
+      rain.geometry.attributes.position.needsUpdate = true;
+    }
+    if (kind === 'storm') {
+      lightning.flash = Math.max(0, lightning.flash - dt);
+      lightning.next -= dt;
+      if (lightning.next <= 0) { lightning.flash = FLASH_SEC; lightning.next = 2.5 + Math.random() * 5; }
+      lightDim();
+    }
   }
 
   function setMode(next) {
@@ -1734,6 +1860,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   function setMotion(on) {
     if (Boolean(on) === motion) return;
     motion = Boolean(on);
+    showFall();
+    if (!motion) { lightning.flash = 0; lightDim(); }
     if (!motion) { timeUniform.value = 0; bobArrows(0); settleFight(); if (shopIcon) { shopIcon.group.scale.setScalar(shopIcon.size); shopIcon.group.position.y = shopIcon.base; shopIcon.group.rotation.z = 0; } }
     invalidate();
   }
@@ -1764,6 +1892,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const spot = data.self ? rooms[data.self] : null;
     if (lastData && lastData.self !== data.self) dropShop(); // 換房間：貨品卷軸跟著商人留在那一格，收掉
     lastData = data;
+    applyWeather(data.weather);
     me.visible = Boolean(spot) && mode === 'over';
     applyHouses();
     soak = springKeys.has(data.self) ? (data.selfSprite?.bath ? 'bath' : 'sink') : '';
@@ -1884,8 +2013,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     arrowShape?.dispose();
     materials.forEach(item => item.dispose());
     textures.forEach(item => item.dispose());
-    [sway.trunk, sway.leaf, blobMaterial, cloudMaterial, sky.material].forEach(item => item.dispose());
-    [blobTexture, sky.material.map, blobGeometry, cloudGeometry, sky.geometry].forEach(item => item.dispose());
+    [sway.trunk, sway.leaf, blobMaterial, cloudMaterial, sky.material, rainMaterial, snowMaterial].forEach(item => item.dispose());
+    [blobTexture, sky.material.map, blobGeometry, cloudGeometry, sky.geometry, rainGeometry, snowGeometry].forEach(item => item.dispose());
     steamMap?.dispose();
     renderer.dispose();
     renderer.forceContextLoss?.();

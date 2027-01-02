@@ -106,6 +106,7 @@ function attach(deps) {
   let stepSent = null; // { from, until }：剛送出的一步，位置還沒更新
   let keyNoteTimer = 0;
   let lastSignature = '';
+  let weather = 'clear'; // 房間描述裡最後一次看到的天氣句（CatworldMap3d.weatherOf），只放記憶體，一開始是晴
   let damageRest = ''; // parseDamage 的 rest：上一段輸出裡還沒配成傷害句的尾巴
   let deadMark = null; // 正在打的那隻死了（「<名字>死了。」）：{ seen（死的當時那次房間畫面，換了就清掉）, index }
   let lastFight = null; // 最近一次對得到怪的對手：{ seen, opponent, index }，對手在同一批輸出就被戰鬥追蹤器清掉時，死亡句還認得出是誰
@@ -355,7 +356,7 @@ function attach(deps) {
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, playerArtKey, mobsVersion, mobs, artKey, mobStates, combat, weapon, targets, springs, tubs, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, playerArtKey, mobsVersion, mobs, artKey, mobStates, combat, weapon, targets, springs, tubs, weather, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -370,7 +371,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...scene, selfSprite: sprite, self, players, playerArt, mobs, mobArt, mobStates, combat, weapon, knownMobs, targets, springs, tubs, route: route?.rooms ?? [] };
+    latest = { ...scene, selfSprite: sprite, self, players, playerArt, mobs, mobArt, mobStates, combat, weapon, knownMobs, targets, springs, tubs, weather, route: route?.rooms ?? [] };
     trackMobHp();
     show('');
     renderInfo();
@@ -781,6 +782,11 @@ function attach(deps) {
   // 新出現的遊戲輸出（content.js 每批都呼叫）：認得出的「造成了 N 點」交給繪製器（事件，不進場景簽章）；
   // 誰打誰看這一招描述的主詞（你＝打出去，對手或房間裡怪的名字＝被打），繪製器自己決定播不播（動態效果關著不播）
   function feed(text) {
+    const seenWeather = globalThis.CatworldMap3d.weatherOf(text);
+    if (seenWeather && seenWeather !== weather) {
+      weather = seenWeather;
+      if (latest) refresh(false);
+    }
     if (!renderer || !drawing || !latest) { damageRest = ''; return; }
     // 商人的 list（裝備資料庫的 parseList 認得出商品行）：繪製器在商人頭上彈出貨品卷軸；只是動畫，內容照舊看文字
     if (globalThis.CatworldShopCollect?.parseList(String(text)).length) {

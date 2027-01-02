@@ -227,5 +227,30 @@ function parseMobStatus(text, names = []) {
   return result;
 }
 
-globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus };
+// 天氣句：房間描述（空白開頭的縮排行，回聲與聊天不算）裡描寫天空的那一行。對照表照順序比，第一個符合的算；
+// 已知句子：「天空中萬里無雲」「太陽掛在東方蔚藍的天空中…」「太陽正高掛在西方的天空中」「晨光下，白石峻峭…」（晴）、
+// 「蔚藍的天上，白色的雲徐徐的伸著懶腰」「幾朵淡淡的雲彩妝點著清朗的天空」（多雲）、「天空雷電交加，嘩啦嘩啦地下著傾盆大雨」（雷雨）、「天空落下斑斑白雪」（雪）。
+// 新句子補一列：[天氣, 正則]；雲與太陽要同一行有「天」才算，免得地名與物品描述誤判；萬里無雲要排在多雲前面
+const WEATHER_TABLE = [
+  ['storm', /雷電|雷聲|雷鳴|閃電|傾盆大雨|暴雨/],
+  ['snow', /白雪|下雪|落雪|飄雪|雪花|大雪|細雪/],
+  ['rain', /(?:下著|下起|飄著).{0,6}雨|[細小大驟]雨|雨絲|雨點|淅瀝/],
+  ['night', /明月|月亮|月光|月色|彎月|星星|星光|繁星|星斗|夜空|夜色|夜幕|夜晚|黑夜/],
+  ['clear', /萬里無雲/],
+  ['cloudy', /(?=.*天)(?=.*雲)/],
+  ['clear', /^晨光|(?=.*天)(?=.*(?:太陽|朝陽|旭日|烈日|夕陽|陽光))/],
+];
+// 回最後一行天氣句的天氣（'clear'、'cloudy'、'rain'、'storm'、'snow'、'night'），沒有天氣句回 null
+function weatherOf(text) {
+  let found = null;
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    if (!/^[ \t\u3000]+\S/.test(raw)) continue;
+    const line = raw.trim();
+    const row = WEATHER_TABLE.find(([, pattern]) => pattern.test(line));
+    if (row) found = row[0];
+  }
+  return found;
+}
+
+globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus, weatherOf };
 })();

@@ -2106,3 +2106,38 @@ ui('loot: other lines, echoed commands and half sentences send nothing', async (
     assert.deepEqual(loots(page), []);
   } finally { page.close(); }
 });
+
+ui('weather: starts clear, each weather line sets the scene weather, unrelated output keeps the last one', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    assert.equal(lastScene(page).weather, 'clear', 'no weather line yet');
+    const cases = [
+      ['    天空雷電交加，嘩啦嘩啦地下著傾盆大雨。', 'storm'],
+      ['    天空落下斑斑白雪。', 'snow'],
+      ['    蔚藍的天上，白色的雲徐徐的伸著懶腰。', 'cloudy'],
+      ['    一輪明月掛在夜空中，灑下銀色的月光。', 'night'],
+      ['    天空下著淅瀝瀝的小雨。', 'rain'],
+      ['    天空中萬里無雲。', 'clear'],
+    ];
+    for (const [text, weather] of cases) {
+      page.output(`<span>\n這裡是一條石板路。\n${text}\n這裡明顯的出口是 east。\n</span>`);
+      assert.ok(await waitFor(() => lastScene(page).weather === weather), `${text} → ${weather}`);
+    }
+    page.output('<span>\n    天空雷電交加，嘩啦嘩啦地下著傾盆大雨。\n</span>');
+    assert.ok(await waitFor(() => lastScene(page).weather === 'storm'));
+    page.output('<span>\n你撿起一把劍。\n    這裡是一條石板路。\n</span>');
+    await sleep(300);
+    assert.equal(lastScene(page).weather, 'storm', 'unrelated output keeps the previous weather');
+  } finally { page.close(); }
+});
+
+ui('weather: echoed commands and chat that mention the sky are not weather', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    page.output('<span>\n&gt;     天空雷電交加，下著傾盆大雨。\n小明說：天空落下斑斑白雪。\n天空落下斑斑白雪。\n</span>');
+    await sleep(300);
+    assert.equal(lastScene(page).weather, 'clear');
+  } finally { page.close(); }
+});

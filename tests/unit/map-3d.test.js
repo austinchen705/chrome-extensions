@@ -199,3 +199,49 @@ test('status: the longer name wins, your own status line and lines that are not 
 test('status: several lines in one chunk come back in order', () => {
   assert.deepEqual(parseMobStatus('( 玄．蜂看起來可能有些累了。 ) [74.9%]\n你一劍刺出！\n( 玄．蜂看起來可能有些累了。 ) [79.5%]\n', ['玄．蜂']).map(item => item.pct), [74.9, 79.5]);
 });
+
+// ---- 天氣句 ----
+const { weatherOf } = globalThis.CatworldMap3d;
+const line = text => `    ${text}`;
+
+test('weather: every known sentence maps to its weather', () => {
+  const known = [
+    ['太陽掛在東方蔚藍的天空中，散射著金色的光芒，溫暖的照在身上。', 'clear'],
+    ['太陽正高掛在西方的天空中。', 'clear'],
+    ['天空中萬里無雲。', 'clear'],
+    ['晨光下，白石峻峭，縱橫拱立，上面苔蘚斑駁，藤蘿抱映。', 'clear'],
+    ['蔚藍的天上，白色的雲徐徐的伸著懶腰。', 'cloudy'],
+    ['幾朵淡淡的雲彩妝點著清朗的天空。', 'cloudy'],
+    ['天空雷電交加，嘩啦嘩啦地下著傾盆大雨。', 'storm'],
+    ['天空落下斑斑白雪。', 'snow'],
+  ];
+  known.forEach(([text, weather]) => assert.equal(weatherOf(line(text)), weather, text));
+});
+
+test('weather: rain, night and other key phrases', () => {
+  assert.equal(weatherOf(line('天空下著淅瀝瀝的小雨。')), 'rain');
+  assert.equal(weatherOf(line('天空中飄著細雨。')), 'rain');
+  assert.equal(weatherOf(line('一輪明月掛在夜空中，灑下銀色的月光。')), 'night');
+  assert.equal(weatherOf(line('滿天繁星閃爍著。')), 'night');
+});
+
+test('weather: 萬里無雲 is clear, not cloudy', () => {
+  assert.equal(weatherOf(line('天空中萬里無雲。')), 'clear');
+  assert.notEqual(weatherOf(line('天空中萬里無雲。')), 'cloudy');
+});
+
+test('weather: unrelated lines, echoes and chat are null', () => {
+  assert.equal(weatherOf(line('這裡是一條寬闊的石板路，兩旁種滿了楊柳。')), null);
+  assert.equal(weatherOf(line('這裡明顯的出口是 east 和 west。')), null);
+  assert.equal(weatherOf(line('你的雲南白藥用完了。')), null);
+  assert.equal(weatherOf(''), null);
+  assert.equal(weatherOf(undefined), null);
+  assert.equal(weatherOf('> 天空中萬里無雲。'), null, 'echo');
+  assert.equal(weatherOf('天空中萬里無雲。'), null, 'not an indented description line');
+  assert.equal(weatherOf('小明說：天空雷電交加，下著傾盆大雨。'), null, 'chat');
+});
+
+test('weather: several lines in one chunk give the last weather line', () => {
+  assert.equal(weatherOf(`${line('天空中萬里無雲。')}\n${line('天空落下斑斑白雪。')}\n${line('他站在這裡。')}`), 'snow');
+  assert.equal(weatherOf(`\n這裡是石板路。\n${line('天空雷電交加，下著傾盆大雨。')}\n`), 'storm');
+});
