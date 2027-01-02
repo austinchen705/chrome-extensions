@@ -245,3 +245,55 @@ test('weather: several lines in one chunk give the last weather line', () => {
   assert.equal(weatherOf(`${line('天空中萬里無雲。')}\n${line('天空落下斑斑白雪。')}\n${line('他站在這裡。')}`), 'snow');
   assert.equal(weatherOf(`\n這裡是石板路。\n${line('天空雷電交加，下著傾盆大雨。')}\n`), 'storm');
 });
+
+// ---------- 店裡的室內（第一人稱站在有標記的格子、客店、客房） ----------
+const room = (key, mark = '') => ({ key, mark, x: 0, z: 0, row: 0, col: 0, exits: {} });
+
+test('interiorsOf: each of the 12 shop marks gets its own kind, unmarked rooms and unknown marks get none', () => {
+  const { interiorsOf } = globalThis.CatworldMap3d;
+  const marks = [...'驛藥當武商錢客廟賭鑑防書'];
+  const result = interiorsOf([...marks.map((mark, i) => room(`t/${i}`, mark)), room('t/plain'), room('t/unknown', '酒')]);
+  assert.deepEqual(result, Object.fromEntries(marks.map((mark, i) => [`t/${i}`, mark])));
+});
+
+test('interiorsOf: a recorded 客房 / 客店 title beats the mark; other kinds are ignored', () => {
+  const { interiorsOf } = globalThis.CatworldMap3d;
+  const rooms = [room('t/a'), room('t/b', '客'), room('t/c', '藥'), room('t/d')];
+  assert.deepEqual(interiorsOf(rooms, { 't/a': 'guest-room', 't/b': 'roadside-inn', 't/c': 'guest-room', 't/d': 'tianfu-hall', 't/zzz': 'guest-room' }), {
+    't/a': 'guest-room', 't/b': 'roadside-inn', 't/c': 'guest-room',
+  });
+  assert.deepEqual(interiorsOf([room('t/x')], { 't/x': 'constructor', 'constructor': 'guest-room' }), {}, 'names off Object.prototype are not kinds');
+});
+
+test('interiorsOf: hot spring and tub rooms keep their pool, even with a shop mark or a recorded title', () => {
+  const { interiorsOf } = globalThis.CatworldMap3d;
+  const rooms = [room('t/spring', '客'), room('t/tub', '藥'), room('t/both'), room('t/shop', '驛')];
+  assert.deepEqual(interiorsOf(rooms, { 't/both': 'roadside-inn', 't/spring': 'roadside-inn' }, ['t/spring', 't/tub', 't/both']), { 't/shop': '驛' });
+});
+
+test('inInterior: the interior kind of your room, only in first person', () => {
+  const { inInterior } = globalThis.CatworldMap3d;
+  const scene = { self: 't/a', interiors: { 't/a': '藥', 't/b': 'guest-room' } };
+  assert.equal(inInterior(scene, 'first'), '藥');
+  assert.equal(inInterior(scene, 'over'), '', 'overhead shows the small house');
+  assert.equal(inInterior({ ...scene, self: 't/c' }, 'first'), '', 'a room without an interior');
+  assert.equal(inInterior({ ...scene, self: null }, 'first'), '');
+  assert.equal(inInterior({ self: 't/a' }, 'first'), '', 'no interiors field');
+});
+
+test('hereOnly: keeps only your own room\'s mobs and players, leaves everything else and does not change the scene', () => {
+  const { hereOnly } = globalThis.CatworldMap3d;
+  const scene = {
+    self: 't/a', weather: 'rain', route: ['t/b'],
+    mobs: { 't/a': ['狼'], 't/b': ['虎'] }, mobArt: { 't/a': [null], 't/b': [null] }, mobStates: { 't/a': [{}], 't/b': [{}] },
+    players: { 't/a': ['x'], 't/c': ['y'] }, playerArt: { 't/a': [null], 't/c': [null] },
+  };
+  const before = JSON.stringify(scene);
+  assert.deepEqual(hereOnly(scene), {
+    self: 't/a', weather: 'rain', route: ['t/b'],
+    mobs: { 't/a': ['狼'] }, mobArt: { 't/a': [null] }, mobStates: { 't/a': [{}] },
+    players: { 't/a': ['x'] }, playerArt: { 't/a': [null] },
+  });
+  assert.equal(JSON.stringify(scene), before);
+  assert.deepEqual(hereOnly({ self: 't/a', mobs: { 't/b': ['虎'] } }), { self: 't/a', mobs: {} }, 'nobody here: empty, missing fields stay missing');
+});

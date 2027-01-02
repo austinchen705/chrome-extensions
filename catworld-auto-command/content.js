@@ -2543,15 +2543,17 @@ function readInnScene(text, scene) {
   return scene;
 }
 // 窩夫樓（溫泉）、天福樓一樓（木桶浴池）：這批輸出裡最後一個房間標題剛好是窩夫樓／天福樓（二樓的標題不算），等位置跟上（MAP3D_EXITS_SETTLE_MS）後把當下的房間鍵記進
-// map3dSprings／map3dTubs（只放記憶體，重新整理就忘），3D 地圖把那一格畫成溫泉／木桶浴池；等的這段時間裡又換了標題就不記。陣列只在新增時換成新的，3D 地圖靠它判斷有沒有變
+// map3dSprings／map3dTubs（只放記憶體，重新整理就忘），3D 地圖把那一格畫成溫泉／木桶浴池；map3dInteriors 是房間標題剛好是客房（guest-room）、客店（roadside-inn）的房間鍵，第一人稱站進去換成那種室內；等的這段時間裡又換了標題就不記。陣列、物件只在新增時換成新的，3D 地圖靠它判斷有沒有變
 let map3dSprings = [];
 let map3dTubs = [];
+let map3dInteriors = {};
 let lastRoomTitle = null;
 let springTimer = 0;
 function watchSpring(text) {
   for (const match of text.matchAll(ROOM_TITLE_RE)) lastRoomTitle = match[1];
   const title = lastRoomTitle;
-  if ((title !== '窩夫樓' && title !== '天福樓')) return;
+  const interior = title === '客房' ? 'guest-room' : title === '客店' ? 'roadside-inn' : '';
+  if (title !== '窩夫樓' && title !== '天福樓' && !interior) return;
   clearTimeout(springTimer);
   springTimer = setTimeout(() => {
     if (lastRoomTitle !== title) return;
@@ -2559,6 +2561,7 @@ function watchSpring(text) {
     if (!key) return;
     if (title === '窩夫樓' && !map3dSprings.includes(key)) map3dSprings = [...map3dSprings, key];
     if (title === '天福樓' && !map3dTubs.includes(key)) map3dTubs = [...map3dTubs, key];
+    if (interior && map3dInteriors[key] !== interior) map3dInteriors = { ...map3dInteriors, [key]: interior };
   }, MAP3D_EXITS_SETTLE_MS);
 }
 const roomHistory = document.getElementById('content');
@@ -2882,6 +2885,7 @@ function initPanel() {
       exits: map3dExitsOf,
       springs: () => map3dSprings,
       tubs: () => map3dTubs,
+      interiors: () => map3dInteriors,
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
       // 怪物立牌：怪名（加 ID）對應的角色動畫怪物圖，規則和面板的對手圖同一份；動畫關著或沒有圖回 null，那隻怪就畫方塊小人

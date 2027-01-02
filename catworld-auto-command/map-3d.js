@@ -252,5 +252,34 @@ function weatherOf(text) {
   return found;
 }
 
-globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus, weatherOf };
+// 第一人稱站進去會換成室內的格子：室內種類 → 繪製層（map-3d-render.js）的家具表；標記字（驛 藥 當 武 商 錢 客 廟 賭 鑑 防 書，客＝客店）是那間店，
+// 'roadside-inn'（客店）、'guest-room'（客房）是房間標題記下來的。溫泉與木桶浴池的格子不算（它們有自己的池子）；標題優先於標記字
+const INTERIOR_MARKS = new Set([...'驛藥當武商錢客廟賭鑑防書']);
+const TITLE_INTERIORS = new Set(['roadside-inn', 'guest-room']);
+// titled＝{ 房間鍵: 'roadside-inn' | 'guest-room' }、springKeys＝溫泉與木桶浴池的房間鍵；回 { 房間鍵: 室內種類 }
+function interiorsOf(rooms, titled = {}, springKeys = []) {
+  const pools = new Set(springKeys);
+  const result = {};
+  for (const room of rooms) {
+    if (pools.has(room.key)) continue;
+    const title = Object.hasOwn(titled, room.key) ? titled[room.key] : '';
+    const kind = TITLE_INTERIORS.has(title) ? title : INTERIOR_MARKS.has(room.mark) ? room.mark : '';
+    if (kind) result[room.key] = kind;
+  }
+  return result;
+}
+// 你站的格子的室內種類：只有第一人稱才有（俯視還是小房子），沒有是空字串
+function inInterior(scene, mode) {
+  return mode === 'first' && scene?.self && Object.hasOwn(scene.interiors ?? {}, scene.self) ? scene.interiors[scene.self] : '';
+}
+// 站在室內只看得到同一格的人：怪與玩家的各欄位只留自己這一格，其他欄位照舊（回新物件，不改原本的）
+function hereOnly(scene) {
+  const out = { ...scene };
+  for (const field of ['mobs', 'mobArt', 'mobStates', 'players', 'playerArt']) {
+    if (scene[field]) out[field] = Object.hasOwn(scene[field], scene.self) ? { [scene.self]: scene[field][scene.self] } : {};
+  }
+  return out;
+}
+
+globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus, weatherOf, interiorsOf, inInterior, hereOnly };
 })();

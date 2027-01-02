@@ -1950,6 +1950,80 @@ ui('tub: the room where the 天福樓 title was printed is in scene.tubs (not sp
   } finally { page.close(); }
 });
 
+// ---------- 店裡的室內（有標記的格子、客店、客房） ----------
+const interiorsOf = page => JSON.parse(JSON.stringify(lastScene(page).interiors));
+
+ui('interior: marked rooms get their shop kind; the 客房 / 客店 title records the room (only exactly those), upstairs or other titles and a title that changed before the wait record nothing', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    assert.deepEqual(interiorsOf(page), { 't/b': '客' }, 'the marked room only');
+    titleView(page, '客房二樓');
+    await sleep(900);
+    titleView(page, '客店二樓');
+    await sleep(900);
+    titleView(page, '窩夫樓二樓');
+    await sleep(900);
+    assert.deepEqual(interiorsOf(page), { 't/b': '客' }, 'upstairs and other titles add nothing');
+    titleView(page, '客房');
+    assert.ok(await waitFor(() => interiorsOf(page)['t/a'], 3000), 'the room you stand in');
+    assert.deepEqual(interiorsOf(page), { 't/a': 'guest-room', 't/b': '客' });
+    located(page, 'c');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/c'));
+    titleView(page, '客店');
+    assert.ok(await waitFor(() => interiorsOf(page)['t/c'], 3000));
+    assert.deepEqual(interiorsOf(page), { 't/a': 'guest-room', 't/b': '客', 't/c': 'roadside-inn' });
+    located(page, 'b');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/b'));
+    titleView(page, '客房');
+    await sleep(100);
+    titleView(page, '天福樓二樓');
+    await sleep(900);
+    assert.equal(interiorsOf(page)['t/b'], '客', 'the title changed before the wait ended: the mark stays');
+    assert.equal(interiorsOf(page)['t/a'], 'guest-room', 'still there after you left');
+  } finally { page.close(); }
+});
+
+ui('interior: a hot spring or tub room keeps its pool even with a 客房 / 客店 title', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    titleView(page, '客房');
+    assert.ok(await waitFor(() => interiorsOf(page)['t/a'], 3000));
+    titleView(page, '窩夫樓');
+    assert.ok(await waitFor(() => springsOf(page).length === 1, 3000));
+    assert.equal(interiorsOf(page)['t/a'], undefined, 'the spring wins');
+    located(page, 'c');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/c'));
+    titleView(page, '天福樓');
+    assert.ok(await waitFor(() => tubsOf(page).length === 1, 3000));
+    titleView(page, '客店');
+    await sleep(900);
+    assert.deepEqual(tubsOf(page), ['t/c']);
+    assert.equal(interiorsOf(page)['t/c'], undefined, 'recorded as a tub first; the tub still wins when the room is also titled 客店');
+  } finally { page.close(); }
+});
+
+ui('interior: in first person in a room with an interior only that room\'s players reach the renderer (mobs are only ever your room\'s); overhead and plain rooms get everyone', async () => {
+  const page = await boot();
+  try {
+    await ready(page, 'b');
+    gmcp(page, 'map.sync', { name: 't', players: { a: ['p1'], b: ['p3'], c: ['p4'] } });
+    roomView(page, 'east', ['野狼(wolf)']);
+    assert.ok(await waitFor(() => Object.keys(lastScene(page).players).length === 3 && lastScene(page).mobs['t/b']));
+    modeButton(page).click();
+    assert.ok(await waitFor(() => fake(page).modes.at(-1) === 'first' && Object.keys(lastScene(page).players).length === 1));
+    assert.deepEqual(Object.keys(lastScene(page).players), ['t/b'], 'first person in the 客 room: only this room');
+    assert.deepEqual(lastScene(page).mobs['t/b'], ['野狼(wolf)'], 'your own room\'s mob stays');
+    located(page, 'a');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/a' && Object.keys(lastScene(page).players).length === 3), 'a room without an interior: everyone');
+    located(page, 'b');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/b' && Object.keys(lastScene(page).players).length === 1));
+    modeButton(page).click();
+    assert.ok(await waitFor(() => fake(page).modes.at(-1) === 'over' && Object.keys(lastScene(page).players).length === 3), 'overhead: everyone again');
+  } finally { page.close(); }
+});
+
 // ---------- 其他玩家的立牌（設定頁「玩家外觀」清單＋角色動畫的圖） ----------
 const PLAYER_ART_ASSETS = ['characters', 'nearby-players', 'player-fenrir-practice', 'player-bamboo'];
 const playerArtOf = (page, key = 't/a') => { const art = lastScene(page).playerArt?.[key]; return art ? JSON.parse(JSON.stringify(art)) : null; };

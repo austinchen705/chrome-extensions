@@ -10,6 +10,7 @@
 // hit() 收到傷害事件：打出去的對手閃白、頭上跳黃色數字，被打的畫面下方跳紅色數字、第一人稱畫面晃一下。special() 收到放特攻：正在打的那隻身上播約半秒的刀光與光爆（俯視與第一人稱）。loot() 收到撿屍：搜到的東西名字（錢是金色、其他白色）從倒下那隻（index 是 -1 就在自己腳邊）身上往上飄，跟傷害數字同一種字與動作。這些全部只在動態效果開著時播。
 // 血條：正在打的那隻怪（setMobHealth）頭上一條，自己的氣（selfHealth，每一幀與每半秒讀一次）俯視只在打鬥中畫在頭上、第一人稱是畫面下方正中間一條 HTML；減少時被扣掉的那段淡色留著慢慢縮（動態效果關掉直接跳）。
 // 最多每秒 30 張；動態效果（樹搖、雲飄、打鬥動作）關掉、而且沒有移動或轉向動畫、視角沒變時不排下一張；視窗關著（setVisible(false)）一張都不畫。
+// 室內（scene.interiors＝房間鍵 → 種類，見 CatworldMap3d.interiorsOf）：第一人稱站在那格時畫那間店（或客店、客房）的室內（FURNITURE 表，第一次站進去才蓋）；站在裡面時範圍內別格的房子、招牌、樹、石頭與雨雪不畫，俯視照舊。
 (() => {
 if (globalThis.CatworldMap3dRender) return;
 
@@ -37,6 +38,9 @@ const FLOOR = 0.16; // 房間地板的頂面高度
 const WATER_TOP = FLOOR + 0.04; // 溫泉水面的高度
 const SOAK_SINK = 0.16; // 泡在溫泉裡：一般的立牌與第一人稱那一組往下沉這麼多（露出胸口以上）
 const SOAK_BATH = 0.05; // 泡湯圖自己畫了水面，只放低一點浮在池面上
+const INTERIOR_HALF = 2.6; // 室內的半邊長（四面牆在 ±2.6）
+const INTERIOR_CLEAR = 3.1; // 站在室內時，離那格這麼近（每軸）的樹與石頭不畫
+const INTERIOR_HIDE = 3.5; // 站在室內時，離那格這麼近的別格房子與招牌不畫
 const POOL_RADIUS = 1.7; // 第一人稱的大池子：圈住同格站位最遠的那一排（約 1.35）
 const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 const yawOf = dir => Math.atan2(-DIRS[dir][0], -DIRS[dir][1]);
@@ -61,6 +65,324 @@ const TEXTURES = {
   bark: [[104, 74, 46], 16, g => { g.fillStyle = '#4a321d'; for (let x = 1; x < 16; x += 4) g.fillRect(x, 0, 1, 16); }],
   leaves: [[64, 146, 62], 40, (g, px, rnd) => { for (let i = 0; i < 30; i += 1) px(rnd() * 16 | 0, rnd() * 16 | 0, rnd() < 0.5 ? '#8fcf6a' : '#2f6a33'); }],
   plaster: [[236, 226, 204], 9, (g, px, rnd) => { for (let i = 0; i < 8; i += 1) px(rnd() * 16 | 0, rnd() * 16 | 0, '#cfc2a2'); }],
+};
+
+// 每種室內的家具（第一人稱站在那格才顯示）：種類 → (kit) => 擺家具。種類是標記字（驛 藥 當 武 商 錢 客 廟 賭 鑑 防 書，客＝客店）或 'roadside-inn'（客店）、'guest-room'（客房）；
+// kit 由 create 裡的 interiorKit 給：big(寬, 高, 深, 材質或顏色, 離格子中心的 x, 離地板的高, 離格子中心的 z)、em(色, 發光色)＝自發光材質、glassMat、wood、dark、sign(字, 色, 大小, x, y, z)、
+// lamp(x, z, 高, 色, 發光色)＝吊著的燈籠、shell({ wall, ceil, floor, ... })＝共用的房間殼（地板、四面牆、樑柱、天花板）、S＝房間的半邊長；座標都是相對格子中心，房間殼在 ±S
+const FURNITURE = {
+  '驛'({ big, dark, wood, sign, lamp, shell, S }) {
+    shell({ wall: '#d8c49a', ceil: '#7a5a3a', floor: '#a8946a', beam: '#6a4a2a' });
+    big(1.8, 0.02, 1.4, '#d9b44a', -0.6, 0.0, 1.9); big(1.4, 0.02, 1.0, '#c9a43a', 1.0, 0.0, 0.4); // 地上的乾草
+    // 公告板
+    big(2.0, 1.05, 0.06, dark, 0, 0.4, -S + 0.08); big(1.86, 0.91, 0.02, '#c9a36a', 0, 0.47, -S + 0.12);
+    [[-0.7, 0.9, '#f4efe4'], [-0.3, 0.55, '#f4efe4'], [0.15, 0.85, '#efe0b8'], [0.6, 0.6, '#f4efe4'], [0.0, 0.5, '#f4efe4'], [-0.65, 0.5, '#efe0b8'], [0.7, 0.95, '#efe0b8']].forEach(([x, y, c]) => { big(0.3, 0.38, 0.01, c, x, y, -S + 0.14); big(0.04, 0.04, 0.012, '#c0392b', x, y + 0.27, -S + 0.145); });
+    sign('驛', '#ffd27a', 0.55, 0, 1.22, -S + 0.14);
+    // 馬鞍架（北）：兩根柱子一根橫桿，上面的馬鞍
+    for (const [cx, cz] of [[-1.6, -2.1], [-0.5, -2.15]]) {
+      big(0.06, 0.85, 0.06, dark, cx - 0.4, 0, cz); big(0.06, 0.85, 0.06, dark, cx + 0.4, 0, cz); big(0.9, 0.05, 0.08, dark, cx, 0.8, cz);
+      big(0.55, 0.08, 0.26, '#7a4a2a', cx, 0.85, cz); big(0.14, 0.1, 0.2, '#5a3218', cx + 0.2, 0.93, cz); big(0.14, 0.08, 0.2, '#5a3218', cx - 0.2, 0.93, cz); big(0.52, 0.02, 0.22, '#a83a2a', cx, 0.93, cz);
+      big(0.04, 0.3, 0.04, '#3a2a20', cx, 0.5, cz + 0.15);
+    }
+    // 乾草堆（東北）
+    for (const [x, y, z] of [[1.75, 0, -2.0], [2.15, 0, -2.0], [1.75, 0, -1.55], [1.95, 0.38, -1.85], [2.2, 0, -1.55]]) { big(0.6, 0.38, 0.42, '#d9b44a', x, y, z); big(0.62, 0.04, 0.44, '#a88a2a', x, y + 0.12, z); big(0.62, 0.04, 0.44, '#a88a2a', x, y + 0.26, z); }
+    // 馬槽（西）：深色木槽、水面、草料
+    big(0.5, 0.34, 2.0, dark, -2.15, 0, 0.5); big(0.4, 0.02, 1.9, '#4a7fb0', -2.15, 0.33, 0.5); big(0.3, 0.08, 0.5, '#d9b44a', -2.15, 0.33, -0.1);
+    for (const z of [-0.5, 1.5]) big(0.08, 0.5, 0.08, dark, -2.15, 0, z);
+    big(0.08, 0.06, 2.2, dark, -1.8, 0.5, 0.5);
+    // 驛卒的桌子（東）：信件、印章、墨
+    big(0.55, 0.05, 1.3, wood, 2.05, 0.6, 0.7); for (const z of [0.15, 1.25]) big(0.06, 0.6, 0.06, dark, 2.05, 0, z);
+    big(0.3, 0.02, 0.22, '#f4efe4', 2.05, 0.65, 0.45); big(0.3, 0.02, 0.22, '#efe0b8', 2.05, 0.67, 0.5); big(0.08, 0.08, 0.08, '#c0392b', 2.0, 0.65, 0.95); big(0.08, 0.06, 0.08, '#2a2a30', 2.1, 0.65, 1.1);
+    // 包裹與信筒（南）
+    for (const [x, z, s] of [[-1.7, 2.0, 0.5], [-1.1, 2.1, 0.4], [1.5, 2.0, 0.55]]) { big(s, s * 0.8, s, '#b08a58', x, 0, z); big(s + 0.02, 0.04, 0.06, '#7a4a2a', x, s * 0.4, z); big(0.06, s * 0.8 + 0.02, s + 0.02, '#7a4a2a', x, 0, z); }
+    big(0.18, 0.5, 0.18, '#9a2a24', 0.9, 0, 2.2); big(0.2, 0.05, 0.2, '#ffd27a', 0.9, 0.5, 2.2);
+    for (const dx of [-1.6, 1.6]) lamp(dx, 1.0, 1.1, '#ffd27a', '#c98a1e');
+    lamp(0, -1.0, 1.15, '#ffd27a', '#c98a1e');
+  },
+  '藥'({ big, dark, wood, sign, lamp, shell, S }) {
+    shell({ wall: '#cfe3c6', ceil: '#6a5238', floor: '#b8a47a', beam: '#6a4a2a' });
+    // 百子櫃：滿牆的小抽屜
+    big(3.9, 1.4, 0.22, dark, 0, 0.05, -S + 0.17);
+    for (let r = 0; r < 6; r += 1) for (let c = 0; c < 11; c += 1) {
+      const x = -1.7 + c * 0.34, y = 0.1 + r * 0.22;
+      big(0.3, 0.18, 0.03, (r + c) % 2 ? '#b98a56' : '#a87848', x, y, -S + 0.3); big(0.05, 0.04, 0.02, c % 3 ? '#e8c04a' : '#efe9da', x, y + 0.08, -S + 0.32);
+    }
+    sign('藥', '#9fe29f', 0.45, 0, 1.2, -S + 0.4);
+    // 櫃台、天平、藥臼
+    big(3.0, 0.52, 0.5, dark, 0, 0, -1.55); big(3.1, 0.05, 0.56, wood, 0, 0.52, -1.55);
+    big(0.04, 0.4, 0.04, dark, -0.6, 0.57, -1.55); big(0.6, 0.025, 0.025, '#c9a33c', -0.6, 0.93, -1.55);
+    for (const x of [-0.88, -0.32]) { big(0.01, 0.16, 0.01, '#3a2a20', x, 0.78, -1.55); big(0.16, 0.02, 0.16, '#c9a33c', x, 0.76, -1.55); }
+    big(0.12, 0.1, 0.12, '#8a8a90', 0.5, 0.57, -1.55); big(0.03, 0.16, 0.03, '#d9cdb4', 0.52, 0.6, -1.55);
+    [[1.0, '#efe9da'], [1.2, '#a0623a'], [1.4, '#5f9e6a']].forEach(([x, c]) => { big(0.14, 0.18, 0.14, c, x, 0.57, -1.55); big(0.1, 0.03, 0.1, '#3a2a20', x, 0.75, -1.55); });
+    big(0.26, 0.02, 0.2, '#f4efe4', -1.2, 0.57, -1.55);
+    // 兩側牆：三層架子擺藥罐
+    for (const side of [-1, 1]) {
+      const x = side * (S - 0.2);
+      [0.4, 0.85, 1.3].forEach((y, i) => {
+        big(0.3, 0.04, 2.2, wood, x, y, 0.3);
+        for (let j = 0; j < 7; j += 1) { const c = ['#efe9da', '#a0623a', '#5f9e6a', '#c8a45a'][(i + j) % 4]; const hh = 0.18 + (j % 2) * 0.06; big(0.17, hh, 0.17, c, x, y + 0.04, -0.65 + j * 0.32); big(0.13, 0.03, 0.13, '#3a2a20', x, y + 0.04 + hh, -0.65 + j * 0.32); }
+      });
+      for (const z of [-0.8, 1.4]) big(0.06, 1.4, 0.06, dark, x, 0, z);
+    }
+    // 屋樑下吊的藥草
+    for (const [x, z] of [[-1.6, 0], [1.6, 0], [-1.6, 1.7], [1.6, 1.7]]) for (let i = 0; i < 3; i += 1) { big(0.01, 0.25, 0.01, '#3a2a20', x + i * 0.12 - 0.12, 1.17, z); big(0.08, 0.22, 0.08, ['#6fbf73', '#8a7a3a', '#5f9e6a'][i], x + i * 0.12 - 0.12, 0.95, z); }
+    big(0.7, 0.3, 0.4, '#a0623a', 1.5, 0, 1.9); big(0.5, 0.2, 0.3, '#b98a56', 1.5, 0.3, 1.9);
+    lamp(-1.2, -0.9, 1.15, '#fff1b0', '#c9a23a'); lamp(1.2, -0.9, 1.15, '#fff1b0', '#c9a23a');
+  },
+  '當'({ big, dark, wood, sign, lamp, shell, S }) {
+    shell({ wall: '#b9b9c6', wallTex: 'stone', ceil: '#4a3f38', floor: '#8a8a90', floorTex: 'stone', h: 1.6, beam: '#3a2a20' });
+    // 高櫃台加鐵欄杆：中間留一個小窗口
+    big(3.6, 0.62, 0.4, dark, 0, 0, -1.7); big(3.7, 0.06, 0.46, wood, 0, 0.62, -1.7);
+    for (let i = 0; i < 15; i += 1) { const x = -1.68 + i * 0.24; if (Math.abs(x) < 0.4) continue; big(0.035, 0.9, 0.035, '#2a2a30', x, 0.68, -1.7); }
+    big(3.7, 0.05, 0.05, '#2a2a30', 0, 1.56, -1.7); big(0.9, 0.05, 0.05, '#2a2a30', 0, 0.98, -1.7);
+    big(0.4, 0.02, 0.3, '#e8d6b0', 0.0, 0.68, -1.6); big(0.06, 0.05, 0.06, '#7a1f1f', -0.2, 0.68, -1.6); big(0.04, 0.06, 0.04, '#e8c04a', 0.25, 0.68, -1.6);
+    // 後牆架子：各種典當品
+    [0.6, 1.0, 1.4].forEach((y, i) => {
+      big(3.4, 0.04, 0.3, wood, 0, y, -S + 0.2);
+      [-1.5, -0.9, -0.3, 0.3, 0.9, 1.5].forEach((x, j) => {
+        const kind = (i + j) % 4;
+        if (kind === 0) { big(0.2, 0.26, 0.2, '#4f9a94', x, y + 0.04, -S + 0.2); big(0.1, 0.06, 0.1, '#4f9a94', x, y + 0.3, -S + 0.2); }
+        else if (kind === 1) { big(0.3, 0.16, 0.22, '#7a4a2a', x, y + 0.04, -S + 0.2); big(0.3, 0.03, 0.22, '#e8c04a', x, y + 0.14, -S + 0.2); }
+        else if (kind === 2) { big(0.05, 0.3, 0.05, '#c9c9d2', x, y + 0.04, -S + 0.2); big(0.16, 0.04, 0.05, '#e8c04a', x, y + 0.08, -S + 0.2); }
+        else { big(0.14, 0.14, 0.14, '#6fbf73', x, y + 0.04, -S + 0.2); big(0.1, 0.1, 0.1, '#efe9da', x + 0.14, y + 0.04, -S + 0.2); }
+      });
+    });
+    sign('當', '#ffd27a', 0.5, 1.5, 0.3, -S + 0.2);
+    // 保險箱（東）、木箱
+    big(0.7, 0.5, 0.5, '#2a2a30', 1.9, 0, 1.7); big(0.72, 0.06, 0.52, '#e8c04a', 1.9, 0.22, 1.7); big(0.1, 0.12, 0.02, '#e8c04a', 1.9, 0.3, 1.43); big(0.7, 0.05, 0.5, '#3a3a40', 1.9, 0.5, 1.7);
+    big(0.6, 0.45, 0.45, '#2a2a30', 1.9, 0, 0.9); big(0.62, 0.06, 0.47, '#e8c04a', 1.9, 0.2, 0.9);
+    big(0.5, 0.4, 0.4, '#7a4a2a', -1.9, 0, 1.8); big(0.44, 0.3, 0.36, '#8a5a34', -1.9, 0.4, 1.8); big(0.36, 0.4, 0.4, '#b08a58', -1.9, 0, 1.1);
+    lamp(-1.0, -0.6, 1.25, '#ff9a3a', '#b85a10'); lamp(1.0, -0.6, 1.25, '#ff9a3a', '#b85a10');
+  },
+  '武'({ big, dark, sign, lamp, shell, S }) {
+    shell({ wall: '#f0e2c4', ceil: '#7a3a30', floor: '#a8906a', beam: '#6a2a24', h: 1.55 });
+    const red = '#9a2a24';
+    big(3.6, 0.02, 3.6, '#d8c28e', 0, 0, 0); big(3.6, 0.03, 0.1, red, 0, 0, 1.85); big(3.6, 0.03, 0.1, red, 0, 0, -1.85); big(0.1, 0.03, 3.6, red, -1.85, 0, 0); big(0.1, 0.03, 3.6, red, 1.85, 0, 0); // 練功墊與紅邊
+    for (const [x, z] of [[-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9]]) { big(0.24, 1.5, 0.24, red, x, 0, z); big(0.3, 0.08, 0.3, '#e8c04a', x, 1.42, z); big(0.3, 0.06, 0.3, '#e8c04a', x, 0, z); }
+    // 木人樁
+    for (const x of [-1.0, 1.0]) {
+      big(0.34, 0.9, 0.34, '#b07a48', x, 0, -1.9); big(0.3, 0.3, 0.3, '#c08a58', x, 0.9, -1.9); big(0.5, 0.06, 0.1, '#8a5a34', x, 0.55, -1.7);
+      big(0.09, 0.09, 0.4, '#8a5a34', x - 0.22, 0.6, -1.75); big(0.09, 0.09, 0.4, '#8a5a34', x + 0.22, 0.4, -1.75); big(0.36, 0.1, 0.36, '#6a4a2a', x, 0, -1.9);
+    }
+    big(0.5, 0.42, 0.5, '#9a2a24', 0, 0, -2.0); big(0.54, 0.05, 0.54, '#e8c04a', 0, 0.37, -2.0); big(0.54, 0.05, 0.54, '#e8c04a', 0, 0.1, -2.0); big(0.44, 0.04, 0.44, '#efe0b8', 0, 0.42, -2.0);
+    big(1.6, 0.6, 0.02, '#b8322a', 0, 0.85, -S + 0.09); sign('武', '#ffd27a', 0.6, 0, 1.15, -S + 0.14);
+    // 兵器架（西：長槍棍棒，東：刀劍）
+    for (const side of [-1, 1]) {
+      const x = side * (S - 0.25);
+      big(0.14, 0.12, 2.2, dark, x, 0.3, 0.1); big(0.14, 0.08, 2.2, dark, x, 0.9, 0.1); for (const z of [-0.95, 1.15]) big(0.1, 1.0, 0.08, dark, x, 0, z);
+      for (let i = 0; i < 6; i += 1) {
+        const z = -0.7 + i * 0.36;
+        if (side < 0) { big(0.04, 1.35, 0.04, i % 2 ? '#b07a48' : '#8a5a34', x + 0.04, 0.1, z); if (i % 2 === 0) big(0.05, 0.16, 0.05, '#c9c9d2', x + 0.04, 1.4, z); }
+        else { big(0.04, 0.72, 0.09, '#d4d4dc', x - 0.04, 0.35, z); big(0.05, 0.2, 0.05, '#3a2a20', x - 0.04, 0.15, z); big(0.05, 0.05, 0.16, '#e8c04a', x - 0.04, 0.3, z); }
+      }
+    }
+    big(0.4, 0.6, 0.4, '#e8d6b0', 1.9, 0, 1.3); big(0.4, 0.6, 0.4, '#e8d6b0', 1.9, 0, 0.8); lamp(-1.2, -0.3, 1.2); lamp(1.2, -0.3, 1.2);
+  },
+  '商'({ big, dark, wood, sign, lamp, shell, S }) {
+    shell({ wall: '#f0e4c8', ceil: '#8a6a4a', floor: '#c4ab88', beam: '#8a5a34' });
+    // 紅白條紋遮棚（北）
+    for (let i = 0; i < 16; i += 1) big(0.25, 0.03, 0.9, i % 2 ? '#f4efe4' : '#c0392b', -1.9 + i * 0.25, 1.33, -2.05);
+    sign('商', '#ffd27a', 0.3, 0, 1.2, -S + 0.14);
+    // 布匹架：彩色的布捲
+    big(3.6, 0.04, 0.4, wood, 0, 0.5, -S + 0.25); big(3.6, 0.04, 0.4, wood, 0, 0.85, -S + 0.25); for (const x of [-1.8, 0, 1.8]) big(0.06, 0.9, 0.06, dark, x, 0, -S + 0.25);
+    ['#c0392b', '#2e6bb5', '#e8c04a', '#5f9e6a', '#8a5cc4', '#e87aa0', '#f4efe4', '#2e9aa5', '#c0392b', '#e8c04a', '#2e6bb5', '#5f9e6a'].forEach((c, i) => { big(0.24, 0.24, 0.34, c, -1.65 + (i % 6) * 0.66, i < 6 ? 0.54 : 0.89, -S + 0.25); });
+    // 櫃台加算盤
+    big(2.4, 0.5, 0.45, dark, 0.2, 0, -1.55); big(2.5, 0.05, 0.5, wood, 0.2, 0.5, -1.55);
+    big(0.34, 0.03, 0.16, '#5a3218', 0.6, 0.55, -1.55); for (let r = 0; r < 3; r += 1) for (let c = 0; c < 6; c += 1) big(0.03, 0.04, 0.03, c % 2 ? '#e8c04a' : '#c0392b', 0.47 + c * 0.05, 0.58, -1.6 + r * 0.05);
+    big(0.3, 0.02, 0.22, '#f4efe4', -0.3, 0.55, -1.55); big(0.12, 0.12, 0.12, '#a0623a', -0.8, 0.55, -1.55);
+    // 兩側牆貨架與木箱
+    for (const side of [-1, 1]) {
+      const x = side * (S - 0.22);
+      [0.35, 0.8, 1.25].forEach((y, i) => { big(0.34, 0.04, 2.4, wood, x, y, 0.3); for (let j = 0; j < 6; j += 1) { const c = ['#b08a58', '#efe9da', '#a0623a', '#5f9e6a', '#c0392b'][(i + j + (side > 0 ? 2 : 0)) % 5]; big(0.22, 0.2 + (j % 3) * 0.04, 0.26, c, x, y + 0.04, -0.75 + j * 0.42); } });
+      for (const z of [-0.95, 1.55]) big(0.06, 1.4, 0.06, dark, x, 0, z);
+    }
+    for (const [x, z, y] of [[-1.6, 1.9, 0], [-1.05, 1.9, 0], [-1.3, 1.9, 0.42], [1.6, 2.0, 0]]) big(0.5, 0.42, 0.5, '#b08a58', x, y, z);
+    big(0.5, 0.42, 0.5, '#8a5a34', 1.5, 0, 1.2);
+    lamp(-1.2, 0.4, 1.15, '#ffd27a', '#c98a1e'); lamp(1.2, 0.4, 1.15, '#ffd27a', '#c98a1e');
+  },
+  '錢'({ big, em, dark, wood, sign, lamp, shell, S }) {
+    shell({ wall: '#efe3b8', ceil: '#8a6a2a', floor: '#d8ccaa', floorTex: 'stone', h: 1.6, beam: '#6a4a18' });
+    const gold = em('#e8c04a', '#6a4a08');
+    // 大銅錢
+    big(1.0, 1.0, 0.05, gold, 0, 0.4, -S + 0.08); big(0.32, 0.32, 0.06, '#3a2a18', 0, 0.74, -S + 0.1);
+    sign('錢', '#ffe58a', 0.5, 0, 1.3, -S + 0.14);
+    // 金色櫃台加金色欄杆與小窗
+    big(3.6, 0.6, 0.4, '#c9a33c', 0, 0, -1.6); big(3.7, 0.06, 0.46, '#e8c04a', 0, 0.6, -1.6);
+    for (let i = 0; i < 15; i += 1) { const x = -1.68 + i * 0.24; if (Math.abs(x) < 0.4) continue; big(0.035, 0.85, 0.035, '#e8c04a', x, 0.66, -1.6); }
+    big(3.7, 0.05, 0.05, '#e8c04a', 0, 1.51, -1.6);
+    // 櫃台上的銅錢堆與元寶
+    [[-1.3, 5], [-1.15, 3], [-1.0, 4], [-0.85, 6], [1.0, 4], [1.15, 7], [1.3, 3]].forEach(([x, n]) => { for (let i = 0; i < n; i += 1) big(0.13, 0.03, 0.13, i % 2 ? '#e8c04a' : '#d9b13a', x, 0.66 + i * 0.03, -1.5); });
+    for (const x of [-0.7, 0.7]) { big(0.2, 0.07, 0.12, gold, x, 0.66, -1.5); big(0.13, 0.06, 0.1, gold, x, 0.73, -1.5); }
+    // 帳房桌（東）：帳本、算盤、墨
+    big(0.7, 0.05, 1.3, wood, 2.0, 0.65, 0.7); for (const z of [0.15, 1.25]) big(0.06, 0.65, 0.06, dark, 2.0, 0, z);
+    big(0.3, 0.02, 0.4, '#f4efe4', 2.0, 0.7, 0.5); big(0.02, 0.025, 0.4, '#7a1f1f', 2.0, 0.7, 0.5); big(0.3, 0.03, 0.16, '#5a3218', 1.85, 0.7, 1.05); big(0.08, 0.06, 0.08, '#2a2a30', 2.1, 0.7, 1.0);
+    // 保險箱（西）：三個疊起來
+    [[-2.0, 0, 0.8, 0.7], [-2.0, 0, 1.6, 0.7], [-2.0, 0.5, 1.6, 0.6]].forEach(([x, y, z, s]) => { big(0.6, 0.5, s, '#2a2a30', x, y, z); big(0.62, 0.06, s + 0.02, '#e8c04a', x, y + 0.2, z); big(0.1, 0.12, 0.02, '#e8c04a', x + 0.3, y + 0.2, z); });
+    // 地上的木箱與一袋袋銀子
+    big(0.45, 0.32, 0.45, '#8a5a34', 0.6, 0, 2.1); for (const [x, z] of [[1.3, 2.0], [1.7, 1.9], [1.5, 2.25]]) { big(0.28, 0.3, 0.28, '#efe9da', x, 0, z); big(0.14, 0.06, 0.14, '#7a5a3a', x, 0.3, z); }
+    lamp(-1.0, -0.5, 1.2, '#ffd27a', '#c98a1e'); lamp(1.0, -0.5, 1.2, '#ffd27a', '#c98a1e');
+  },
+  '廟'({ big, em, sign, lamp, shell, S }) {
+    shell({ wall: '#f3dcc0', ceil: '#8a2a20', floor: '#cfc6b0', floorTex: 'stone', h: 1.8, beam: '#c9a33c' });
+    const red = '#9a2a24', gold = em('#e8c04a', '#7a5a10');
+    for (const [x, z] of [[-1.8, -1.0], [1.8, -1.0], [-1.8, 1.4], [1.8, 1.4]]) { big(0.26, 1.8, 0.26, red, x, 0, z); big(0.34, 0.08, 0.34, '#e8c04a', x, 1.7, z); big(0.34, 0.08, 0.34, '#d8d0c0', x, 0, z); }
+    // 佛龕：石台、蓮花座、金色坐佛
+    big(2.6, 0.3, 0.6, '#d8d0c0', 0, 0, -2.25); big(2.0, 0.08, 0.5, '#b8322a', 0, 0.3, -2.25);
+    big(0.9, 0.12, 0.5, '#e87aa0', 0, 0.38, -2.3); big(0.7, 0.1, 0.42, '#f0a0c0', 0, 0.5, -2.3);
+    big(0.7, 0.5, 0.36, gold, 0, 0.6, -2.35); big(0.22, 0.4, 0.2, gold, -0.42, 0.62, -2.3); big(0.22, 0.4, 0.2, gold, 0.42, 0.62, -2.3); big(0.5, 0.1, 0.26, gold, 0, 0.6, -2.18);
+    big(0.36, 0.36, 0.3, gold, 0, 1.1, -2.35); big(0.14, 0.12, 0.14, gold, 0, 1.46, -2.35); big(0.05, 0.04, 0.02, '#3a2a18', -0.08, 1.27, -2.19); big(0.05, 0.04, 0.02, '#3a2a18', 0.08, 1.27, -2.19);
+    big(1.5, 1.2, 0.04, '#b8322a', 0, 0.3, -S + 0.08); big(1.3, 1.0, 0.02, '#8a1f1f', 0, 0.4, -S + 0.11);
+    sign('佛', '#ffe58a', 0.4, 1.0, 1.0, -S + 0.14); sign('廟', '#ffe58a', 0.4, -1.0, 1.0, -S + 0.14);
+    // 供桌：紅布、香爐、兩根蠟燭、供果
+    big(2.0, 0.42, 0.34, red, 0, 0, -1.85); big(2.1, 0.05, 0.4, '#e8c04a', 0, 0.42, -1.85);
+    big(0.3, 0.2, 0.26, '#7a5a2a', 0, 0.47, -1.85); big(0.32, 0.04, 0.28, '#5a3a10', 0, 0.67, -1.85); for (const dx of [-0.08, 0, 0.08]) big(0.012, 0.22, 0.012, '#b8322a', dx, 0.67, -1.85);
+    for (const dx of [-0.7, 0.7]) { big(0.08, 0.2, 0.08, '#f4efe4', dx, 0.47, -1.85); big(0.05, 0.07, 0.05, em('#ffd27a', '#ff9a1e'), dx, 0.67, -1.85); }
+    for (const dx of [-0.4, 0.4]) { big(0.12, 0.09, 0.12, '#e87a3a', dx, 0.47, -1.85); big(0.1, 0.08, 0.1, '#c0392b', dx + 0.13, 0.47, -1.85); }
+    // 蒲團
+    for (const dx of [-0.55, 0.55]) { big(0.5, 0.1, 0.5, '#e8c04a', dx, 0, -1.45); big(0.42, 0.04, 0.42, '#c0392b', dx, 0.1, -1.45); }
+    // 兩側：大燭台與掛著的燈籠
+    for (const dx of [-2.1, 2.1]) { big(0.3, 0.7, 0.3, '#7a5a2a', dx, 0, -1.9); big(0.22, 0.1, 0.22, gold, dx, 0.7, -1.9); big(0.07, 0.25, 0.07, '#f4efe4', dx, 0.8, -1.9); big(0.05, 0.07, 0.05, em('#ffd27a', '#ff9a1e'), dx, 1.05, -1.9); }
+    for (const dx of [-1.6, -0.55, 0.55, 1.6]) lamp(dx, -0.9, 1.35, '#e0392b', '#a0180c');
+    for (const dx of [-1.6, 1.6]) lamp(dx, 0.3, 1.35, '#ffd27a', '#c98a1e');
+  },
+  '賭'({ big, dark, sign, lamp, shell, S }) {
+    shell({ wall: '#7a2a2a', ceil: '#2a1e1e', floor: '#6a4a40', h: 1.5, beam: '#3a1a18' });
+    const felt = '#2f6b4a';
+    const table = (x, z) => {
+      big(1.1, 0.07, 0.8, felt, x, 0.5, z); big(1.16, 0.05, 0.86, dark, x, 0.45, z); for (const lx of [-0.5, 0.5]) for (const lz of [-0.35, 0.35]) big(0.08, 0.45, 0.08, dark, x + lx, 0, z + lz);
+      big(0.09, 0.09, 0.09, '#f4efe4', x - 0.15, 0.57, z); big(0.09, 0.09, 0.09, '#f4efe4', x + 0.02, 0.57, z + 0.1); big(0.09, 0.09, 0.09, '#f4efe4', x + 0.2, 0.57, z - 0.08);
+      for (const [dx, dz] of [[-0.15, 0], [0.02, 0.1], [0.2, -0.08]]) big(0.025, 0.025, 0.01, '#2a2a30', x + dx, 0.62, z + dz + 0.05);
+      for (let i = 0; i < 4; i += 1) big(0.13, 0.025, 0.13, i % 2 ? '#e8c04a' : '#c0392b', x - 0.4, 0.57 + i * 0.025, z + 0.2);
+      for (let i = 0; i < 3; i += 1) big(0.13, 0.025, 0.13, '#f4efe4', x + 0.38, 0.57 + i * 0.025, z - 0.2);
+      for (const [sx, sz] of [[0, -0.7], [0, 0.7], [-0.85, 0]]) big(0.26, 0.3, 0.26, '#6a3a26', x + sx, 0, z + sz);
+    };
+    table(-1.7, -1.1); table(1.7, -1.1); table(-1.7, 1.2); table(1.7, 1.2);
+    // 北牆：大骰子、金色賭字
+    big(0.9, 0.9, 0.12, '#f4efe4', 0, 0.3, -S + 0.12); for (const x of [-0.2, 0.2]) for (const y of [0.42, 0.75, 1.08]) big(0.14, 0.14, 0.02, '#2a2a30', x, y - 0.07, -S + 0.19);
+    sign('賭', '#ffd27a', 0.55, 0, 1.3, -S + 0.14);
+    // 莊家的長桌（北）
+    big(1.8, 0.5, 0.5, dark, 0, 0, -2.0); big(1.9, 0.05, 0.56, felt, 0, 0.5, -2.0); big(0.5, 0.2, 0.22, '#3a1a18', 0.6, 0.55, -2.0); for (let i = 0; i < 5; i += 1) big(0.13, 0.025, 0.13, '#e8c04a', -0.5, 0.55 + i * 0.025, -2.0);
+    // 滿滿的紅燈籠
+    for (const x of [-2.0, -1.0, 0, 1.0, 2.0]) for (const z of [-0.2, 1.7]) lamp(x, z, 1.15, '#ff3a2a', '#c0180c');
+    for (const x of [-1.2, 1.2]) lamp(x, -2.0, 1.15, '#ffd27a', '#c98a1e');
+  },
+  '鑑'({ big, em, dark, wood, glassMat, sign, lamp, shell, S }) {
+    shell({ wall: '#e4d8f4', ceil: '#4a3a6a', floor: '#6a5a80', h: 1.5, beam: '#3a2a5a' });
+    const glow = em('#c7a6ff', '#7a4ad0');
+    // 展示櫃：深色底座加玻璃罩，裡面的物品
+    const caseAt = (x, z, item) => {
+      big(0.9, 0.4, 0.7, '#3a2a5a', x, 0, z); big(0.92, 0.05, 0.72, '#5a4a7a', x, 0.4, z);
+      big(0.86, 0.5, 0.66, glassMat, x, 0.45, z); big(0.9, 0.03, 0.7, '#8a7aa8', x, 0.95, z);
+      if (item === 0) { big(0.2, 0.2, 0.2, glow, x, 0.45, z); big(0.1, 0.1, 0.1, '#ffffff', x + 0.22, 0.45, z + 0.1); }
+      else if (item === 1) { big(0.05, 0.55, 0.05, '#d4d4dc', x, 0.45, z); big(0.16, 0.05, 0.05, '#e8c04a', x, 0.55, z); }
+      else if (item === 2) { big(0.22, 0.3, 0.22, '#4f9a94', x, 0.45, z); big(0.12, 0.08, 0.12, '#4f9a94', x, 0.75, z); }
+      else { big(0.3, 0.14, 0.2, '#6fbf73', x, 0.45, z); big(0.14, 0.18, 0.14, '#e8c04a', x + 0.2, 0.45, z); }
+    };
+    caseAt(-1.5, -1.0, 0); caseAt(-1.9, 0.8, 1); caseAt(1.5, -1.0, 2); caseAt(1.9, 0.8, 3); caseAt(-1.9, 2.0, 2); caseAt(1.9, 2.0, 0);
+    // 鑑定桌：大放大鏡、水晶
+    big(2.0, 0.55, 0.6, dark, 0, 0, -1.7); big(2.1, 0.05, 0.66, '#5a4a7a', 0, 0.55, -1.7);
+    big(0.03, 0.34, 0.03, '#c9a33c', 0.0, 0.6, -1.6); big(0.03, 0.03, 0.34, '#c9a33c', 0.0, 0.92, -1.76);
+    for (const [w, d, dx, dz] of [[0.3, 0.03, 0, -1.93], [0.3, 0.03, 0, -1.59], [0.03, 0.3, -0.15, -1.76], [0.03, 0.3, 0.15, -1.76]]) big(w, 0.03, d, '#c9a33c', dx, 0.86, dz);
+    big(0.28, 0.02, 0.28, glassMat, 0, 0.87, -1.76);
+    big(0.18, 0.3, 0.18, glow, -0.7, 0.6, -1.7); big(0.24, 0.05, 0.24, '#3a2a5a', -0.7, 0.55, -1.7); big(0.2, 0.2, 0.2, '#e8d6b0', 0.7, 0.6, -1.7);
+    // 北牆架子：發光水晶
+    big(3.2, 0.04, 0.3, wood, 0, 1.0, -S + 0.2); big(3.2, 0.04, 0.3, wood, 0, 1.35, -S + 0.2);
+    [-1.3, -0.65, 0, 0.65, 1.3].forEach((x, i) => { big(0.2, 0.24 + (i % 2) * 0.08, 0.2, glow, x, 1.04, -S + 0.2); big(0.14, 0.1, 0.14, '#e4d8f4', x + 0.3, 1.39, -S + 0.2); });
+    sign('鑑', '#e0c8ff', 0.45, 1.8, 0.95, -S + 0.14);
+    lamp(-1.0, -0.7, 1.2, '#b68aff', '#6a3ad0'); lamp(1.0, -0.7, 1.2, '#b68aff', '#6a3ad0'); lamp(0, 1.0, 1.2, '#b68aff', '#6a3ad0');
+  },
+  '防'({ big, em, dark, wood, sign, lamp, shell, S }) {
+    shell({ wall: '#bdbdc6', wallTex: 'stone', ceil: '#3a3a48', floor: '#6a6a72', floorTex: 'stone', h: 1.6, beam: '#3a2a20' });
+    // 盔甲架
+    const armor = (x, z, body, trim) => {
+      big(0.08, 1.0, 0.08, dark, x, 0, z); big(0.44, 0.08, 0.3, dark, x, 0, z);
+      big(0.5, 0.5, 0.3, body, x, 0.45, z); big(0.68, 0.14, 0.3, trim, x, 0.8, z); big(0.5, 0.1, 0.32, trim, x, 0.5, z);
+      big(0.3, 0.28, 0.3, body, x, 1.0, z); big(0.34, 0.05, 0.34, trim, x, 1.28, z); big(0.04, 0.12, 0.04, '#c0392b', x, 1.33, z); big(0.2, 0.04, 0.02, '#2a2a30', x, 1.12, z + 0.16);
+      big(0.5, 0.3, 0.26, body, x, 0.15, z);
+    };
+    armor(-1.6, -2.0, '#a8a8b4', '#c9a33c'); armor(0, -2.05, '#7a8aa8', '#e8e8f0'); armor(1.6, -2.0, '#8a3a32', '#c9a33c');
+    // 盾牌掛在牆上
+    [[-1.6, '#4a6fa5'], [-0.8, '#8a3a32'], [0.8, '#4a6fa5'], [1.6, '#3a6a4a']].forEach(([x, c]) => { big(0.55, 0.65, 0.05, c, x, 0.8, -S + 0.08); big(0.4, 0.5, 0.02, '#c9a33c', x, 0.88, -S + 0.11); big(0.08, 0.42, 0.02, c, x, 0.92, -S + 0.12); big(0.3, 0.08, 0.02, c, x, 1.02, -S + 0.12); });
+    sign('防', '#dfe6ff', 0.45, 0, 1.38, -S + 0.14);
+    for (const side of [-1, 1]) {
+      const x = side * (S - 0.08);
+      [0.0, 0.9, -0.9].forEach((z, i) => { const c = ['#4a6fa5', '#8a3a32', '#3a6a4a'][i]; big(0.05, 0.6, 0.5, c, x, 0.7, z); big(0.02, 0.44, 0.36, '#c9a33c', x - side * 0.03, 0.78, z); });
+      big(0.3, 0.04, 1.6, wood, side * (S - 0.22), 1.1, 1.5); for (let i = 0; i < 4; i += 1) { big(0.2, 0.16, 0.2, '#a8a8b4', side * (S - 0.22), 1.14, 0.95 + i * 0.4); big(0.04, 0.06, 0.2, '#c0392b', side * (S - 0.22), 1.3, 0.95 + i * 0.4); }
+    }
+    // 鐵砧與鍛爐（南）
+    big(0.4, 0.4, 0.4, '#4a3a2a', 1.9, 0, 1.8); big(0.5, 0.1, 0.26, '#2a2a30', 1.9, 0.4, 1.8); big(0.2, 0.08, 0.2, '#2a2a30', 1.9, 0.5, 1.8); big(0.3, 0.05, 0.1, '#2a2a30', 1.62, 0.44, 1.8);
+    big(0.7, 0.5, 0.6, '#5a5a62', -1.9, 0, 1.9); big(0.5, 0.05, 0.4, em('#ff7a1a', '#c0400a'), -1.9, 0.5, 1.9);
+    big(0.05, 0.45, 0.05, '#7a4a2a', 1.4, 0, 1.6); big(0.22, 0.12, 0.1, '#7a7a82', 1.4, 0.45, 1.6);
+    lamp(-1.0, -0.5, 1.25, '#ff9a3a', '#b85a10'); lamp(1.0, -0.5, 1.25, '#ff9a3a', '#b85a10');
+  },
+  '書'({ big, dark, wood, sign, lamp, shell, S }) {
+    shell({ wall: '#f6efe0', ceil: '#3a4a6a', floor: '#a88e6c', h: 1.55, beam: '#4a3a2a' });
+    const bookCols = ['#3a5a9a', '#f4efe4', '#8a5a34', '#5f9e6a', '#c0392b', '#e8d6a0', '#4a6fa5'];
+    // 書架：背板、層板、一本本書；along = 'x' 沿 x 排（靠北牆），'z' 沿 z 排（靠東西牆）
+    const shelf = (cx, cz, along, len) => {
+      const n = Math.floor(len / 0.1), x = along === 'x', front = x ? (cz < 0 ? 1 : -1) : (cx < 0 ? 1 : -1);
+      const at = (w, h, d, mat, off, y, depthOff) => big(x ? w : d, h, x ? d : w, mat, x ? cx + off : cx + depthOff, y, x ? cz + depthOff : cz + off);
+      at(len, 1.4, 0.04, dark, 0, 0, -0.14 * front);
+      for (let r = 0; r < 5; r += 1) {
+        const y = 0.1 + r * 0.27;
+        at(len, 0.03, 0.3, wood, 0, y - 0.03, 0);
+        for (let i = 0; i < n; i += 1) at(0.08, 0.18 + ((i * 7 + r * 3) % 4) * 0.02, 0.24, bookCols[(i * 3 + r) % bookCols.length], -len / 2 + 0.05 + i * 0.1, y, -0.02 * front);
+      }
+      at(0.05, 1.4, 0.3, dark, -len / 2, 0, 0); at(0.05, 1.4, 0.3, dark, len / 2, 0, 0);
+    };
+    shelf(0, -S + 0.2, 'x', 3.6); shelf(-S + 0.2, 0.2, 'z', 3.4); shelf(S - 0.2, 0.2, 'z', 3.4);
+    big(2.2, 0.5, 0.02, '#4a6fa5', 0, 1.0, -S + 0.38); sign('書', '#dfe9ff', 0.5, 0, 1.2, -S + 0.42);
+    // 矮書桌加蒲團：捲軸、硯台、毛筆
+    const desk = (x, z) => {
+      big(0.95, 0.06, 0.55, wood, x, 0.3, z); for (const lx of [-0.4, 0.4]) for (const lz of [-0.22, 0.22]) big(0.05, 0.3, 0.05, dark, x + lx, 0, z + lz);
+      big(0.3, 0.05, 0.08, '#f4efe4', x - 0.2, 0.36, z); big(0.04, 0.05, 0.1, '#c0392b', x - 0.37, 0.36, z); big(0.3, 0.02, 0.22, '#efe0b8', x + 0.15, 0.36, z - 0.05); big(0.1, 0.04, 0.08, '#2a2a30', x + 0.3, 0.36, z + 0.12); big(0.01, 0.01, 0.18, '#7a4a2a', x + 0.15, 0.4, z + 0.16);
+      big(0.5, 0.08, 0.4, '#3a5a9a', x, 0, z + 0.6); big(0.42, 0.04, 0.32, '#e8d6a0', x, 0.08, z + 0.6);
+    };
+    desk(-1.4, -0.3); desk(1.4, -0.3); desk(-1.4, 1.3); desk(1.4, 1.3);
+    for (const [x, z] of [[-0.6, 2.1], [0.2, 2.15]]) { big(0.6, 0.3, 0.4, dark, x, 0, z); big(0.5, 0.2, 0.3, '#f4efe4', x, 0.3, z); }
+    lamp(-1.0, 0.5, 1.2, '#bcd4ff', '#4a6fa5'); lamp(1.0, 0.5, 1.2, '#bcd4ff', '#4a6fa5'); lamp(0, -0.9, 1.2, '#bcd4ff', '#4a6fa5');
+  },
+  '客'(k) { FURNITURE['roadside-inn'](k); },
+  'roadside-inn'({ big, dark, wood, lamp, shell, S }) {
+    shell({ wall: '#e6d2a8', ceil: '#8a6a4a', floor: '#c4ab88' });
+    big(3.0, 0.3, 0.3, dark, 0, 0, -S + 0.4); // 櫃台
+    big(3.0, 0.04, 0.36, wood, 0, 0.3, -S + 0.4);
+    big(3.0, 0.04, 0.2, wood, 0, 0.75, -S + 0.18); big(3.0, 0.04, 0.2, wood, 0, 1.15, -S + 0.18); // 後牆酒架
+    for (const dx of [-1.1, -0.55, 0, 0.55, 1.1]) { big(0.2, 0.26, 0.2, '#8a3b2a', dx, 0.79, -S + 0.18); big(0.2, 0.2, 0.2, '#efe9da', dx + 0.27, 1.19, -S + 0.18); }
+    for (const dx of [-0.9, 0.2, 1.0]) big(0.18, 0.12, 0.18, '#efe9da', dx, 0.34, -S + 0.4);
+    for (const dx of [-2.2, 2.2]) for (const dz of [-1.9, -1.45]) { big(0.42, 0.5, 0.42, '#8a3b2a', dx, 0, dz); big(0.34, 0.06, 0.34, '#c0392b', dx, 0.5, dz); } // 兩邊的大酒甕
+    for (const [dx, dz] of [[-1.6, -0.5], [1.6, -0.5], [-1.5, 1.6], [1.5, 1.6]]) { // 四張桌子配長凳
+      big(0.9, 0.06, 0.55, wood, dx, 0.34, dz);
+      for (const lx of [-0.4, 0.4]) for (const lz of [-0.22, 0.22]) big(0.06, 0.34, 0.06, dark, dx + lx, 0, dz + lz);
+      big(0.12, 0.1, 0.12, '#efe9da', dx - 0.15, 0.4, dz); big(0.14, 0.12, 0.14, '#3a2a20', dx + 0.2, 0.4, dz + 0.05);
+      big(0.9, 0.05, 0.22, wood, dx, 0.2, dz - 0.5); big(0.9, 0.05, 0.22, wood, dx, 0.2, dz + 0.5);
+      for (const lx of [-0.4, 0.4]) for (const sz of [-0.5, 0.5]) big(0.05, 0.2, 0.05, dark, dx + lx, 0, dz + sz);
+    }
+    for (const dx of [-1.8, -0.6, 0.6, 1.8]) { lamp(dx, -S + 1.0, 1.15); lamp(dx, S - 1.0, 1.15); } // 橫樑下一排紅燈籠
+  },
+  'guest-room'({ big, em, dark, wood, shell, S }) {
+    shell({ wall: '#6a6488', ceil: '#5a4a40', floor: '#b09a80' });
+    const windowGlow = em('#7f9bdc', '#3a5aa8'), flame = em('#ffd27a', '#c98a1e');
+    for (const [dx, dz, across] of [[0, -S + 0.06, true], [0, S - 0.06, true], [-S + 0.06, 0, false], [S - 0.06, 0, false]]) { // 每面牆一扇月光窗
+      big(across ? 0.9 : 0.04, 0.55, across ? 0.04 : 0.9, windowGlow, dx, 0.6, dz);
+      big(across ? 0.95 : 0.06, 0.04, across ? 0.06 : 0.95, dark, dx, 0.6 + 0.26, dz); big(across ? 0.95 : 0.06, 0.04, across ? 0.06 : 0.95, dark, dx, 0.6 - 0.02, dz);
+      big(across ? 0.04 : 0.07, 0.55, across ? 0.07 : 0.04, dark, dx, 0.6, dz);
+    }
+    const fills = ['#7a5a4a', '#5a6a55', '#4e5a78', '#6a4e5a'];
+    for (const side of [-1, 1]) { // 左右兩排床（床頭靠外牆）、床間的油燈
+      [-1.5, -0.5, 0.5, 1.5].forEach((dz, i) => {
+        const cx = side * 1.75;
+        big(0.95, 0.17, 0.5, wood, cx, 0, dz);
+        big(0.9, 0.05, 0.46, '#d9cdb4', cx, 0.17, dz);
+        big(0.55, 0.07, 0.46, fills[(i + (side > 0 ? 1 : 0)) % 4], cx - side * 0.15, 0.22, dz);
+        big(0.22, 0.07, 0.34, '#e8d6a0', cx + side * 0.33, 0.22, dz);
+        big(0.06, 0.32, 0.5, dark, cx + side * 0.49, 0, dz);
+      });
+      for (const dz of [-1.0, 0, 1.0]) { big(0.2, 0.18, 0.2, dark, side * 2.3, 0, dz); big(0.1, 0.12, 0.1, flame, side * 2.3, 0.18, dz); }
+    }
+    big(0.9, 0.32, 0.45, dark, 0, 0, -S + 0.35); big(0.92, 0.04, 0.47, wood, 0, 0.32, -S + 0.35); // 北牆前的大箱子
+    big(0.7, 0.3, 0.3, dark, 0.0, 0, S - 0.35);
+  },
 };
 
 // 只有功能開著、第一次要畫時才載入（不從 CDN 載入，打包在擴充功能裡）
@@ -93,6 +415,10 @@ function create(container, THREE, options = {}) {
   let springKeys = new Set(); // 這一次建出來的世界裡是溫泉的房間鍵（場景的 springs 加上 tubs）
   let tubKeys = new Set(); // 其中是室內木桶浴池的（場景的 tubs，天福樓）
   let springPools = new Map(); // 溫泉房間鍵 → 第一人稱才顯示的大池子
+  let interiorMake = new Map(); // 有室內的房間鍵 → 蓋出那間室內的函式（第一次站進去才蓋）
+  let interiorGroups = new Map(); // 房間鍵 → 蓋好的室內（第一人稱站在那格才顯示）
+  let interiorScenery = []; // { keys, meshes }：這些房間室內範圍內的樹與石頭，站在其中一間時不畫
+  let indoors = false; // 第一人稱站在室內：雨雪不畫（有天花板）
   let steamWorld = []; // 溫泉上的白煙（Sprite，userData 是飄升的狀態）
   let steamFront = []; // 第一人稱面前那一組的白煙（跟著 buildTags 重建）
   let steamMap = null; // 白煙共用的柔邊圓點貼圖（第一次要畫時才做，dispose 時放掉）
@@ -415,8 +741,12 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     pickables = [];
     houseParts = new Map();
     tubKeys = new Set(data.tubs ?? []);
+    const interiorOf = data.interiors ?? {}; // 房間鍵 → 室內種類（見 CatworldMap3d.interiorsOf）
     springKeys = new Set([...(data.springs ?? []), ...tubKeys]);
     springPools = new Map();
+    interiorMake = new Map();
+    interiorGroups = new Map();
+    interiorScenery = [];
     steamWorld = [];
     world = new THREE.Group();
     const geometries = new Map();
@@ -450,6 +780,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     ground.position.y = -0.02;
     world.add(ground);
 
+    const kindOf = room => (!springKeys.has(room.key) && Object.hasOwn(FURNITURE, interiorOf[room.key]) ? interiorOf[room.key] : ''); // 溫泉、木桶浴池的格子優先，不畫室內
     const used = new Set(); // 房間、路、出口標記佔掉的格子，不擺裝飾
     const byKey = Object.fromEntries(data.rooms.map(room => [room.key, room]));
     const floorOf = textured('stone');
@@ -460,7 +791,10 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       floor.userData.room = room.key;
       pickables.push(floor);
       const spring = springKeys.has(room.key);
+      const kind = kindOf(room);
       if (spring) (tubKeys.has(room.key) ? buildTub : buildSpring)(room);
+      else if (kind && !room.mark) buildOverheadInterior(room, kind); // 客店、客房：俯視就是室內的樣子（有標記的店俯視照舊是小房子）
+      if (kind) interiorMake.set(room.key, () => buildInterior(room, kind));
       if (room.mark) {
         if (spring && !houseParts.has(room.key)) houseParts.set(room.key, []); // 溫泉那格不畫房子，標記字照樣留著
         const top = spring ? 0.1 : buildHouse(room);
@@ -470,6 +804,83 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
         houseParts.get(room.key).push(sign);
       }
     });
+
+    // 室內（第一人稱站在那格才顯示，第一次站進去才蓋）：四面牆的房間殼加 FURNITURE[kind] 的家具，大件的比例按第一人稱的視野做
+    function buildInterior(room, kind) {
+      const fp = new THREE.Group();
+      const S = INTERIOR_HALF;
+      const emissives = new Map();
+      const em = (color, glow) => {
+        const id = color + glow;
+        if (!emissives.has(id)) { const mat = new THREE.MeshLambertMaterial({ color, emissive: glow }); own.push(mat); emissives.set(id, mat); }
+        return emissives.get(id);
+      };
+      const glassMat = new THREE.MeshLambertMaterial({ color: '#cfe8ff', transparent: true, opacity: 0.4, depthWrite: false });
+      own.push(glassMat);
+      const big = (w, h, d, mat, dx, y, dz) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof mat === 'string' ? material(mat) : mat);
+        mesh.position.set(room.x + dx, FLOOR + y + h / 2, room.z + dz);
+        fp.add(mesh);
+        return mesh;
+      };
+      const wood = textured('wood', '#ffffff'), dark = textured('wood', '#8a5a34');
+      const sign = (text, color, size, dx, y, dz) => { const sprite = label(text, color, size); sprite.position.set(room.x + dx, FLOOR + y, room.z + dz); fp.add(sprite); return sprite; };
+      const lamp = (dx, dz, y, color = '#e0392b', glow = '#a0180c') => { big(0.012, 0.3, 0.012, dark, dx, y + 0.15, dz); big(0.11, 0.15, 0.11, em(color, glow), dx, y, dz); };
+      const shell = ({ wall, wallTex = 'plaster', ceil, floor, floorTex = 'wood', h = 1.5, beam = '#8a5a34' }) => {
+        big(S * 2, 0.02, S * 2, textured(floorTex, floor), 0, -0.018, 0);
+        const wallMat = textured(wallTex, wall), beamMat = textured('wood', beam);
+        big(S * 2 + 0.2, h, 0.1, wallMat, 0, 0, -S); big(S * 2 + 0.2, h, 0.1, wallMat, 0, 0, S);
+        big(0.1, h, S * 2, wallMat, -S, 0, 0); big(0.1, h, S * 2, wallMat, S, 0, 0);
+        for (const [dx, dz] of [[-S, -S], [S, -S], [-S, S], [S, S]]) big(0.14, h, 0.14, beamMat, dx, 0, dz);
+        big(S * 2 + 0.2, 0.08, 0.1, beamMat, 0, h - 0.08, -S); big(S * 2 + 0.2, 0.08, 0.1, beamMat, 0, h - 0.08, S);
+        big(0.1, 0.08, S * 2, beamMat, -S, h - 0.08, 0); big(0.1, 0.08, S * 2, beamMat, S, h - 0.08, 0);
+        big(S * 2 + 0.2, 0.08, S * 2 + 0.2, textured('wood', ceil), 0, h, 0);
+        for (const dz of [-1.7, 0, 1.7]) big(S * 2 + 0.2, 0.12, 0.14, beamMat, 0, h - 0.12, dz);
+      };
+      FURNITURE[kind]({ big, em, glassMat, wood, dark, sign, lamp, shell, S });
+      fp.visible = false;
+      world.add(fp);
+      interiorGroups.set(room.key, fp);
+    }
+
+    // 客店、客房的俯視（沒有標記字的房間）：木板地加幾件小家具，第一人稱站進去時藏起來（和房子一樣放進 houseParts）
+    function buildOverheadInterior(room, kind) {
+      const parts = houseParts.get(room.key) ?? [];
+      houseParts.set(room.key, parts);
+      const emissive = (color, glow) => { const mat = new THREE.MeshLambertMaterial({ color, emissive: glow }); own.push(mat); return mat; };
+      const wood = textured('wood', '#ffffff'), dark = textured('wood', '#8a5a34');
+      const part = (w, h, d, mat, dx, y, dz) => { const mesh = box(w, h, d, mat, room.x + dx, FLOOR + y + h / 2, room.z + dz); parts.push(mesh); return mesh; };
+      part(0.84, 0.012, 0.84, '#e2c79a', 0, 0, 0);
+      if (kind === 'roadside-inn') { // 後面一道櫃台、兩個大酒甕，兩張桌子各配長凳，兩根柱子掛紅燈籠
+        const lantern = emissive('#e0392b', '#a0180c');
+        part(0.7, 0.1, 0.1, dark, 0, 0, -0.33);
+        part(0.14, 0.03, 0.06, '#e8d6b0', -0.15, 0.1, -0.33); part(0.05, 0.05, 0.05, '#efe9da', 0.12, 0.1, -0.33);
+        for (const [dx, dz] of [[-0.34, -0.22], [0.34, -0.22]]) { part(0.13, 0.15, 0.13, '#8a3b2a', dx, 0, dz); part(0.09, 0.03, 0.09, '#c0392b', dx, 0.15, dz); }
+        for (const [dx, dz] of [[-0.2, 0.0], [0.2, 0.2]]) {
+          part(0.3, 0.05, 0.2, wood, dx, 0.08, dz);
+          for (const lx of [-0.12, 0.12]) for (const lz of [-0.07, 0.07]) part(0.025, 0.08, 0.025, dark, dx + lx, 0, dz + lz);
+          part(0.05, 0.03, 0.05, '#efe9da', dx - 0.05, 0.13, dz); part(0.04, 0.04, 0.04, '#3a2a20', dx + 0.06, 0.13, dz + 0.03);
+          part(0.32, 0.04, 0.07, wood, dx, 0.05, dz - 0.16); part(0.32, 0.04, 0.07, wood, dx, 0.05, dz + 0.16);
+        }
+        for (const dx of [-0.39, 0.39]) {
+          part(0.035, 0.42, 0.035, dark, dx, 0, 0.39);
+          part(0.1, 0.02, 0.02, dark, dx * 0.82, 0.4, 0.39);
+          part(0.08, 0.11, 0.08, lantern, dx * 0.74, 0.3, 0.39);
+        }
+      } else { // 客房：北邊一整排三張床（床頭靠北），床間兩盞油燈
+        const flame = emissive('#ffd27a', '#c98a1e');
+        const blankets = ['#7a5a4a', '#5a6a55', '#4e5a78'];
+        [-0.27, 0, 0.27].forEach((dx, i) => {
+          part(0.22, 0.05, 0.6, wood, dx, 0.01, -0.08);
+          part(0.19, 0.03, 0.56, '#d9cdb4', dx, 0.06, -0.08);
+          part(0.19, 0.04, 0.32, blankets[i], dx, 0.09, 0.04);
+          part(0.15, 0.04, 0.1, '#e8d6a0', dx, 0.09, -0.3);
+          part(0.22, 0.09, 0.03, dark, dx, 0.01, -0.39);
+        });
+        for (const dx of [-0.135, 0.135]) { part(0.05, 0.06, 0.05, dark, dx, 0, 0.33); part(0.04, 0.05, 0.04, flame, dx, 0.06, 0.33); }
+        for (const dx of [-0.4, 0.4]) { part(0.04, 0.05, 0.04, flame, dx, 0.16, -0.38); part(0.025, 0.16, 0.025, dark, dx, 0, -0.38); }
+      }
+    }
 
     // 溫泉：半透明淺藍綠的水面、一圈石頭、往上飄的白煙；另外有一片大池子（第一人稱站在這格才顯示，見 applySprings），圈住同格的人
     function buildSpring(room) {
@@ -753,7 +1164,17 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     // 空的格子擺樹與石頭（固定亂數，每次長得一樣）：用 InstancedMesh，一大片也只有幾個繪製呼叫；樹幹與兩層樹冠會搖（見 swaying），樹腳下是圓形假陰影
     let seed = 7;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const trunks = [], crownsLow = [], crownsHigh = [], rocks = [], shadows = [];
+    const lists = () => ({ trunks: [], crownsLow: [], crownsHigh: [], rocks: [], shadows: [] });
+    const rest = lists();
+    const nearInterior = new Map(); // 有室內的房間（離它們每軸 INTERIOR_CLEAR 以內）附近的樹與石頭，另外放：站在那間室內時不畫
+    const interiorRooms = data.rooms.filter(room => kindOf(room));
+    const listsAt = (x, z) => {
+      const owners = interiorRooms.filter(room => Math.abs(x - room.x) < INTERIOR_CLEAR && Math.abs(z - room.z) < INTERIOR_CLEAR).map(room => room.key);
+      if (!owners.length) return rest;
+      const id = owners.join('|');
+      if (!nearInterior.has(id)) nearInterior.set(id, { keys: new Set(owners), lists: lists() });
+      return nearInterior.get(id).lists;
+    };
     for (let r = -6; r < data.rows + 6; r += 1) for (let c = -6; c < data.cols + 6; c += 1) {
       if (used.has(`${r},${c}`)) continue;
       const near = [-1, 0, 1].some(dr => [-1, 0, 1].some(dc => used.has(`${r + dr},${c + dc}`)));
@@ -762,16 +1183,17 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       if (roll < (near ? 0.12 : 0.22)) {
         const h = 0.3 + rand() * 0.3;
         const shade = rand();
-        trunks.push([x, h / 2, z, 0.13, h, 0.13, 0]);
-        crownsLow.push([x, h + 0.14, z, 0.52, 0.32, 0.52, shade]);
-        crownsHigh.push([x, h + 0.38, z, 0.34, 0.26, 0.34, shade]);
-        shadows.push([x, 0.004, z, 0.7, 1, 0.7, 0]);
+        const at = listsAt(x, z);
+        at.trunks.push([x, h / 2, z, 0.13, h, 0.13, 0]);
+        at.crownsLow.push([x, h + 0.14, z, 0.52, 0.32, 0.52, shade]);
+        at.crownsHigh.push([x, h + 0.38, z, 0.34, 0.26, 0.34, shade]);
+        at.shadows.push([x, 0.004, z, 0.7, 1, 0.7, 0]);
       } else if (roll < (near ? 0.16 : 0.27)) {
-        rocks.push([x, 0.1, z, 0.3, 0.2, 0.3, 0]);
+        listsAt(x, z).rocks.push([x, 0.1, z, 0.3, 0.2, 0.3, 0]);
       }
     }
     const matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion(), tint = new THREE.Color();
-    const instanced = (list, geo, mat, tinted) => {
+    const instanced = (list, geo, mat, tinted, into) => {
       if (!list.length) return;
       const mesh = new THREE.InstancedMesh(geo, mat, list.length);
       list.forEach(([x, y, z, w, h, d, shade], i) => {
@@ -779,16 +1201,22 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
         if (tinted) mesh.setColorAt(i, tint.setHSL(0.3 + shade * 0.06, 0.45 + shade * 0.15, 0.62 + shade * 0.22)); // 樹冠每棵綠得不太一樣
       });
       world.add(mesh);
+      into?.push(mesh);
     };
-    instanced(trunks, geometry(1, 1, 1), sway.trunk, false);
-    instanced(crownsLow, geometry(1, 1, 1), sway.leaf, true);
-    instanced(crownsHigh, geometry(1, 1, 1), sway.leaf, true);
-    instanced(rocks, geometry(1, 1, 1), textured('stone', '#a8a8a8'), false);
-    if (shadows.length) {
-      const mesh = new THREE.InstancedMesh(blobGeometry, blobMaterial, shadows.length);
-      shadows.forEach(([x, y, z, w, , d], i) => mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(x, y, z), quaternion, new THREE.Vector3(w, 1, d))));
-      world.add(mesh);
-    }
+    const plant = (at, into) => {
+      instanced(at.trunks, geometry(1, 1, 1), sway.trunk, false, into);
+      instanced(at.crownsLow, geometry(1, 1, 1), sway.leaf, true, into);
+      instanced(at.crownsHigh, geometry(1, 1, 1), sway.leaf, true, into);
+      instanced(at.rocks, geometry(1, 1, 1), textured('stone', '#a8a8a8'), false, into);
+      if (at.shadows.length) {
+        const mesh = new THREE.InstancedMesh(blobGeometry, blobMaterial, at.shadows.length);
+        at.shadows.forEach(([x, y, z, w, , d], i) => mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(x, y, z), quaternion, new THREE.Vector3(w, 1, d))));
+        world.add(mesh);
+        into?.push(mesh);
+      }
+    };
+    plant(rest);
+    nearInterior.forEach(({ keys, lists: at }) => { const meshes = []; plant(at, meshes); interiorScenery.push({ keys, meshes }); });
     scene.add(world);
   }
 
@@ -1685,11 +2113,18 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     scene.add(tags);
   }
 
-  // 第一人稱站在有房子的房間裡，那間的房子不畫（眼睛就在房子的牆邊，牆會佔滿畫面）
+  // 第一人稱站在有房子的房間裡，那間的房子不畫（眼睛就在房子的牆邊，牆會佔滿畫面）；站在室內時，室內範圍內別格的房子、招牌字、樹、石頭也不畫（離開或換俯視就恢復）
   function applyHouses() {
+    const here = mode === 'first' ? lastData?.self : null;
+    const inside = here && interiorMake.has(here) ? rooms[here] : null;
     houseParts.forEach((parts, key) => {
-      const hidden = mode === 'first' && lastData?.self === key;
+      const other = rooms[key];
+      const hidden = here === key || Boolean(inside && other && Math.hypot(other.x - inside.x, other.z - inside.z) < INTERIOR_HIDE);
       parts.forEach(part => { part.visible = !hidden; });
+    });
+    interiorScenery.forEach(({ keys, meshes }) => {
+      const hidden = Boolean(here) && keys.has(here);
+      meshes.forEach(mesh => { mesh.visible = !hidden; });
     });
   }
 
@@ -1700,14 +2135,18 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   function applySprings() {
     const here = mode === 'first' ? lastData?.self : null;
     springPools.forEach((pool, key) => { pool.visible = key === here; });
+    if (world && here && interiorMake.has(here) && !interiorGroups.has(here)) interiorMake.get(here)();
+    interiorGroups.forEach((group, key) => { group.visible = key === here; });
+    indoors = Boolean(here) && interiorMake.has(here);
+    showFall();
     scene.fog = mode === 'first' ? (springKeys.has(here) ? fogSpring : fogNormal) : weatherName === 'clear' ? null : fogOver;
   }
 
   // 天氣（場景的 weather，不認得的當晴）：天空、光線、霧、雲換顏色；雨雪粒子只在動態效果開著時顯示，雷雨的閃光也是
   function showFall() {
     const kind = WEATHERS[weatherName].fall;
-    rain.visible = motion && (kind === 'rain' || kind === 'storm');
-    snow.visible = motion && kind === 'snow';
+    rain.visible = motion && !indoors && (kind === 'rain' || kind === 'storm');
+    snow.visible = motion && !indoors && kind === 'snow';
     if (kind && FALL[kind]) {
       rainMaterial.opacity = FALL[kind].opacity;
       rain.geometry.setDrawRange(0, FALL[kind].count * 2);
@@ -1830,7 +2269,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   }
 
   function update(data) {
-    const key = JSON.stringify([data.area, data.rows, data.cols, data.rooms, data.roads, data.portals, data.springs ?? [], data.tubs ?? []]);
+    const key = JSON.stringify([data.area, data.rows, data.cols, data.rooms, data.roads, data.portals, data.springs ?? [], data.tubs ?? [], data.interiors ?? {}]);
     const rebuilt = key !== layoutKey;
     if (rebuilt) {
       layoutKey = key;
