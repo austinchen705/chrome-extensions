@@ -775,7 +775,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   const hashOf = text => [...String(text)].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7);
   // lying：昏迷不醒的小人躺在地上（繞腳底倒下，臉朝上，頭朝 heading 方向：0＝遠離鏡頭的北邊、π＝南邊），縮成 0.8 倍；y 是墊高（第一人稱後排）
   const FOOT = 0.13; // 小人的腳底高度
-  function figure(x, z, bodyColor, headColor, group = crowd, { lying = false, y = 0, heading = 0 } = {}) {
+  function figure(x, z, bodyColor, headColor, group = crowd, { lying = false, y = 0, heading = 0, dead = false, fall = false } = {}) {
     const parts = [[0.1, 0.16, 0.08, bodyColor, 0, 0.24, 0], [0.09, 0.09, 0.09, headColor, 0, 0.37, 0], [0.035, 0.1, 0.045, '#3a3040', -0.03, 0.17, 0], [0.035, 0.1, 0.045, '#3a3040', 0.03, 0.17, 0],
       [0.03, 0.13, 0.04, bodyColor, -0.075, 0.25, 0], [0.03, 0.13, 0.04, bodyColor, 0.075, 0.25, 0],
       [0.018, 0.02, 0.01, '#241a1a', -0.022, 0.385, 0.048], [0.018, 0.02, 0.01, '#241a1a', 0.022, 0.385, 0.048]];
@@ -806,7 +806,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     }
     group.add(body);
     group.add(blob(x, FLOOR + y + 0.004, z, lying ? 0.2 : 0.13));
-    return { body, arms, meshes, x, y, z, lying, flash: 0 };
+    const rec = { body, arms, meshes, x, y, z, lying, heading, dead, fall: fall ? { age: 0 } : null, flash: 0 };
+    if (fall) poseFall(rec, 0);
+    return rec;
   }
   // 小人頭上的記號：忙碌中標「戰」，巡怪正在打的那一隻再加一個紅箭頭（動態效果開著時上下跳）；高度與大小由呼叫端依俯視或第一人稱給
   let battle = null; // 「戰」的共用貼圖與材質
@@ -852,9 +854,10 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     artCells.set(key, texture);
     return texture;
   }
+  const LYING_TINT = '#777777'; // 躺下的立牌變暗
   // 材質多一個 uFlash：1 時整張變白（保留透明度的輪廓），SpriteMaterial 的顏色乘不過 1，所以用著色器混白
   function artMaterial(texture, lying) {
-    const material = new THREE.SpriteMaterial({ map: texture, color: lying ? '#777777' : '#ffffff' });
+    const material = new THREE.SpriteMaterial({ map: texture, color: lying ? LYING_TINT : '#ffffff' });
     material.userData.flash = { value: 0 };
     material.onBeforeCompile = shader => {
       shader.uniforms.uFlash = material.userData.flash;
@@ -867,10 +870,10 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   }
   // 怪物立牌：永遠面向鏡頭，腳下有假陰影；圖載入完才顯示（之前不畫，免得出現白方塊）。回和 figure() 一樣的紀錄（多了 sprite、size、top＝頭頂的高度），
   // 圖載入失敗回 null，呼叫端畫方塊小人。y 是墊高（第一人稱後排）
-  function mobSprite(art, group, sink, x, z, { size, lying = false, y = 0 }) {
+  function mobSprite(art, group, sink, x, z, { size, lying = false, y = 0, dead = false, fall = false }) {
     const sheet = artSheet(art.url);
     if (sheet.state === 'failed') return null;
-    const material = artMaterial(artCell(art, sheet), lying);
+    const material = artMaterial(artCell(art, sheet), lying && !fall);
     sink.push(material);
     const sprite = new THREE.Sprite(material);
     sprite.scale.setScalar(size);
@@ -882,7 +885,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     material.rotation = lying ? Math.PI / 2 : 0;
     group.add(sprite);
     group.add(blob(x, FLOOR + y + 0.004, z, size * 0.3));
-    return { sprite, size, x, y, z, lying, flash: 0, top: FLOOR + size * (lying ? 0.8 : 1) };
+    const rec = { sprite, size, x, y, z, lying, dead, fall: fall ? { age: 0 } : null, flash: 0, top: FLOOR + size * (lying ? 0.8 : 1) };
+    if (fall) poseFall(rec, 0);
+    return rec;
   }
   function battleSprite(size) {
     if (!battle) {
@@ -916,6 +921,28 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   const MAX_FLOATS = 24;
   const FLOAT_GAP = 0.2; // 連擊的數字一個接一個跳出來的間隔（秒）
   const flashMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  // 死掉的怪倒下：p 從 0（站著）到 1（躺著，跟昏迷一樣的躺法）；立牌轉成橫的並變暗，方塊小人繞腳底往後倒
+  const FALL_SEC = 0.4;
+  const fallen = new Set(); // 已經倒下（或動態效果關著直接躺下）的 房間#序號：重建小人、換視角不重播，那隻不再死著（下一次房間畫面）就拿掉
+  const dimColor = new THREE.Color(LYING_TINT);
+  function poseFall(rec, p) {
+    if (rec.sprite) {
+      rec.sprite.material.rotation = Math.PI / 2 * p;
+      rec.sprite.position.y = rec.y + FLOOR + rec.size * (0.48 - 0.06 * p);
+      rec.sprite.material.color.set('#ffffff').lerp(dimColor, p);
+    } else {
+      rec.body.rotation.set(-Math.PI / 2 * p, rec.heading * p, 0);
+      rec.body.position.y = FOOT + rec.y + (FLOOR + 0.05 - FOOT) * p;
+      rec.body.scale.setScalar(1 - 0.2 * p);
+    }
+  }
+  function deathFall(room, i, info) {
+    if (!info.dead) return false;
+    const key = `${room}#${i}`;
+    const fresh = !fallen.has(key);
+    fallen.add(key);
+    return fresh && motion;
+  }
   // 手臂與身體：active 時兩隻手臂輪流往前揮、身體跟著往前撲一下；收手回到原位
   function poseFigure(rec, t, active) {
     const wave = active ? Math.sin(t * Math.PI * 2 / SWING_SEC) : 0;
@@ -950,6 +977,13 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     [figs.crowd, figs.tags].forEach(list => list.forEach((rec, i) => {
       if (!rec) return;
       rec.flash = Math.max(0, rec.flash - dt);
+      if (rec.fall) {
+        rec.fall.age += dt;
+        const p = Math.min(1, rec.fall.age / FALL_SEC);
+        poseFall(rec, p);
+        if (p >= 1) rec.fall = null;
+        if (rec.fall) return;
+      }
       poseFigure(rec, t, i === moving && !rec.lying);
     }));
     poseSelf(t, Boolean(combat) && mode === 'over', figs.crowd[moving]);
@@ -967,7 +1001,12 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   }
   // 動態效果關掉：所有打鬥動作回到靜止的樣子
   function settleFight() {
-    [figs.crowd, figs.tags].forEach(list => list.forEach(rec => { if (rec) { rec.flash = 0; poseFigure(rec, 0, false); } }));
+    [figs.crowd, figs.tags].forEach(list => list.forEach(rec => {
+      if (!rec) return;
+      if (rec.fall) { poseFall(rec, 1); rec.fall = null; }
+      rec.flash = 0;
+      poseFigure(rec, 0, false);
+    }));
     poseSelf(0, false, null);
     poseWeapon(0, false);
     shake = 0;
@@ -1070,7 +1109,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     if (side === 'out') {
       const rec = (mode === 'first' ? figs.tags : figs.crowd)[index];
       if (!rec) return;
-      rec.flash = FLASH_SEC;
+      if (!rec.dead) rec.flash = FLASH_SEC;
       const spot = new THREE.Vector3(rec.x, mode === 'first' ? 0.66 : 0.78, rec.z);
       if (mode === 'first' && tags) { tags.updateMatrixWorld(true); tags.localToWorld(spot); }
       spawnFloat(text, '#ffe14a', floatLayer, mode === 'first' ? 0.07 : 0.3, spot.x, spot.y, spot.z, mode === 'first' ? 0.24 : 0.9, `out:${index}`);
@@ -1163,9 +1202,11 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
         const row = Math.floor(i / 4);
         const x = wide ? room.x + SIDE_SLOTS[i][0] : room.x - 0.3 + (i % 4) * 0.2;
         const z = wide ? room.z + SIDE_SLOTS[i][1] : room.z - 0.2 + row * 0.25;
-        const lying = info.state === KNOCKED_OUT;
+        const dead = Boolean(info.dead);
+        const lying = info.state === KNOCKED_OUT || dead;
+        const fall = deathFall(key, i, info);
         const art = data.mobArt?.[key]?.[i] ?? null;
-        const rec = (art && mobSprite(art, crowd, crowdOwn, x, z, { size: ART_OVER, lying })) || figure(x, z, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b', crowd, { lying, heading: row ? Math.PI : 0 });
+        const rec = (art && mobSprite(art, crowd, crowdOwn, x, z, { size: ART_OVER, lying, dead, fall })) || figure(x, z, MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], '#f0c27b', crowd, { lying, dead, fall, heading: row ? Math.PI : 0 });
         if (key === data.self) figs.crowd[i] = rec;
         const head = rec.top ?? (lying ? 0.35 : 0.72);
         markFigure(crowd, 'crowd', x, z, { battleY: rec.sprite ? head - 0.08 : 0.52, battleSize: 0.16, arrowY: rec.sprite ? head + 0.12 : head, arrowSize: 0.2 }, lying ? { target: info.target } : info);
@@ -1262,7 +1303,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
   const mobBar = makeBar(0.4, 0.05);
   const mobBarFirst = makeBar(0.2, 0.018);
   let mobHp = null; // { index, pct }
-  const mobLying = () => lastData?.mobStates?.[lastData.self]?.[mobHp.index]?.state === KNOCKED_OUT;
+  const mobLying = () => { const info = lastData?.mobStates?.[lastData.self]?.[mobHp.index]; return info?.state === KNOCKED_OUT || Boolean(info?.dead); };
   function placeMobBar() {
     const first = mode === 'first';
     const bar = first ? mobBarFirst : mobBar;
@@ -1469,10 +1510,12 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const soaked = springKeys.has(room.key); // 溫泉：面前那一組泡在水裡（昏迷躺著的浮在水面，不往下沉）
     slots.forEach(({ x, z, y: rowY }, i) => {
       const { info } = people[i];
-      const lying = info.state === KNOCKED_OUT;
+      const dead = Boolean(info.dead);
+      const lying = info.state === KNOCKED_OUT || dead;
+      const fall = deathFall(room.key, i, info);
       const y = soaked && !lying ? rowY - SOAK_SINK : rowY;
       const art = i < names.length ? lastData.mobArt?.[room.key]?.[i] ?? null : null;
-      const rec = (art && mobSprite(art, tags, tagsOwn, x, z, { size: ART_FIRST, lying, y })) || figure(x, z, people[i].body, people[i].head, tags, { lying, y });
+      const rec = (art && mobSprite(art, tags, tagsOwn, x, z, { size: ART_FIRST, lying, y, dead, fall })) || figure(x, z, people[i].body, people[i].head, tags, { lying, y, dead, fall });
       if (i < Math.min(names.length, MAX_MOBS)) figs.tags[i] = rec; // 後面接的是玩家小人，不是怪
       // 名字浮在頭上，同一排相鄰的一高一低，長名字才不會疊在一起；躺下的名字壓低貼在身上
       const nameY = rec.sprite ? y + rec.top + 0.02 + (i % 2) * 0.07 : lying ? y + 0.3 : y + 0.56 + (i % 2) * 0.07;
@@ -1565,6 +1608,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       build(data);
     }
     const artKey = Object.values(data.mobArt ?? {}).flat().map(art => (art ? `${art.url.length}:${art.url.slice(-40)}:${art.col}:${art.row}` : '')); // 網址可能是很長的 data URL，只放頭尾的特徵
+    const deadNow = new Set(Object.entries(data.mobStates ?? {}).flatMap(([room, list]) => list.flatMap((info, i) => info.dead ? [`${room}#${i}`] : [])));
+    fallen.forEach(key => { if (!deadNow.has(key)) fallen.delete(key); });
     const nextCrowd = JSON.stringify([data.players, data.mobs, artKey, data.mobStates, data.targets, data.route, mode === 'first' ? data.self : '']);
     if (rebuilt || nextCrowd !== crowdKey) {
       crowdKey = nextCrowd;

@@ -106,6 +106,8 @@ function attach(deps) {
   let keyNoteTimer = 0;
   let lastSignature = '';
   let damageRest = ''; // parseDamage 的 rest：上一段輸出裡還沒配成傷害句的尾巴
+  let deadMark = null; // 正在打的那隻死了（「<名字>死了。」）：{ seen（死的當時那次房間畫面，換了就清掉）, index }
+  let lastFight = null; // 最近一次對得到怪的對手：{ seen, opponent, index }，對手在同一批輸出就被戰鬥追蹤器清掉時，死亡句還認得出是誰
   let mobHp = { key: '', pct: null }; // 正在打的那隻怪的血量：key＝對手名加 index（換了就重新開始）、pct＝最近一次狀態句的值，null＝還沒有
   let base = { html: '', area: '', version: 0, scene: null }; // 文字地圖解出來的場景底（不含自己、玩家、怪物、目標）
   let lastExits = null;
@@ -317,19 +319,23 @@ function attach(deps) {
     const here = seen && self && seen.roomKey === self && seen.mobs.length ? seen.mobs : null;
     const mobs = here ? { [self]: here.map(mob => mob.full) } : {};
     // 每隻的狀態（<…> 裡的字）與巡怪正在打的那一隻：同一個順位又同名的那隻，沒有就同名第一隻醒著的（昏迷的不算）
+    if (deadMark && deadMark.seen !== (here ? seen : null)) deadMark = null; // 走開、或有新的房間畫面（l、走進來）就不算死了
+    const isDead = mob => Boolean(deadMark) && here[deadMark.index] === mob;
+    const standing = mob => mob.state !== KNOCKED_OUT && !isDead(mob);
     const fight = here ? deps.fightTarget?.() ?? null : null;
-    const aimed = fight ? here.find(mob => mob.position === fight.position && mob.full === fight.full) ?? here.find(mob => mob.full === fight.full && mob.state !== KNOCKED_OUT) : null;
+    const aimed = fight ? here.find(mob => mob.position === fight.position && mob.full === fight.full) ?? here.find(mob => mob.full === fight.full && standing(mob)) : null;
     const mobArt = here ? { [self]: here.map(mob => {
       const id = /\((.*)\)$/.exec(mob.full)?.[1];
       return deps.enemySprite?.(plainName(mob.full), id) ?? null;
     }) } : {};
     const artKey = here ? mobArt[self].map(art => (art ? `${art.url.length}:${art.url.slice(-40)}:${art.col}:${art.row}` : '')) : []; // 網址可能是很長的 data URL，簽章只放頭尾的特徵
-    const mobStates = here ? { [self]: here.map(mob => ({ state: mob.state, target: mob === aimed })) } : {};
+    const mobStates = here ? { [self]: here.map(mob => ({ state: mob.state, target: mob === aimed && !isDead(mob), ...(isDead(mob) ? { dead: true } : {}) })) } : {};
     // 正在打的對手：有對手名字就是打鬥中；動的那一隻＝巡怪的目標（名字對得上時），沒有就是同名的第一隻醒著的怪（手動打），對不到是 -1
     const fightName = String(deps.combat?.()?.name ?? '').trim();
     const sameName = mob => { const plain = nfkc(plainName(mob.full)); return plain === nfkc(fightName) || plain.endsWith(nfkc(fightName)); };
-    const moving = here && fightName ? (aimed && aimed.state !== KNOCKED_OUT && sameName(aimed) ? aimed : here.find(mob => mob.state !== KNOCKED_OUT && sameName(mob))) : null;
+    const moving = here && fightName ? (aimed && standing(aimed) && sameName(aimed) ? aimed : here.find(mob => standing(mob) && sameName(mob))) : null;
     const combat = fightName ? { opponent: fightName, index: moving ? here.indexOf(moving) : -1 } : null;
+    if (combat && combat.index >= 0) lastFight = { seen, opponent: combat.opponent, index: combat.index };
     const weapon = String(deps.weapon?.() ?? '');
     const targets = (rooms.length ? deps.targets?.() ?? [] : []).filter(key => known.has(key));
     const springs = (rooms.length ? deps.springs?.() ?? [] : []).filter(key => known.has(key));
@@ -785,6 +791,24 @@ function attach(deps) {
     } catch (error) {
       fail(error);
     }
+    markDeath(String(text));
+  }
+
+  // 「<對手>死了。」單獨一行（回聲的指令行、「你」開頭的不算）：正在打的那隻倒下；名字要對得上對手或它的頭銜尾巴
+  function markDeath(text) {
+    const seen = deps.seen?.() ?? null;
+    if (!seen || seen.roomKey !== latest.self) return;
+    const fight = latest.combat?.index >= 0 ? latest.combat : lastFight?.seen === seen ? lastFight : null;
+    if (!fight) return;
+    const forms = nameTails(nfkc(fight.opponent));
+    const died = text.split(/\r?\n/).some(line => {
+      const name = /^(?![>你])(.+?)死了。$/.exec(line.trim())?.[1];
+      return name !== undefined && forms.includes(nfkc(name).trim());
+    });
+    if (!died) return;
+    deadMark = { seen, index: fight.index };
+    lastFight = null;
+    refresh(false);
   }
 
   function setMotion(on) {

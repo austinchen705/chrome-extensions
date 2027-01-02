@@ -1732,6 +1732,84 @@ ui('hp: the renderer is given selfHealth, which reads the game kee over its maxi
   } finally { page.close(); }
 });
 
+// ---------- 死亡：正在打的那隻「<名字>死了。」就倒在地上（mobStates 的 dead），下一次房間畫面才換 ----------
+const deadOf = page => (lastScene(page).mobStates?.['t/a'] ?? []).map(mob => Boolean(mob.dead));
+
+ui('death: the line "<opponent>死了。" marks the fought mob (by index) dead, and it stays dead after the fight is gone', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)', '老虎(t1)'], '老虎', 1);
+    assert.deepEqual(deadOf(page), [false, false]);
+    page.output('<span>\n  老虎死了。  \n</span>');
+    assert.ok(await waitFor(() => deadOf(page)[1]), JSON.stringify(lastScene(page).mobStates));
+    assert.deepEqual(deadOf(page), [false, true], 'only the tiger');
+    await sleep(700);
+    assert.deepEqual(deadOf(page), [false, true], 'still dead when the refresh timer runs again');
+    assert.ok(await waitFor(() => lastScene(page).combat === null), 'the fight is over');
+    assert.deepEqual(deadOf(page), [false, true]);
+  } finally { page.close(); }
+});
+
+ui('death: a death line that is not the fought mob (another name, another mob in the room, 你, an echoed command, inside a sentence) marks nobody', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)', '老虎(t1)'], '老虎', 1);
+    page.output('<span>\n獅子死了。\n野狼死了。\n你死了。\n&gt; 老虎死了。\n他說老虎死了。\n</span>');
+    await sleep(700);
+    assert.deepEqual(deadOf(page), [false, false]);
+    assert.equal(lastScene(page).combat?.index, 1, 'the fight goes on');
+  } finally { page.close(); }
+});
+
+ui('death: a death line with no fight going on marks nobody', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    roomView(page, 'east', ['野狼(w1)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    page.output('<span>\n野狼死了。\n</span>');
+    await sleep(700);
+    assert.deepEqual(deadOf(page), [false]);
+  } finally { page.close(); }
+});
+
+ui('death: a new room view (l) or walking to another room clears the dead mark', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)', '老虎(t1)'], '老虎', 1);
+    page.output('<span>\n老虎死了。\n</span>');
+    assert.ok(await waitFor(() => deadOf(page)[1]));
+    roomView(page, 'east', ['野狼(w1)', '老虎(t1)']);
+    assert.ok(await waitFor(() => deadOf(page).length === 2 && !deadOf(page)[1], 4000), 'l again: the tiger is listed again and stands');
+  } finally { page.close(); }
+});
+
+ui('death: the dead mob is not the one you fight next when another mob has the same name', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['玄．蜂(b1)', '玄．蜂(b2)'], '玄．蜂', 0);
+    page.output('<span>\n玄．蜂死了。\n看起來玄．蜂想殺死你！\n\n</span>');
+    assert.ok(await waitFor(() => deadOf(page)[0]));
+    assert.ok(await waitFor(() => lastScene(page).combat?.index === 1), JSON.stringify(lastScene(page).combat));
+    assert.deepEqual(deadOf(page), [true, false]);
+  } finally { page.close(); }
+});
+
+ui('death: a titled opponent (紅花會 高級幫眾) dies with the line 高級幫眾死了。', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['紅花會 高級幫眾(red pupil)', '野狼(w1)'], '高級幫眾', 0);
+    page.output('<span>\n高級幫眾死了。\n</span>');
+    assert.ok(await waitFor(() => deadOf(page)[0]), JSON.stringify(lastScene(page).mobStates));
+    assert.deepEqual(deadOf(page), [true, false]);
+  } finally { page.close(); }
+});
+
 // 商人的 list：印出商品清單時繪製器彈出貨品卷軸（一批輸出只彈一次），一般輸出不彈；什麼指令都不送
 ui('shop: a list output pops the goods scroll once, ordinary output does not, and nothing is sent', async () => {
   const page = await boot();
