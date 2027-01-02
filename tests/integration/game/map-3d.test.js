@@ -1975,7 +1975,7 @@ ui('interior: marked rooms get their shop kind; the 客房 / 客店 title record
     assert.ok(await waitFor(() => lastScene(page).self === 't/b'));
     titleView(page, '客房');
     await sleep(100);
-    titleView(page, '天福樓二樓');
+    titleView(page, '大街');
     await sleep(900);
     assert.equal(interiorsOf(page)['t/b'], '客', 'the title changed before the wait ended: the mark stays');
     assert.equal(interiorsOf(page)['t/a'], 'guest-room', 'still there after you left');
@@ -1990,6 +1990,22 @@ ui('interior: 窩夫樓二樓 (upstairs of the hot spring inn) is a guest room; 
     assert.ok(await waitFor(() => interiorsOf(page)['t/a'], 3000), JSON.stringify(interiorsOf(page)));
     assert.equal(interiorsOf(page)['t/a'], 'guest-room');
     assert.deepEqual(JSON.parse(JSON.stringify(lastScene(page).springs ?? [])), [], 'upstairs is not a spring');
+  } finally { page.close(); }
+});
+
+ui('interior: 天福樓二樓 and its bedroom 臥房 are guest rooms; 天福樓 itself stays the tub', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    titleView(page, '天福樓二樓');
+    assert.ok(await waitFor(() => interiorsOf(page)['t/a'], 3000), JSON.stringify(interiorsOf(page)));
+    assert.equal(interiorsOf(page)['t/a'], 'guest-room');
+    assert.deepEqual(JSON.parse(JSON.stringify(lastScene(page).tubs ?? [])), [], 'upstairs is not a tub');
+    located(page, 'c');
+    assert.ok(await waitFor(() => lastScene(page).self === 't/c'));
+    titleView(page, '臥房');
+    assert.ok(await waitFor(() => interiorsOf(page)['t/c'], 3000), JSON.stringify(interiorsOf(page)));
+    assert.equal(interiorsOf(page)['t/c'], 'guest-room');
   } finally { page.close(); }
 });
 

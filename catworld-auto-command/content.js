@@ -2552,7 +2552,7 @@ let springTimer = 0;
 function watchSpring(text) {
   for (const match of text.matchAll(ROOM_TITLE_RE)) lastRoomTitle = match[1];
   const title = lastRoomTitle;
-  const interior = title === '客房' || title === '窩夫樓二樓' ? 'guest-room' : title === '客店' ? 'roadside-inn' : ''; // 窩夫樓二樓是溫泉客棧樓上的客房
+  const interior = ['客房', '窩夫樓二樓', '天福樓二樓', '臥房'].includes(title) ? 'guest-room' : title === '客店' ? 'roadside-inn' : ''; // 窩夫樓、天福樓的二樓和天福樓樓上的臥房都是客房
   if (title !== '窩夫樓' && title !== '天福樓' && !interior) return;
   clearTimeout(springTimer);
   springTimer = setTimeout(() => {
