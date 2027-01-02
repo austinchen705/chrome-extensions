@@ -249,11 +249,18 @@ test('weather: several lines in one chunk give the last weather line', () => {
 // ---------- 店裡的室內（第一人稱站在有標記的格子、客店、客房） ----------
 const room = (key, mark = '') => ({ key, mark, x: 0, z: 0, row: 0, col: 0, exits: {} });
 
-test('interiorsOf: each of the 13 shop marks gets its own kind, unmarked rooms and unknown marks get none', () => {
+test('interiorsOf: each shop mark gets its own kind, unmarked rooms and unknown marks get none', () => {
   const { interiorsOf } = globalThis.CatworldMap3d;
-  const marks = [...'驛藥當武商錢客廟賭鑑防修書'];
+  const marks = [...'驛藥當武商錢客廟賭鑑防修書雜馬練寵占'];
   const result = interiorsOf([...marks.map((mark, i) => room(`t/${i}`, mark)), room('t/plain'), room('t/unknown', '酒')]);
   assert.deepEqual(result, Object.fromEntries(marks.map((mark, i) => [`t/${i}`, mark])));
+});
+
+test('interiorsOf: 棧 is a roadside inn; 碼 is a pier outdoors, not an interior', () => {
+  const { interiorsOf, inInterior } = globalThis.CatworldMap3d;
+  const result = interiorsOf([room('t/zhan', '棧'), room('t/dock', '碼')]);
+  assert.deepEqual(result, { 't/zhan': 'roadside-inn' });
+  assert.equal(inInterior({ self: 't/dock', interiors: result }, 'first'), '', 'the pier is not first-person-only');
 });
 
 test('interiorsOf: a recorded 客房 / 客店 title beats the mark; other kinds are ignored', () => {
@@ -296,4 +303,28 @@ test('hereOnly: keeps only your own room\'s mobs and players, leaves everything 
   });
   assert.equal(JSON.stringify(scene), before);
   assert.deepEqual(hereOnly({ self: 't/a', mobs: { 't/b': ['虎'] } }), { self: 't/a', mobs: {} }, 'nobody here: empty, missing fields stay missing');
+});
+
+// ---------- 碼頭：水往哪一邊伸 ----------
+const at = (key, row, col, exits = {}) => ({ key, row, col, exits });
+
+test('dockSide: the water goes the first of n e s w that has no neighbouring room, portal or exit', () => {
+  const { dockSide } = globalThis.CatworldMap3d;
+  const dock = (exits = {}) => at('t/dock', 6, 6, exits);
+  const side = (exits, others = [], portals = []) => { const d = dock(exits); return dockSide(d, [d, ...others], portals); };
+  assert.equal(side({}), 'n');
+  assert.equal(side({}, [at('t/n', 4, 6)]), 'e', 'a room north, even with no road to it');
+  assert.equal(side({ n: 't/x' }), 'e', 'an exit north');
+  assert.equal(dockSide({ ...dock(), updown: [{ dir: 'n' }] }, [dock()], []), 'e', 'a recorded up or down exit north');
+  assert.equal(side({}, [], [{ row: 4, col: 6 }]), 'e', 'a portal north');
+  assert.equal(side({ n: 't/a' }, [at('t/e', 6, 8)]), 's');
+  assert.equal(side({ n: 't/a', e: 't/b', s: 't/c' }), 'w');
+  assert.equal(side({ ne: 't/a' }), 's', 'a diagonal road crosses the water of both its sides');
+  assert.equal(side({ u: 't/a', d: 't/b' }), 'n', 'stairs are not a side');
+});
+
+test('dockSide: all four sides taken gives an empty string (the pier stays in its tile)', () => {
+  const { dockSide } = globalThis.CatworldMap3d;
+  const dock = at('t/dock', 6, 6);
+  assert.equal(dockSide(dock, [dock, at('t/n', 4, 6), at('t/e', 6, 8), at('t/s', 8, 6), at('t/w', 6, 4)], []), '');
 });

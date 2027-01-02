@@ -252,9 +252,10 @@ function weatherOf(text) {
   return found;
 }
 
-// 第一人稱站進去會換成室內的格子：室內種類 → 繪製層（map-3d-render.js）的家具表；標記字（驛 藥 當 武 商 錢 客 廟 賭 鑑 防 修 書，客＝客店）是那間店，
+// 第一人稱站進去會換成室內的格子：室內種類 → 繪製層（map-3d-render.js）的家具表；標記字（驛 藥 當 武 商 錢 客 廟 賭 鑑 防 修 書 雜 馬 練 寵 占，客＝客店）是那間店，棧是客店（記成 roadside-inn），
 // 'roadside-inn'（客店）、'guest-room'（客房）是房間標題記下來的。溫泉與木桶浴池的格子不算（它們有自己的池子）；標題優先於標記字
-const INTERIOR_MARKS = new Set([...'驛藥當武商錢客廟賭鑑防修書']);
+const INTERIOR_MARKS = new Set([...'驛藥當武商錢客廟賭鑑防修書雜馬練寵占']);
+const MARK_KINDS = { 棧: 'roadside-inn' }; // 標記字不是自己那一種室內的店
 const TITLE_INTERIORS = new Set(['roadside-inn', 'guest-room']);
 // titled＝{ 房間鍵: 'roadside-inn' | 'guest-room' }、springKeys＝溫泉與木桶浴池的房間鍵；回 { 房間鍵: 室內種類 }
 function interiorsOf(rooms, titled = {}, springKeys = []) {
@@ -263,10 +264,22 @@ function interiorsOf(rooms, titled = {}, springKeys = []) {
   for (const room of rooms) {
     if (pools.has(room.key)) continue;
     const title = Object.hasOwn(titled, room.key) ? titled[room.key] : '';
-    const kind = TITLE_INTERIORS.has(title) ? title : INTERIOR_MARKS.has(room.mark) ? room.mark : '';
+    const kind = TITLE_INTERIORS.has(title) ? title : INTERIOR_MARKS.has(room.mark) ? room.mark : MARK_KINDS[room.mark] ?? '';
     if (kind) result[room.key] = kind;
   }
   return result;
+}
+// 碼頭（標記「碼」，戶外）的水往哪一邊伸：n、e、s、w 裡第一個沒有鄰房、沒有通往別區的標記、也沒有往那邊出口（含斜的）的方向；四邊都有就是空字串（棧橋留在自己格子裡）。
+// 相鄰的房間隔兩格，水往外約三格、左右各一格多，所以看外面一、二格、左中右三行
+function dockSide(room, rooms, portals = []) {
+  const taken = new Set([...rooms, ...portals].map(at => `${at.row},${at.col}`));
+  const exits = [...Object.keys(room.exits ?? {}), ...(room.updown ?? []).map(item => item.dir ?? '')]; // 記下來的上下坡出口（northup 這類）也算那一邊
+  const STEP = { n: [-1, 0], e: [0, 1], s: [1, 0], w: [0, -1] };
+  return Object.keys(STEP).find(side => {
+    const [dr, dc] = STEP[side];
+    if (exits.some(dir => dir.includes(side))) return false;
+    return ![1, 2].some(out => [-1, 0, 1].some(across => taken.has(`${room.row + dr * out + dc * across},${room.col + dc * out + dr * across}`)));
+  }) ?? '';
 }
 // 你站的格子的室內種類：只有第一人稱才有（俯視還是小房子），沒有是空字串
 function inInterior(scene, mode) {
@@ -281,5 +294,5 @@ function hereOnly(scene) {
   return out;
 }
 
-globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus, weatherOf, interiorsOf, inInterior, hereOnly };
+globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus, weatherOf, interiorsOf, dockSide, inInterior, hereOnly };
 })();
