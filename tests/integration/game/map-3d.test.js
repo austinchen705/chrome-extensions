@@ -1706,6 +1706,26 @@ ui('hp: while the hunt fights a titled mob (紅花會 高級幫眾) its status l
   } finally { page.close(); }
 });
 
+ui('death: while the hunt fights a titled mob (紅花會 高級幫眾) the line 高級幫眾死了。 lays that mob down', async () => {
+  const { SCALE, boot: bootHunt, mobsIn, world, huntText, click } = huntWorld;
+  const page = await bootHunt({ scale: SCALE, preload: PRELOAD, initialStore: { zapFeatures: { map3d: true } } });
+  try {
+    const titled = '紅花會 高級幫眾(red pupil)';
+    page.store.mapMonsters = mobsIn(titled, 'c');
+    page.store.mapHuntPicks = { t: [titled] };
+    const game = world(page, { at: 'a', looks: { c: { lines: [`  ※${titled} [fight][kill]`] } }, script: (command, { say: tell }) => {
+      if (command.startsWith('fight')) { tell('你對著高級幫眾說道：在下領教壯士的高招！'); return true; }
+      return false;
+    } });
+    openMap(page);
+    assert.ok(await waitFor(() => fake(page).scenes.length > 0));
+    click(page, '.hstart');
+    assert.ok(await waitFor(() => lastScene(page).combat?.index === 0, 6000), `${huntText(page)} ${game.log.join('|')} ${JSON.stringify(lastScene(page).combat)}`);
+    page.output('<span>\n高級幫眾死了。\n</span>');
+    assert.ok(await waitFor(() => Object.values(lastScene(page).mobStates ?? {}).some(list => list[0]?.dead === true)), JSON.stringify(lastScene(page).mobStates));
+  } finally { page.close(); }
+});
+
 ui('hp: with one mob of that name the latest line wins, so 40 then 60 follows up to 60', async () => {
   const page = await boot();
   try {
