@@ -2182,7 +2182,8 @@ function watchExits(text) {
   if (!text) return;
   const lines = text.match(MAP3D_EXIT_LINE) ?? [];
   if (!exitWatch && !lines.length) return;
-  exitWatch ??= { line: '', text: '', timer: null };
+  exitWatch ??= { line: '', text: '', timer: null, rowsOpen: false };
+  noteRiders(text, exitWatch); // 連走時每一間都記，不等下面的定時器
   if (lines.length) { exitWatch.line = lines[lines.length - 1]; exitWatch.text = text.slice(text.lastIndexOf(exitWatch.line)); } else exitWatch.text = (exitWatch.text + text).slice(0, 6000);
   clearTimeout(exitWatch.timer);
   const watch = exitWatch;
@@ -2193,6 +2194,24 @@ function watchExits(text) {
     map3dSeen = key ? { roomKey: key, names: seenMobs.map(mob => mob.full), mobs: seenMobs } : null;
     if (key) recordMap3dExits(key, CatworldHuntParse.parseExits(watch.line)).catch(error => console.error('[catworld] 記錄出口失敗', error));
   }, MAP3D_EXITS_SETTLE_MS);
+}
+// 房間描述列出的每個人：騎什麼馬或沒騎（玩家 ID → 馬的代號，只放記憶體；最後一次看到的為準，走到別格照樣畫）。自己的那一列交給坐騎偵測
+let map3dRiders = {};
+function noteRiders(text, watch) {
+  if (!globalThis.CatworldMap3d) return;
+  const { rows, open } = CatworldMap3d.roomRows(text, watch.rowsOpen);
+  watch.rowsOpen = open;
+  const own = gmcpOwnId.toLowerCase();
+  for (const { id, mount } of CatworldMap3d.ridersOf(rows)) {
+    if (id === own) {
+      if (animationMount?.set(mount)) { characterAnimation?.setMount(mount); renderPanel(); }
+      continue;
+    }
+    if ((map3dRiders[id] ?? null) === mount) continue;
+    const next = { ...map3dRiders };
+    if (mount) next[id] = mount; else delete next[id];
+    map3dRiders = next;
+  }
 }
 let map3dExitWrite = Promise.resolve();
 function recordMap3dExits(key, exits) {
@@ -2569,7 +2588,7 @@ let animationInn = roomHistory && readInnScene(artText(roomHistory));
 const animationCombat = globalThis.CatworldCharacterAnimation?.createCombatTracker(
   CatworldMapHunt.combatStart, CatworldMapHunt.normalizeSettings({}).endKeywords.split('、'));
 const animationFaint = globalThis.CatworldCharacterAnimation?.createFaintTracker();
-const animationMount = globalThis.CatworldCharacterAnimation?.createMountTracker();
+const animationMount = globalThis.CatworldCharacterAnimation?.createMountTracker(() => gmcpOwnId);
 animationMount?.feed(document.querySelector('#content')?.textContent || '');
 let statsRenderFailed = false;
 function initPanel() {
@@ -2886,6 +2905,13 @@ function initPanel() {
       springs: () => map3dSprings,
       tubs: () => map3dTubs,
       interiors: () => map3dInteriors,
+      // 俯視的騎馬：自己的馬（沒騎 null）、玩家 ID 的馬、清單指定外觀的騎馬圖集（通用角色或圖沒下載回 null，繪製器畫方塊人坐在馬上）
+      selfMount: () => animationMount?.mount() ?? null,
+      playerMount: id => map3dRiders[String(id).toLowerCase()] ?? null,
+      mountArt: (id, mount) => {
+        const { skin } = CatworldPlayerLooks.spriteTarget(id, map3dPlayerLooks);
+        return characterAnimationOn && skin ? characterAnimation?.playerSprite?.({ skin, mount }) ?? null : null;
+      },
       // 自己的立牌：角色動畫現在的外觀與武器的待機圖（同一個來源，不另外下載）；動畫關著或沒有圖回 null，3D 地圖就畫方塊小人
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
       // 怪物立牌：怪名（加 ID）對應的角色動畫怪物圖，規則和面板的對手圖同一份；動畫關著或沒有圖回 null，那隻怪就畫方塊小人

@@ -328,3 +328,52 @@ test('dockSide: all four sides taken gives an empty string (the pier stays in it
   const dock = at('t/dock', 6, 6);
   assert.equal(dockSide(dock, [dock, at('t/n', 4, 6), at('t/e', 6, 8), at('t/s', 8, 6), at('t/w', 6, 4)], []), '');
 });
+
+// ---------- 騎馬（房間描述的人物列） ----------
+const riders = text => globalThis.CatworldMap3d.ridersOf(text);
+
+test('ridersOf: a person line with 騎著<馬>(id) is mounted, one without is on foot; ids are lower-cased', () => {
+  assert.deepEqual(riders('  穆寇達騎著白馬(Mukoda)\n  「玉衡閣」小明騎著烏黑駒(ming) <發呆中>\n  阿肥騎著赤兔馬(fat)\n  「稱號」肉肉騎著聖獸斯雷普尼爾(rou) [fight]\n  普通百姓 阿呆(dummy)\n  「掌門」老王(wang) <戰鬥中>\n'), [
+    { id: 'mukoda', mount: 'white' },
+    { id: 'ming', mount: 'black' },
+    { id: 'fat', mount: 'redhare' },
+    { id: 'rou', mount: 'holy' },
+    { id: 'dummy', mount: null },
+    { id: 'wang', mount: null },
+  ]);
+});
+
+test('roomRows: only what follows an exit line, up to the first line that is not indented; the open state carries to the next chunk', () => {
+  const { roomRows } = globalThis.CatworldMap3d;
+  const first = roomRows('廣場 - \n    這裡明顯的出口是 east。\n    當你下次連線進來時，會從這裡開始。\n  甲(a)');
+  assert.deepEqual([riders(first.rows).map(r => r.id), first.open], [['a'], true]);
+  const second = roomRows('  乙(b)\n> sc\n  丙(c)', first.open);
+  assert.deepEqual([riders(second.rows).map(r => r.id), second.open], [['b'], false]);
+  assert.equal(roomRows('  丁(d)').rows, '', 'no exit line yet');
+});
+
+test('ridersOf: real room looks (player rows end with <發呆中>) read 崑崙 and 極狐 on 聖獸斯雷普尼爾, the others on foot', () => {
+  const read = name => fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'hunt', name), 'utf8');
+  const career = riders(read('look-career.txt'));
+  assert.equal(career.find(r => r.id === 'fanfist')?.mount, 'holy');
+  assert.equal(career.find(r => r.id === 'kenpi')?.mount, null);
+  assert.equal(career.find(r => r.id === 'sxd')?.mount, null);
+  assert.deepEqual(riders(read('look-valley.txt')).find(r => r.id === 'geats'), { id: 'geats', mount: 'holy' });
+});
+
+test('ridersOf: sentences without (id), monsters, corpses and the sc name line say nothing about anyone', () => {
+  assert.deepEqual(riders([
+    '愁雲騎著聖獸斯雷普尼爾運起內力',
+    '羅伊鼓手騎著白馬突然出現在這個地方。',
+    '黃泉月露娜騎著赤兔馬走了過來。',
+    '「駕！」的一聲，蘆屋道滿騎著赤兔馬瞬間消失於無際的草原。',
+    '  ※羅伊鼓手(drummer) [fight][kill]',
+    '  小明騎著白馬的屍體(corpse) [sac]',
+    '  人物名稱：「稱號」穆寇達(mukoda)',
+    '( 穆寇達騎著白馬 ) [75.1%]',
+  ].join('\n')), []);
+  // 遊戲輸出樣本裡的 ca 畫面開頭，不是房間的人物列（房間的列縮排兩格）
+  assert.deepEqual(riders('【 真  人 】鑄劍師第二代弟子「傳說的魔獸」愛吃肉的緋爾(fenrir)'), []);
+  assert.deepEqual(riders(''), []);
+  assert.deepEqual(riders(undefined), []);
+});

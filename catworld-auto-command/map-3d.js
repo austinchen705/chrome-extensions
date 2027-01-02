@@ -288,11 +288,41 @@ function inInterior(scene, mode) {
 // 站在室內只看得到同一格的人：怪與玩家的各欄位只留自己這一格，其他欄位照舊（回新物件，不改原本的）
 function hereOnly(scene) {
   const out = { ...scene };
-  for (const field of ['mobs', 'mobArt', 'mobStates', 'players', 'playerArt']) {
+  for (const field of ['mobs', 'mobArt', 'mobStates', 'players', 'playerArt', 'playerMounts']) {
     if (scene[field]) out[field] = Object.hasOwn(scene[field], scene.self) ? { [scene.self]: scene[field][scene.self] } : {};
   }
   return out;
 }
 
-globalThis.CatworldMap3d = { buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus, weatherOf, interiorsOf, dockSide, inInterior, hereOnly };
+// 一段輸出裡屬於房間內容的部分：出口行之後，到第一行不縮排的文字為止（指令回聲、下一個畫面的標題、sc／ca 的開頭…）。
+// 輸出分批到時把上一次的 open 帶進來；回 { rows, open }
+function roomRows(text, open = false) {
+  const rows = [];
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    if (/^\s*這裡(?:明顯的出口是|唯一的出口是)/.test(line)) open = true;
+    else if (line.trim() && !/^\s/.test(line)) open = false;
+    else if (open) rows.push(line);
+  }
+  return { rows: rows.join('\n'), open };
+}
+
+// 房間描述的人物列 → [{ id, mount }]：`名字騎著白馬(id)` 是有騎（mount＝馬的代號），以 (id) 結尾而沒寫騎著是沒騎（null）；id 轉小寫。
+// 只看房間裡東西的行（縮排兩格，標記的是「 *  」）而且結尾是 (英文ID)（後面可以有 <狀態> 與 [動作]），戰鬥、出現、離開的句子沒有 (id) 就不算；怪物（※）、屍體、sc 的人物名稱列不算
+const HORSES = { 白馬: 'white', 烏黑駒: 'black', 赤兔馬: 'redhare', 聖獸斯雷普尼爾: 'holy' };
+const PERSON_ROW = /^(.*?)\(([A-Za-z][^()]*)\)\s*(?:<[^>]*>\s*)*(?:\[[^\]]*\]\s*)*$/;
+const RIDING = /騎著(白馬|烏黑駒|赤兔馬|聖獸斯雷普尼爾)\s*$/;
+function ridersOf(text) {
+  const found = [];
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const row = raw.normalize('NFKC');
+    if (!/^(?: {2}| \* {2})\S/.test(row)) continue;
+    const line = row.trim();
+    if (line.startsWith('※') || /屍體|人物名稱/.test(line)) continue;
+    const match = PERSON_ROW.exec(line);
+    if (match) found.push({ id: match[2].trim().toLowerCase(), mount: HORSES[RIDING.exec(match[1])?.[1]] ?? null });
+  }
+  return found;
+}
+
+globalThis.CatworldMap3d = { roomRows, ridersOf, buildScene, routeTo, walkCommand, upDownOf, withExits, stepCommand, frontSlots, parseDamage, parseMobStatus, weatherOf, interiorsOf, dockSide, inInterior, hereOnly };
 })();

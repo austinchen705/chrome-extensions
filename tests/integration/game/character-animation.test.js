@@ -750,6 +750,29 @@ test('騎馬時用騎馬圖集：Mukoda 拿鞭也不換成鞭的單張圖，3D �
   dom.window.close();
 });
 
+test('selfSprite：外觀沒有騎馬圖集（預設）又在騎馬時回 null，3D 地圖改畫方塊人騎馬；下馬或有騎馬圖集的外觀照原本的圖', () => {
+  const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  const player=dom.window.CatworldCharacterAnimation.attach(dom.window.document.body,'hero.png','','','','','','','','',{
+    Mukoda:{practice:'mukoda-practice.png',combat:'mukoda-combat.png'},
+    'Mukoda・騎白馬':{practice:'white-practice.png',combat:'white-combat.png',frames:8},
+  });
+  player.setAppearance('預設');
+  player.render({practice:true});
+  assert.ok(player.selfSprite(), 'on foot: the default figure art');
+  player.setMount('white');
+  player.render({practice:true});
+  assert.equal(player.selfSprite(), null, 'mounted with no riding art: null so the 3D map seats a block figure on a horse');
+  player.setAppearance('Mukoda');
+  player.render({practice:true});
+  assert.ok(player.selfSprite()?.url.includes('white-practice.png'), 'a look with riding art keeps it');
+  player.setAppearance('預設');
+  player.setMount(null);
+  player.render({practice:true});
+  assert.ok(player.selfSprite(), 'dismounted: the default figure art again');
+  dom.window.close();
+});
+
 test('selfSprite：Mukoda 拿鞭（面板顯示鞭的單張圖）時，3D 地圖拿 Mukoda 圖集的鞭那一列，戰鬥用戰鬥圖集', () => {
   const dom = new JSDOM('<div></div>', {runScripts:'outside-only'});
   dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
@@ -828,5 +851,32 @@ test('selfSprite：Fenrir、Mukoda 在窩夫樓回泡湯圖（單格、bath）�
   player.render({practice:true,room:inn});
   const other=player.selfSprite();
   assert.ok(other && other.url.includes('hero.png') && !other.bath, 'an appearance without a bath art keeps its atlas');
+  dom.window.close();
+});
+
+test('坐騎偵測用自己的 ID：l <ID> 的角色列決定坐騎，sc 的人物名稱列、別人的列、沒有 ID 時都不動', () => {
+  const dom = new JSDOM('', {runScripts:'outside-only'});
+  dom.window.eval(fs.readFileSync('catworld-auto-command/character-animation.js','utf8'));
+  let id = '';
+  const tracker = dom.window.CatworldCharacterAnimation.createMountTracker(() => id);
+  assert.equal(tracker.feed('> l ming\n「稱號」小明騎著白馬(ming)\n'), false, 'own ID unknown');
+  id = 'Ming';
+  assert.equal(tracker.feed('> l mukoda\n「稱號」穆寇達騎著白馬(mukoda)\n'), false, 'someone else');
+  assert.equal(tracker.mount(), null);
+  assert.equal(tracker.feed('> l ming\n'), false);
+  assert.equal(tracker.feed('人物名稱：「稱號」小明騎著白馬(ming)\n'), false, 'the sc name line');
+  assert.equal(tracker.feed('「稱號」小明騎著赤兔馬(ming)\n'), true);
+  assert.equal(tracker.mount(), 'redhare');
+  assert.equal(tracker.feed('> l ming\n「稱號」小明(ming)\n'), true, 'looked again: on foot');
+  assert.equal(tracker.mount(), null);
+  assert.equal(tracker.feed('你翻身騎到白馬的背上。\n'), true);
+  assert.equal(tracker.mount(), 'white');
+  assert.equal(tracker.set('white'), false, 'same horse');
+  assert.equal(tracker.set('holy'), true);
+  assert.equal(tracker.mount(), 'holy');
+  assert.equal(tracker.set(null), true);
+  assert.equal(tracker.feed('你翻身騎到白馬的背上。\n'), true);
+  assert.equal(tracker.feed('你從白馬的背上跳了下來\n'), true);
+  assert.equal(tracker.mount(), null);
   dom.window.close();
 });

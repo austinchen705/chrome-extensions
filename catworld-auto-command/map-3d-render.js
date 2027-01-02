@@ -53,6 +53,7 @@ const artSig = art => (art ? `${art.url.length}:${art.url.slice(-40)}:${art.col}
 const KNOCKED_OUT = '昏迷不醒'; // 房間畫面裡怪的 <狀態>：小人倒在地上
 const ART_FIRST = 0.34; // 第一人稱怪物立牌的邊長（圖集每格與單張圖都是正方形）
 const ART_OVER = 0.5; // 俯視的立牌畫大一點（鏡頭遠）
+const ART_RIDING = 0.75; // 別的玩家的騎馬圖一格裡有馬有人，畫大一點，人才和步行的差不多大
 const FONT = '600 64px "Microsoft JhengHei", "PingFang TC", sans-serif';
 
 // 像素貼圖的畫法：[基色 r,g,b, 雜訊幅度, 加上去的細節（g＝2D 畫筆、px(x,y,色)、rnd）]
@@ -954,7 +955,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     if (key === cardKey) return;
     cardKey = key;
     const token = ++cardToken;
-    if (!info) { clearCard(); meVoxel.visible = true; return; }
+    if (!info) { clearCard(); syncSelfHorse(); return; }
     if (!bitmaps.has(info.url)) bitmaps.set(info.url, fetch(info.url).then(response => response.blob()).then(blob => win.createImageBitmap(blob)));
     bitmaps.get(info.url).then(bitmap => {
       if (token !== cardToken) return;
@@ -974,13 +975,13 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       me.add(sprite);
       card = { sprite, texture, material: spriteMaterial, info, bitmap, cell, col: info.col };
       placeSelf();
-      meVoxel.visible = false;
+      syncSelfHorse();
       invalidate();
     }).catch(error => {
       if (token !== cardToken) return;
       console.warn('[catworld] 3D 地圖的角色圖載入失敗，改用方塊小人', error);
       clearCard();
-      meVoxel.visible = true;
+      syncSelfHorse();
       bitmaps.delete(info.url);
     });
   }
@@ -2141,6 +2142,157 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     }
     if (info.target) arrowMark(group, sink, x, arrowY, z, arrowSize);
   }
+  // ---------- 騎馬（只有俯視畫） ----------
+  // 圓滾滾的 Q 版玩具馬（球與圓柱拼的，外圍一圈深色描邊）加坐在鞍上的方塊人。幾何、描邊材質、光暈各一份，第一次有人騎馬才建，dispose 時釋放
+  const COATS = {
+    white: { body: '#e9e6de', mane: '#c9c4d4', hoof: '#6a6470', cloth: '#3b6fc4', trim: '#f2cc60' },
+    black: { body: '#3a3844', mane: '#121118', hoof: '#0e0d12', cloth: '#b33a3a', trim: '#d8d4e0' },
+    redhare: { body: '#c2401f', mane: '#5c140a', hoof: '#2a120c', cloth: '#f0b838', trim: '#fff0b0' },
+    holy: { body: '#ecd07a', mane: '#fffbe6', hoof: '#a8843a', cloth: '#6a58c8', trim: '#fff6c0' },
+  };
+  // 馬的朝向固定在世界座標（依預設鏡頭的水平角算一次，稍微側向鏡頭），轉鏡頭時馬不跟著轉
+  const HORSE_VIEW = Math.atan2(8, 12);
+  const HORSE_HEADING = HORSE_VIEW - 0.38;
+  const SEAT_X = -0.025; // 鞍中心在馬身上的位置（馬頭朝本地 +x）
+  const SELF_HORSE = 1.5, OTHER_HORSE = 1.15;
+  // 同格玩家有人騎馬時的站位（以預設畫面的右、左、前為準），拉開才不會疊在一起
+  const HORSE_SPOTS = [[0.72, 0.25], [-0.72, 0.25], [0, 0.9]];
+  const horseSpot = (room, i) => {
+    const [side, ahead] = HORSE_SPOTS[i];
+    return [room.x + Math.cos(HORSE_VIEW) * side + Math.sin(HORSE_VIEW) * ahead, room.z - Math.sin(HORSE_VIEW) * side + Math.cos(HORSE_VIEW) * ahead];
+  };
+  let kit = null;
+  function horseKit() {
+    if (kit) return kit;
+    const c = doc.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 4, 32, 32, 31);
+    grad.addColorStop(0, 'rgba(255,240,170,.75)');
+    grad.addColorStop(1, 'rgba(255,220,120,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    const glowMap = new THREE.CanvasTexture(c);
+    kit = {
+      ball: new THREE.SphereGeometry(1, 16, 12),
+      tube: new THREE.CylinderGeometry(1, 0.82, 1, 10),
+      cone: new THREE.ConeGeometry(1, 1, 8),
+      star: new THREE.OctahedronGeometry(0.016),
+      ink: new THREE.MeshBasicMaterial({ color: '#1d1418', side: THREE.BackSide }),
+      starMaterial: new THREE.MeshBasicMaterial({ color: '#fffbe0' }),
+      glowMap,
+      glow: new THREE.SpriteMaterial({ map: glowMap, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.42 }),
+    };
+    return kit;
+  }
+  function toyHorse(coat) {
+    const c = COATS[coat];
+    const { ball, tube, cone, star, ink, starMaterial, glow } = horseKit();
+    const group = new THREE.Group();
+    const add = (geometry, color, x, y, z, sx, sy, sz, rz = 0, line = 0.009) => {
+      const mesh = new THREE.Mesh(geometry, material(color));
+      mesh.position.set(x, y, z);
+      mesh.scale.set(sx, sy, sz);
+      mesh.rotation.z = rz;
+      group.add(mesh);
+      if (!line) return;
+      const edge = new THREE.Mesh(geometry, ink);
+      edge.position.copy(mesh.position);
+      edge.rotation.copy(mesh.rotation);
+      if (geometry === ball) edge.scale.set(sx + line, sy + line, sz + line); else edge.scale.set(sx * 1.35, sy * 1.08, sz * 1.35);
+      group.add(edge);
+    };
+    const holy = coat === 'holy'; // 斯雷普尼爾八隻腳
+    (holy ? [[-0.14, -0.35], [-0.07, 0.3], [0.06, -0.3], [0.135, 0.35]] : [[-0.095, 0.16], [0.095, -0.12]]).forEach(([x, rz]) => [-0.045, 0.045].forEach(z => {
+      add(tube, c.body, x, 0.065, z, 0.022, 0.11, 0.022, rz);
+      add(ball, c.hoof, x + Math.sin(rz) * 0.055, 0.017, z, 0.026, 0.019, 0.028);
+    }));
+    add(ball, c.body, 0, 0.15, 0, 0.165, 0.08, 0.082); // 身體、脖子、頭、鼻子
+    add(tube, c.body, 0.14, 0.218, 0, 0.042, 0.125, 0.042, -0.55);
+    add(ball, c.body, 0.197, 0.288, 0, 0.06, 0.053, 0.051);
+    add(ball, c.body, 0.249, 0.267, 0, 0.042, 0.033, 0.037, -0.35);
+    [-0.02, 0.02].forEach(z => add(ball, '#3a2228', 0.286, 0.27, z, 0.007, 0.007, 0.007, 0, 0));
+    [-0.035, 0.035].forEach(z => add(cone, c.body, 0.176, 0.348, z, 0.018, 0.046, 0.015, 0.15, 0));
+    [-0.045, 0.045].forEach(z => {
+      add(ball, '#17101a', 0.22, 0.3, z, 0.014, 0.018, 0.01, 0, 0);
+      add(ball, '#ffffff', 0.226, 0.307, z * 1.17, 0.006, 0.007, 0.005, 0, 0);
+    });
+    [[0.197, 0.338, 0.024], [0.158, 0.315, 0.027], [0.128, 0.28, 0.028], [0.108, 0.24, 0.026], [0.095, 0.205, 0.02]].forEach(([x, y, r]) => add(ball, c.mane, x, y, 0, r, r, r * 0.9, 0, 0.007));
+    add(ball, c.mane, -0.185, 0.17, 0, 0.05, 0.042, 0.04); // 尾巴、鞍墊
+    add(ball, c.mane, -0.215, 0.125, 0, 0.042, 0.062, 0.035, -0.4);
+    add(ball, c.cloth, -0.01, 0.17, 0, 0.082, 0.067, 0.087, 0, 0);
+    add(ball, c.trim, -0.01, 0.214, 0, 0.055, 0.02, 0.05, 0, 0);
+    if (holy) { // 淡金色光暈加光點
+      const shine = new THREE.Sprite(glow);
+      shine.scale.set(0.79, 0.63, 1);
+      shine.position.y = 0.21;
+      group.add(shine);
+      [[-0.2, 0.32, 0.08], [0.24, 0.36, 0.02], [0.02, 0.07, 0.16], [-0.14, 0.1, 0.14], [0.14, 0.44, -0.04]].forEach(([x, y, z]) => {
+        const mesh = new THREE.Mesh(star, starMaterial);
+        mesh.position.set(x, y, z);
+        mesh.scale.y = 1.8;
+        group.add(mesh);
+      });
+    }
+    return group;
+  }
+  // 帶深色描邊的方塊
+  function inked(group, w, h, d, color, x, y, z, line = 0.012) {
+    const geometry = crowdGeometry(w, h, d);
+    const mesh = new THREE.Mesh(geometry, material(color));
+    mesh.position.set(x, y, z);
+    const edge = new THREE.Mesh(geometry, horseKit().ink);
+    edge.position.copy(mesh.position);
+    edge.scale.set((w + line) / w, (h + line) / h, (d + line) / d);
+    group.add(edge, mesh);
+  }
+  // 坐姿方塊小人：屁股落在鞍面（0.23）上，兩腿跨坐在馬身兩側，手往前握韁，頭稍微轉向鏡頭
+  function seatedBlock(group, cloth, skin, pants) {
+    for (const s of [-1, 1]) {
+      inked(group, 0.085, 0.036, 0.042, pants, SEAT_X + 0.03, 0.235, s * 0.085);
+      inked(group, 0.036, 0.095, 0.034, pants, SEAT_X + 0.068, 0.183, s * 0.102);
+      inked(group, 0.056, 0.028, 0.038, '#2b2024', SEAT_X + 0.08, 0.125, s * 0.102);
+      inked(group, 0.085, 0.03, 0.03, cloth, SEAT_X + 0.035, 0.32, s * 0.069);
+      inked(group, 0.026, 0.028, 0.028, skin, SEAT_X + 0.09, 0.318, s * 0.069);
+    }
+    inked(group, 0.07, 0.036, 0.11, pants, SEAT_X, 0.251, 0); // 屁股
+    inked(group, 0.064, 0.105, 0.105, cloth, SEAT_X, 0.321, 0); // 上身
+    const head = new THREE.Group();
+    head.position.set(SEAT_X, 0.419, 0);
+    head.rotation.y = -0.6;
+    inked(head, 0.088, 0.085, 0.092, skin, 0, 0, 0);
+    for (const s of [-1, 1]) inked(head, 0.008, 0.018, 0.016, '#241a1a', 0.046, 0.002, s * 0.023, 0);
+    group.add(head);
+  }
+  // 一匹馬加騎士，腳底在回傳群組的原點（含圓形假陰影）
+  function rider(coat, cloth, skin, scale) {
+    const group = new THREE.Group();
+    const frame = new THREE.Group();
+    frame.rotation.y = HORSE_HEADING;
+    frame.scale.setScalar(scale);
+    frame.add(toyHorse(coat));
+    seatedBlock(frame, cloth, skin, '#3a3040');
+    group.add(frame, blob(0, 0.004, 0, 0.27 * scale));
+    return group;
+  }
+  // 自己沒有角色圖（或還沒載入）而且在騎馬：方塊小人換成坐在馬上的（有圖時角色面板的圖本身就是騎馬圖）
+  let selfHorse = null; // { coat, group }
+  let selfCoat = null;
+  function syncSelfHorse() {
+    const want = card ? null : selfCoat;
+    if ((selfHorse?.coat ?? null) !== want) {
+      if (selfHorse) me.remove(selfHorse.group);
+      selfHorse = null;
+      if (want) {
+        selfHorse = { coat: want, group: rider(want, '#f2cc60', '#ffe08a', SELF_HORSE) };
+        selfHorse.group.position.y = FLOOR;
+        me.add(selfHorse.group);
+      }
+    }
+    meVoxel.visible = !card && !selfHorse;
+    halo.scale.setScalar(selfHorse ? 1.25 : 1);
+  }
+
   // 俯視的怪物立牌站位（相對房間中心）：左右兩側各兩排，一左一右輪流，不擋在自己（鏡頭那一側）前面
   const SIDE_SLOTS = [[-0.42, 0.12], [0.42, 0.12], [-0.42, 0.4], [0.42, 0.4], [-0.68, 0], [0.68, 0], [-0.68, 0.28], [0.68, 0.28]];
   function buildCrowd(data) {
@@ -2177,17 +2329,26 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       const room = key === front ? null : byKey[key];
       if (!room || !ids.length) return;
       const arts = data.playerArt?.[key] ?? []; // 每個玩家的立牌圖（和 ids 同順序）；完全沒有圖時維持整間房一個方塊小人
-      if (arts.some(Boolean)) {
-        // 玩家站房間前緣（靠鏡頭那一側）一排，每個人各自一張立牌（圖載入失敗的那個畫方塊小人）
-        const shown = Math.min(ids.length, MAX_PLAYER_ART);
+      const mounts = mode === 'over' ? data.playerMounts?.[key] ?? [] : []; // 騎馬只畫在俯視
+      const shown = Math.min(ids.length, MAX_PLAYER_ART);
+      const riding = mounts.slice(0, shown).some(Boolean);
+      if (riding || arts.some(Boolean)) {
+        // 玩家站房間前緣（靠鏡頭那一側）一排，每個人各自一張立牌（圖載入失敗的那個畫方塊小人）；有人騎馬時改用拉開的站位，
+        // 騎馬的人畫該外觀的騎馬圖，沒有（通用角色、圖沒下載或載入失敗）就是方塊人坐在馬上
         ids.slice(0, shown).forEach((id, i) => {
-          const x = room.x + (i - (shown - 1) / 2) * 0.34;
-          const z = room.z + 0.44;
-          (arts[i] && mobSprite(arts[i], crowd, crowdOwn, x, z, { size: ART_OVER })) || figure(x, z, PLAYER_CLOTHES[hashOf(id) % PLAYER_CLOTHES.length], '#f0d2b0');
+          const [x, z] = riding ? horseSpot(room, i) : [room.x + (i - (shown - 1) / 2) * 0.34, room.z + 0.44];
+          const mount = mounts[i];
+          const art = mount ? mount.art : arts[i];
+          if (art && mobSprite(art, crowd, crowdOwn, x, z, { size: mount ? ART_RIDING : ART_OVER })) return;
+          const cloth = PLAYER_CLOTHES[hashOf(id) % PLAYER_CLOTHES.length];
+          if (!mount) { figure(x, z, cloth, '#f0d2b0'); return; }
+          const group = rider(mount.horse, cloth, '#f0d2b0', OTHER_HORSE);
+          group.position.set(x, FLOOR, z);
+          crowd.add(group);
         });
         if (ids.length > shown) {
           const count = label(`×${ids.length}`, '#9ecbff', 0.22, crowdOwn);
-          count.position.set(room.x, FLOOR + ART_OVER + 0.12, room.z + 0.44);
+          count.position.set(room.x, FLOOR + (riding ? ART_RIDING : ART_OVER) + 0.12, room.z + 0.44);
           crowd.add(count);
         }
         return;
@@ -2689,7 +2850,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const playerArtKey = Object.values(data.playerArt ?? {}).flat().map(artSig);
     const deadNow = new Set(Object.entries(data.mobStates ?? {}).flatMap(([room, list]) => list.flatMap((info, i) => info.dead ? [`${room}#${i}`] : [])));
     fallen.forEach(key => { if (!deadNow.has(key)) fallen.delete(key); });
-    const nextCrowd = JSON.stringify([data.players, playerArtKey, data.mobs, artKey, data.mobStates, data.targets, data.route, mode === 'first' ? data.self : '']);
+    const mountKey = Object.entries(data.playerMounts ?? {}).map(([room, list]) => [room, list.map(item => (item ? [item.horse, item.art ? artSig(item.art) : ''] : null))]);
+    const nextCrowd = JSON.stringify([mountKey, data.players, playerArtKey, data.mobs, artKey, data.mobStates, data.targets, data.route, mode === 'first' ? data.self : '']);
     if (rebuilt || nextCrowd !== crowdKey) {
       crowdKey = nextCrowd;
       buildCrowd(data);
@@ -2704,6 +2866,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     placeSelf();
     applySprings();
     setSelfSprite(data.selfSprite ?? null);
+    selfCoat = data.selfMount ?? null;
+    syncSelfHorse();
     buildTags();
     placeMobBar();
     showSelfBar();
@@ -2820,6 +2984,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     [sway.trunk, sway.leaf, blobMaterial, cloudMaterial, sky.material, rainMaterial, snowMaterial].forEach(item => item.dispose());
     [blobTexture, sky.material.map, blobGeometry, cloudGeometry, sky.geometry, rainGeometry, snowGeometry].forEach(item => item.dispose());
     steamMap?.dispose();
+    if (kit) Object.values(kit).forEach(item => item.dispose());
     renderer.dispose();
     renderer.forceContextLoss?.();
     canvas.remove();

@@ -2244,3 +2244,78 @@ ui('weather: echoed commands and chat that mention the sky are not weather', asy
     assert.equal(lastScene(page).weather, 'clear');
   } finally { page.close(); }
 });
+
+// ---------- 騎馬（俯視）：房間描述的人物列記下誰騎什麼馬 ----------
+const plainOf = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+const persons = (page, lines) => page.output(`<span>測試房間 - \n    這裡是房間。\n    這裡明顯的出口是 east。\n${lines.map(line => `  ${line}\n`).join('')}</span>`);
+const RIDER_ASSETS = [...PLAYER_ART_ASSETS, 'player-fenrir-mount-redhare', 'player-fenrir-mount-holy'];
+
+ui('mount: riders seen in a room description are remembered per ID (wherever they go) and forgotten when seen on foot; combat lines change nothing', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    gmcp(page, 'map.sync', { name: 't', players: { a: ['p1', 'p2'], b: ['p3'] } });
+    assert.ok(await waitFor(() => lastScene(page).players['t/b']));
+    assert.deepEqual(plainOf(lastScene(page).playerMounts), {}, 'nobody seen yet');
+    persons(page, ['「稱號」甲騎著白馬(P1)', '普通百姓 乙(p2)']);
+    assert.ok(await waitFor(() => lastScene(page).playerMounts?.['t/a']));
+    assert.deepEqual(plainOf(lastScene(page).playerMounts), { 't/a': [{ horse: 'white', art: null }, null] });
+    gmcp(page, 'map.sync', { name: 't', players: { a: ['p2'], b: ['p1', 'p3'] } });
+    assert.ok(await waitFor(() => lastScene(page).playerMounts?.['t/b']), 'still mounted in another room');
+    assert.deepEqual(plainOf(lastScene(page).playerMounts), { 't/b': [{ horse: 'white', art: null }, null] });
+    page.output('<span>甲騎著聖獸斯雷普尼爾運起內力\n丙騎著赤兔馬突然出現在這個地方。\n</span>');
+    await sleep(900);
+    assert.deepEqual(plainOf(lastScene(page).playerMounts), { 't/b': [{ horse: 'white', art: null }, null] });
+    persons(page, ['「稱號」甲(p1)']);
+    assert.ok(await waitFor(() => !lastScene(page).playerMounts?.['t/b']), 'seen on foot: forgotten');
+  } finally { page.close(); }
+});
+
+ui('mount: a listed look gets that look\'s riding atlas, generic characters and missing atlases get none (block figure on a horse); the on-foot art is untouched', async () => {
+  const page = await bootWithArt({ characterAnimationEnabled: true, map3dPlayerLooks: 'p1 = Fenrir\np3 = 竹筍' }, RIDER_ASSETS);
+  try {
+    await withPlayers(page, { a: ['p1', 'p2', 'p3'] });
+    assert.ok(await waitFor(() => playerArtOf(page)?.[0]));
+    const onFoot = playerArtOf(page);
+    persons(page, ['甲騎著赤兔馬(p1)', '乙騎著白馬(p2)', '丙騎著白馬(p3)']);
+    assert.ok(await waitFor(() => lastScene(page).playerMounts?.['t/a']?.[2]));
+    assert.deepEqual(plainOf(lastScene(page).playerMounts['t/a']), [
+      { horse: 'redhare', art: { url: 'assets/player-fenrir-mount-redhare.png', cols: 8, rows: 6, col: 0, row: 0 } },
+      { horse: 'white', art: null },
+      { horse: 'white', art: null },
+    ]);
+    assert.deepEqual(playerArtOf(page), onFoot, 'first person keeps using playerArt');
+    persons(page, ['甲騎著聖獸斯雷普尼爾(p1)']);
+    assert.ok(await waitFor(() => lastScene(page).playerMounts['t/a'][0].horse === 'holy'), 'another horse');
+    assert.match(lastScene(page).playerMounts['t/a'][0].art.url, /fenrir-mount-holy/);
+  } finally { page.close(); }
+});
+
+ui('mount: your own horse comes from your own room line, `l <own id>` and the mount sentences, not from others', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    gmcp(page, 'char.id', 'Me');
+    await sleep(100);
+    assert.equal(lastScene(page).selfMount, null);
+    persons(page, ['甲騎著白馬(p1)']);
+    await sleep(900);
+    assert.equal(lastScene(page).selfMount, null);
+    persons(page, ['「稱號」我騎著烏黑駒(me)']);
+    assert.ok(await waitFor(() => lastScene(page).selfMount === 'black'));
+    assert.deepEqual(plainOf(lastScene(page).playerMounts), {});
+    page.output('<span>你從烏黑駒的背上跳了下來\n</span>');
+    assert.ok(await waitFor(() => lastScene(page).selfMount === null));
+    page.output('<span>&gt; l me\n「稱號」我騎著聖獸斯雷普尼爾(me)\n</span>');
+    assert.ok(await waitFor(() => lastScene(page).selfMount === 'holy'));
+    // 進房後緊接著的 sc／ca 畫面有自己的名字列（樣本格式），不是房間的列；列完人物後的其他輸出也不算
+    persons(page, ['普通百姓 乙(p2)']);
+    page.output('<span>【 真  人 】鑄劍師第二代弟子「傳說的魔獸」愛吃肉的緋爾(me)\n\n 你是一位十六歲的男性人類。\n「稱號」我(me)\n  「稱號」我(me)\n</span>');
+    await sleep(900);
+    assert.equal(lastScene(page).selfMount, 'holy');
+    // 房間的列分兩批到也算
+    page.output('<span>測試房間 - \n    這裡明顯的出口是 east。\n    當你下次連線進來時，會從這裡開始。\n</span>');
+    page.output('<span>  「稱號」我(me)\n</span>');
+    assert.ok(await waitFor(() => lastScene(page).selfMount === null));
+  } finally { page.close(); }
+});

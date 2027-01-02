@@ -147,7 +147,8 @@ function createFaintTracker() {
     fainted: () => fainted,
   };
 }
-function createMountTracker() {
+// 自己的坐騎。ownId() 回自己的角色 ID（還不知道回空字串，那時只認上下馬的句子）
+function createMountTracker(ownId = () => '') {
   const mounts = [['white', '騎著白馬'], ['black', '騎著烏黑駒'], ['redhare', '騎著赤兔馬'], ['holy', '騎著聖獸斯雷普尼爾']];
   let current = null;
   let tail = '';
@@ -164,16 +165,18 @@ function createMountTracker() {
         lookRequested = false;
         return true;
       }
-      if (/(?:^|[\r\n])\s*>?\s*l\s+mukoda\s*(?:[\r\n]|$)/i.test(added)) lookRequested = true;
+      const id = String(ownId() ?? '').trim().toLowerCase();
+      if (id && added.toLowerCase().split(/[\r\n]+/).some(line => line.replace(/^\s*>?\s*/, '').trimEnd().split(/\s+/).join(' ') === `l ${id}`)) lookRequested = true;
       const text = (tail + added).slice(-4096);
       tail = text.slice(-512);
-      if (!lookRequested) return false;
-      const lookIndex = text.toLowerCase().lastIndexOf('l mukoda');
-      let index = lookIndex;
-      while ((index = text.indexOf('(mukoda)', index)) >= 0) {
-        const previousMarker = text.lastIndexOf('(mukoda)', index - 1);
-        const entry = text.slice(Math.max(index - 180, previousMarker + '(mukoda)'.length), index + '(mukoda)'.length);
-        index += '(mukoda)'.length;
+      if (!lookRequested || !id) return false;
+      const marker = `(${id})`;
+      const lower = text.toLowerCase();
+      let index = lower.lastIndexOf(`l ${id}`);
+      while ((index = lower.indexOf(marker, index)) >= 0) {
+        const previousMarker = lower.lastIndexOf(marker, index - 1);
+        const entry = text.slice(Math.max(index - 180, previousMarker + marker.length), index + marker.length);
+        index += marker.length;
         if (!entry.includes('「') || !entry.includes('」') || entry.includes('人物名稱')) continue;
         const mount = mounts.reduce((latestMount, [type, phrase]) => entry.lastIndexOf(phrase) > latestMount.position
           ? { type, position: entry.lastIndexOf(phrase) } : latestMount, { type: null, position: -1 }).type;
@@ -185,6 +188,12 @@ function createMountTracker() {
       return false;
     },
     mount: () => current,
+    // 房間描述裡自己那一列（CatworldMap3d.ridersOf）看到的坐騎，沒騎是 null；有變回 true
+    set(mount) {
+      if (mount === current) return false;
+      current = mount;
+      return true;
+    },
   };
 }
 const STYLE = `
@@ -493,6 +502,7 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
   // 3D 地圖用（唯讀）：目前外觀與武器那一列的待機圖（圖集第一欄）：{ url, cols, rows, col, row, combat }；沒有圖、或現在是單張的特殊圖（鞭、疲態）回 null；泡湯圖回單格的 { …, bath: true, combat: null }。
   // combat＝戰鬥時播的格子 { from, count, ms }，和上面 cw-combat／cw-eight 的欄數與速度一樣（八格的圖整列播，其他是後四欄）；單張的圖是 null
   function selfSprite() {
+    if (mountedType && !mountedSkins[appearanceSelect.value]?.[mountedType]) return null; // 騎馬但這個外觀沒有騎馬圖集（預設）：3D 地圖畫方塊人騎馬
     // 鞭的單張圖 3D 用不了，改給 Mukoda 圖集（八格六列）裡鞭那一列
     const whip = sprite.dataset.whipPractice === 'true' ? 'practice' : sprite.dataset.whipCombat === 'true' ? 'combat' : '';
     const whipAtlas = whip && skins.Mukoda?.[whip];
@@ -514,10 +524,11 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     return art.known && !art.special ? { url: art.url, cols: 3, rows: sheetRows(art.sheet), col: art.frame % 3, row: Math.floor(art.frame / 3) } : { url: art.url, cols: 1, rows: 1, col: 0, row: 0 };
   }
   // 3D 地圖的其他玩家立牌用（唯讀）：{ generic: 欄 } 是 nearby-players 圖（三個通用角色橫排）的那一欄，{ skin: 外觀名 } 是該外觀圖集的待機格（第一欄、劍那一列）；
-  // 對應的圖還沒下載、或外觀名不認得回 null（3D 畫方塊小人）。和面板的外觀選擇無關，別的玩家只畫待機
-  function playerSprite({ generic, skin } = {}) {
+  // 加 mount（white 等）給該外觀騎那匹馬的圖集；對應的圖還沒下載、或外觀名不認得回 null（3D 畫方塊小人）。和面板的外觀選擇無關，別的玩家只畫待機
+  function playerSprite({ generic, skin, mount } = {}) {
     if (Number.isInteger(generic)) return nearbyPlayersUrl ? { url: nearbyPlayersUrl, cols: 3, rows: 1, col: generic, row: 0 } : null;
-    const entry = Object.hasOwn(skins, skin) ? skins[skin] : null;
+    const name = mount ? mountedSkins[skin]?.[mount] : skin; // 騎馬時只給該外觀的騎馬圖集，沒有就回 null
+    const entry = Object.hasOwn(skins, name) ? skins[name] : null;
     const url = typeof entry === 'object' ? entry?.practice : entry;
     return url ? { url, cols: 8, rows: 6, col: 0, row: 0 } : null;
   }
