@@ -14,7 +14,7 @@ const located = (page, code, map = 't') => gmcp(page, 'room.location', { map, co
 
 // 假繪製器：記在頁面的 __map3d 裡，測試從外面讀（JSON 複製一份，才不會碰到 jsdom 視窗的 Array 原型）
 const PRELOAD = `
-globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], mobHealth: [], shops: 0, refits: 0, failLoad: false, failCreate: false };
+globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], specials: [], mobHealth: [], shops: 0, refits: 0, failLoad: false, failCreate: false };
 globalThis.CatworldMap3dRender = {
   loadThree: async () => { __map3d.imports += 1; if (__map3d.failLoad) throw new Error('no three'); return {}; },
   create: (container, THREE, options) => {
@@ -29,6 +29,7 @@ globalThis.CatworldMap3dRender = {
       setMotion: on => __map3d.motions.push(on),
       hit: event => __map3d.hits.push(JSON.stringify(event)),
       setMobHealth: event => __map3d.mobHealth.push(JSON.stringify(event)),
+      special: event => __map3d.specials.push(JSON.stringify(event)),
       shopPop: () => { __map3d.shops += 1; },
       refit: () => { __map3d.refits += 1; },
       dispose: () => __map3d.calls.push('dispose'),
@@ -38,6 +39,7 @@ globalThis.CatworldMap3dRender = {
 const fake = page => page.w.__map3d;
 const scenes = page => fake(page).scenes.map(text => JSON.parse(text));
 const lastScene = page => scenes(page).at(-1);
+const specials = page => Array.from(fake(page).specials, text => JSON.parse(text));
 const hits = page => Array.from(fake(page).hits, text => JSON.parse(text)); // 頁面的 Array 和測試的不同個，deepEqual 要先換成這邊的
 
 // a ─ b(客) → c，右邊隔兩格是通往別區的標記；區域 u 是另一張圖（沒顯示）
@@ -2014,4 +2016,57 @@ ui('player art: changing the list while the page is open changes the art without
     page.changeListeners.forEach(listener => listener({ map3dPlayerLooks: { oldValue: 'p1 = 竹筍' } }, 'local'));
     assert.ok(await waitFor(() => playerArtOf(page)?.[0]?.url === 'assets/nearby-players.png'), 'list removed: generic again');
   } finally { page.close(); }
+});
+
+// ---------- 特攻特效：放招冷卻圈（#perform 裡的 div 開始跑 cooldown 動畫）開始時，繪製器收到一個事件帶正在打的那隻 ----------
+const PERFORM = `document.body.insertAdjacentHTML('beforeend', '<div id=perform><div></div></div>'); document.getElementById('perform').firstElementChild.getAnimations = () => [{ playState: 'running' }];`;
+const fireSpecial = page => {
+  const event = new page.w.Event('animationstart', { bubbles: true });
+  Object.defineProperty(event, 'animationName', { value: 'cooldown' });
+  page.w.document.getElementById('perform').firstElementChild.dispatchEvent(event);
+};
+
+ui('special: the cooldown starting while you fight sends one event with the fought mob index (and again for the next special)', async () => {
+  const page = await boot({}, PERFORM);
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)', '老虎(t1)'], '老虎', 1);
+    fireSpecial(page);
+    assert.ok(await waitFor(() => specials(page).length === 1));
+    assert.deepEqual(specials(page), [{ index: 1 }]);
+    fireSpecial(page);
+    assert.ok(await waitFor(() => specials(page).length === 2));
+  } finally { page.close(); }
+});
+
+ui('special: a mob in the room but no fight sends nothing', async () => {
+  const page = await boot({}, PERFORM);
+  try {
+    await ready(page);
+    roomView(page, 'east', ['野狼(w1)']);
+    assert.ok(await waitFor(() => lastScene(page).mobs['t/a']));
+    fireSpecial(page);
+    await sleep(400);
+    assert.deepEqual(specials(page), []);
+  } finally { page.close(); }
+});
+
+ui('special: while the 3D map is not drawing (map window closed) or the switch is off nothing is sent', async () => {
+  const page = await boot({}, PERFORM);
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)'], '野狼', 0);
+    closeMap(page);
+    assert.ok(await waitFor(() => fake(page).calls.at(-1) === 'visible:false'));
+    fireSpecial(page);
+    await sleep(400);
+    assert.deepEqual(specials(page), [], 'not drawing');
+  } finally { page.close(); }
+  const off = await bootPage({ preload: PRELOAD + PERFORM });
+  try {
+    await sleep(300);
+    fireSpecial(off);
+    await sleep(300);
+    assert.deepEqual(specials(off), [], 'switch off');
+  } finally { off.close(); }
 });

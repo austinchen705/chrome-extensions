@@ -1491,7 +1491,7 @@ function watchSpecialAttackCooldown() {
   const perform = document.getElementById('perform');
   if (!perform) return;
   perform.addEventListener('animationstart', event => {
-    if (event.target === perform.firstElementChild && event.animationName === 'cooldown' && cooldownRunning('perform')) characterAnimation?.specialAttack();
+    if (event.target === perform.firstElementChild && event.animationName === 'cooldown' && cooldownRunning('perform')) { characterAnimation?.specialAttack(); map3d?.special(); }
   });
 }
 // 角色忙碌：狀態欄（#status）是「忙碌」開頭（遊戲可能寫「忙碌:3」），或忙碌冷卻條（#busy）在跑

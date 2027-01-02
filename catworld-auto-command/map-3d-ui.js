@@ -798,6 +798,13 @@ function attach(deps) {
     markDeath(String(text));
   }
 
+  // 放特攻（content.js 在放招冷卻圈開始轉時呼叫）：正在打怪才交給繪製器，帶那隻怪的序號（事件，不進場景簽章）
+  function special() {
+    const index = latest?.combat?.index ?? -1;
+    if (!renderer || !drawing || index < 0) return;
+    try { renderer.special?.({ index }); } catch (error) { fail(error); }
+  }
+
   // 「<對手>死了。」單獨一行（回聲的指令行、「你」開頭的不算）：正在打的那隻倒下；名字要對得上對手或它的頭銜尾巴
   function markDeath(text) {
     const seen = deps.seen?.() ?? null;
@@ -820,7 +827,7 @@ function attach(deps) {
     renderer?.setMotion?.(motion);
   }
 
-  return { setEnabled, setMotion, feed, destroy: () => setEnabled(false), facing: () => facing };
+  return { setEnabled, setMotion, feed, special, destroy: () => setEnabled(false), facing: () => facing };
 }
 
 globalThis.CatworldMap3dUI = { attach };

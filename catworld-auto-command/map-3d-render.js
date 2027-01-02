@@ -1,13 +1,13 @@
 // 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出像素風的方塊世界（草地、石板房間、土路、單行道箭頭、依標記字蓋的各種小房子與標記字、
 // 通往別區的環、固定亂數的樹與石頭、方塊小人、上下樓的階梯與洞）。自己在俯視時用角色動畫的圖（scene.selfSprite）做成面向鏡頭的立牌，沒有圖就用方塊小人。貼圖全部執行時用 canvas 畫成 16×16 再用最近點取樣放大，沒有任何圖檔；
 // 天空是漸層的大球、第一人稱時有緩緩飄動的方塊雲；不開真陰影，小人與樹腳下用圓形的假陰影；樹會輕輕搖（頂點著色器裡算，不用每張更新矩陣）。
-// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵), selfHealth() → 自己的氣 0～100 或 NaN }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), hit({ side, amount, index }), setMobHealth({ index, pct } 或 null), refit(), dispose() }，
+// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵), selfHealth() → 自己的氣 0～100 或 NaN }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), hit({ side, amount, index }), special({ index }), setMobHealth({ index, pct } 或 null), refit(), dispose() }，
 // 滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
 // 怪物用角色動畫的怪物圖（scene.mobArt，和 scene.mobs 同順序，沒有圖的那隻畫方塊小人）做成面向鏡頭的立牌：同一個網址只載入一份，格子靠 repeat／offset 切。
 // 打鬥（scene.combat 有對手時）：對手的手臂來回揮、身體往前撲，自己在俯視時播立牌的攻擊格子（沒有圖就揮方塊小人的手臂、朝對手轉身），第一人稱右下角依 scene.weapon 畫一把方塊武器、揮一下；
-// hit() 收到傷害事件：打出去的對手閃白、頭上跳黃色數字，被打的畫面下方跳紅色數字、第一人稱畫面晃一下。這些全部只在動態效果開著時播。
+// hit() 收到傷害事件：打出去的對手閃白、頭上跳黃色數字，被打的畫面下方跳紅色數字、第一人稱畫面晃一下。special() 收到放特攻：正在打的那隻身上播約半秒的刀光與光爆（俯視與第一人稱）。這些全部只在動態效果開著時播。
 // 血條：正在打的那隻怪（setMobHealth）頭上一條，自己的氣（selfHealth，每一幀與每半秒讀一次）俯視只在打鬥中畫在頭上、第一人稱是畫面下方正中間一條 HTML；減少時被扣掉的那段淡色留著慢慢縮（動態效果關掉直接跳）。
 // 最多每秒 30 張；動態效果（樹搖、雲飄、打鬥動作）關掉、而且沒有移動或轉向動畫、視角沒變時不排下一張；視窗關著（setVisible(false)）一張都不畫。
 (() => {
@@ -1014,6 +1014,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     shake = 0;
     floats.forEach(dropFloat);
     floats = [];
+    specials.forEach(dropSpecial);
+    specials = [];
   }
 
   // 第一人稱右下角的方塊武器（掛在相機上）：依主要武器畫，攻擊時揮一下
@@ -1121,6 +1123,67 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       if (mode === 'first') shake = 0.3;
     }
     invalidate();
+  }
+
+  // 特攻特效：放招時在正在打的那隻身上播 SPECIAL_SEC 秒的三道交叉刀光加一圈往外擴的光爆，面向鏡頭；位置在觸發時換成世界座標，之後不跟著小人重建。動態效果關著不播
+  const SPECIAL_SEC = 0.5;
+  let specials = []; // { group, age, own, slashes, ring, core }
+  const specialMaterial = (color, own) => {
+    const item = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
+    own.push(item);
+    return item;
+  };
+  function dropSpecial(fx) {
+    fx.group.removeFromParent();
+    fx.own.forEach(item => item.dispose());
+  }
+  function special({ index }) {
+    if (!motion || !visible || !lastData) return;
+    const first = mode === 'first';
+    const rec = (first ? figs.tags : figs.crowd)[index];
+    if (!rec) return;
+    const spot = new THREE.Vector3(rec.x, first ? 0.66 : 0.78, rec.z);
+    if (first && tags) { tags.updateMatrixWorld(true); tags.localToWorld(spot); }
+    const own = [];
+    const group = new THREE.Group();
+    group.position.copy(spot);
+    const place = (geometry, material, order) => {
+      own.push(geometry);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.renderOrder = order;
+      group.add(mesh);
+      return mesh;
+    };
+    const unit = first ? 0.3 : 0.9;
+    const slashes = [-0.6, 0.35, 0.95].map((angle, i) => {
+      const mesh = place(new THREE.PlaneGeometry(unit * 2.2, unit * 0.14), specialMaterial(i === 1 ? '#ffffff' : '#bfe8ff', own), 11);
+      mesh.rotation.z = angle;
+      mesh.position.set((i - 1) * unit * 0.18, (1 - i) * unit * 0.1, 0);
+      return mesh;
+    });
+    const ring = place(new THREE.RingGeometry(0.8, 1, 24), specialMaterial('#ffe9a8', own), 12);
+    const core = place(new THREE.CircleGeometry(0.5, 16), specialMaterial('#ffffff', own), 12);
+    scene.add(group);
+    specials.push({ group, age: 0, own, slashes, ring, core, unit });
+    invalidate();
+  }
+  function animateSpecials(dt) {
+    specials = specials.filter(fx => {
+      fx.age += dt;
+      const k = fx.age / SPECIAL_SEC;
+      if (k >= 1) { dropSpecial(fx); return false; }
+      fx.group.quaternion.copy(camera.quaternion);
+      fx.slashes.forEach((mesh, i) => {
+        const local = Math.min(1, Math.max(0, (k - i * 0.12) / 0.4)); // 三道依序劈下：先從長度 0 劈到全長，再淡出
+        mesh.scale.set(Math.max(0.001, local), 1, 1);
+        mesh.material.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      });
+      fx.ring.scale.setScalar(fx.unit * (0.3 + 1.5 * k));
+      fx.ring.material.opacity = 1 - k;
+      fx.core.scale.setScalar(fx.unit * 0.7 * Math.sin(Math.PI * Math.min(1, k * 1.6)));
+      fx.core.material.opacity = 0.9 * (1 - k);
+      return true;
+    });
   }
 
   // 商人的貨品卷軸：遊戲印出 list 的商品清單時彈出，SHOP_SEC 秒後消失。同格剛好一個 NPC 就在他頭上，不然第一人稱在面前、俯視在自己那格上面；
@@ -1484,6 +1547,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       bobArrows(now / 1000);
       riseSteam(dt);
       animateFight(now / 1000, dt);
+      animateSpecials(dt);
       animateShop(dt);
       animateBars(dt);
       if (mode === 'first') {
@@ -1753,6 +1817,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     floats = [];
     weaponOwn.forEach(item => item.dispose());
     flashMaterial.dispose();
+    specials.forEach(dropSpecial);
     artCells.forEach(item => item.dispose());
     artSheets.forEach(sheet => sheet.base.dispose());
     battleOwn.forEach(item => item.dispose());
@@ -1767,7 +1832,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     canvas.remove();
   }
 
-  return { update, setVisible, setMode, setFacing, setMotion, hit, setMobHealth, shopPop, refit, dispose };
+  return { update, setVisible, setMode, setFacing, setMotion, hit, special, setMobHealth, shopPop, refit, dispose };
 }
 
 globalThis.CatworldMap3dRender = { loadThree, create };
