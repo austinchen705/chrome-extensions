@@ -2139,6 +2139,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     interiorGroups.forEach((group, key) => { group.visible = key === here; });
     indoors = Boolean(here) && interiorMake.has(here);
     showFall();
+    lightDim();
     scene.fog = mode === 'first' ? (springKeys.has(here) ? fogSpring : fogNormal) : weatherName === 'clear' ? null : fogOver;
   }
 
@@ -2159,12 +2160,9 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       weatherName = next;
       const weather = WEATHERS[next];
       sky.userData.repaint(weather);
-      hemi.color.set(weather.hemi[0]);
-      hemi.groundColor.set(weather.hemi[1]);
-      sun.color.set(weather.sun[0]);
       cloudMaterial.color.set(weather.cloud[0]);
       cloudMaterial.opacity = weather.cloud[1];
-      [fogNormal, fogSpring, fogOver].forEach(fog => fog.color.set(weather.horizon));
+      fogOver.color.set(weather.horizon);
       if (weather.fog) [fogOver.near, fogOver.far] = weather.fog;
       lightning.flash = 0;
       lightning.next = 2 + Math.random() * 3;
@@ -2174,10 +2172,14 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     showFall();
     invalidate();
   }
-  // 光的強度：天氣的值，雷雨閃光時加亮一下（天空與半球光）
+  // 光的顏色與強度：天氣的值，雷雨閃光時加亮一下（天空與半球光）；站在店裡（室內）固定用晴天的光、不閃，不受外面天氣影響
   function lightDim() {
-    const weather = WEATHERS[weatherName];
-    const k = lightning.flash > 0 ? Math.min(1, lightning.flash / (FLASH_SEC * 0.5)) : 0;
+    const weather = WEATHERS[indoors ? 'clear' : weatherName];
+    const k = !indoors && lightning.flash > 0 ? Math.min(1, lightning.flash / (FLASH_SEC * 0.5)) : 0;
+    hemi.color.set(weather.hemi[0]);
+    hemi.groundColor.set(weather.hemi[1]);
+    sun.color.set(weather.sun[0]);
+    [fogNormal, fogSpring].forEach(fog => fog.color.set(weather.horizon));
     hemi.intensity = weather.hemi[2] + k * 2.4;
     sun.intensity = weather.sun[1] + k * 1.2;
     sky.material.color.setScalar(1 + k * 1.6);
