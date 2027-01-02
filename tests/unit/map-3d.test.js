@@ -249,9 +249,9 @@ test('weather: several lines in one chunk give the last weather line', () => {
 // ---------- 店裡的室內（第一人稱站在有標記的格子、客店、客房） ----------
 const room = (key, mark = '') => ({ key, mark, x: 0, z: 0, row: 0, col: 0, exits: {} });
 
-test('interiorsOf: each of the 12 shop marks gets its own kind, unmarked rooms and unknown marks get none', () => {
+test('interiorsOf: each of the 13 shop marks gets its own kind, unmarked rooms and unknown marks get none', () => {
   const { interiorsOf } = globalThis.CatworldMap3d;
-  const marks = [...'驛藥當武商錢客廟賭鑑防書'];
+  const marks = [...'驛藥當武商錢客廟賭鑑防修書'];
   const result = interiorsOf([...marks.map((mark, i) => room(`t/${i}`, mark)), room('t/plain'), room('t/unknown', '酒')]);
   assert.deepEqual(result, Object.fromEntries(marks.map((mark, i) => [`t/${i}`, mark])));
 });

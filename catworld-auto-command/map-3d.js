@@ -252,9 +252,9 @@ function weatherOf(text) {
   return found;
 }
 
-// 第一人稱站進去會換成室內的格子：室內種類 → 繪製層（map-3d-render.js）的家具表；標記字（驛 藥 當 武 商 錢 客 廟 賭 鑑 防 書，客＝客店）是那間店，
+// 第一人稱站進去會換成室內的格子：室內種類 → 繪製層（map-3d-render.js）的家具表；標記字（驛 藥 當 武 商 錢 客 廟 賭 鑑 防 修 書，客＝客店）是那間店，
 // 'roadside-inn'（客店）、'guest-room'（客房）是房間標題記下來的。溫泉與木桶浴池的格子不算（它們有自己的池子）；標題優先於標記字
-const INTERIOR_MARKS = new Set([...'驛藥當武商錢客廟賭鑑防書']);
+const INTERIOR_MARKS = new Set([...'驛藥當武商錢客廟賭鑑防修書']);
 const TITLE_INTERIORS = new Set(['roadside-inn', 'guest-room']);
 // titled＝{ 房間鍵: 'roadside-inn' | 'guest-room' }、springKeys＝溫泉與木桶浴池的房間鍵；回 { 房間鍵: 室內種類 }
 function interiorsOf(rooms, titled = {}, springKeys = []) {
