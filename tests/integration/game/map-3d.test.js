@@ -14,7 +14,7 @@ const located = (page, code, map = 't') => gmcp(page, 'room.location', { map, co
 
 // 假繪製器：記在頁面的 __map3d 裡，測試從外面讀（JSON 複製一份，才不會碰到 jsdom 視窗的 Array 原型）
 const PRELOAD = `
-globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], specials: [], mobHealth: [], shops: 0, refits: 0, failLoad: false, failCreate: false };
+globalThis.__map3d = { imports: 0, creates: 0, scenes: [], calls: [], modes: [], facings: [], motions: [], hits: [], specials: [], loots: [], mobHealth: [], shops: 0, refits: 0, failLoad: false, failCreate: false };
 globalThis.CatworldMap3dRender = {
   loadThree: async () => { __map3d.imports += 1; if (__map3d.failLoad) throw new Error('no three'); return {}; },
   create: (container, THREE, options) => {
@@ -30,6 +30,7 @@ globalThis.CatworldMap3dRender = {
       hit: event => __map3d.hits.push(JSON.stringify(event)),
       setMobHealth: event => __map3d.mobHealth.push(JSON.stringify(event)),
       special: event => __map3d.specials.push(JSON.stringify(event)),
+      loot: event => __map3d.loots.push(JSON.stringify(event)),
       shopPop: () => { __map3d.shops += 1; },
       refit: () => { __map3d.refits += 1; },
       dispose: () => __map3d.calls.push('dispose'),
@@ -40,6 +41,7 @@ const fake = page => page.w.__map3d;
 const scenes = page => fake(page).scenes.map(text => JSON.parse(text));
 const lastScene = page => scenes(page).at(-1);
 const specials = page => Array.from(fake(page).specials, text => JSON.parse(text));
+const loots = page => Array.from(fake(page).loots, text => JSON.parse(text));
 const hits = page => Array.from(fake(page).hits, text => JSON.parse(text)); // 頁面的 Array 和測試的不同個，deepEqual 要先換成這邊的
 
 // a ─ b(客) → c，右邊隔兩格是通往別區的標記；區域 u 是另一張圖（沒顯示）
@@ -2069,4 +2071,38 @@ ui('special: while the 3D map is not drawing (map window closed) or the switch i
     await sleep(300);
     assert.deepEqual(specials(off), [], 'switch off');
   } finally { off.close(); }
+});
+
+// ---------- 撿屍：「你從<名字>的屍體身上搜出…」一整行一個事件，帶倒下那隻的序號，沒有就 -1 ----------
+ui('loot: each 搜出 line is one event (three lines, three events)', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    page.output('<span>\n你從暴風魔龜的屍體身上搜出一些黃金。\n你從暴風魔龜的屍體身上搜出一件魔龜甲。\n你從高級幫眾的屍體身上搜出一些銀子。\n</span>');
+    assert.ok(await waitFor(() => loots(page).length === 3));
+    assert.deepEqual(loots(page), [{ index: -1 }, { index: -1 }, { index: -1 }], 'no dead mob: at your own feet');
+  } finally { page.close(); }
+});
+
+ui('loot: with a dead mob in the room the event carries its index', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    await startFight(page, ['野狼(w1)', '老虎(t1)'], '老虎', 1);
+    page.output('<span>\n老虎死了。\n</span>');
+    assert.ok(await waitFor(() => deadOf(page)[1]));
+    page.output('<span>\n你從老虎的屍體身上搜出一些黃金。\n</span>');
+    assert.ok(await waitFor(() => loots(page).length === 1));
+    assert.deepEqual(loots(page), [{ index: 1 }]);
+  } finally { page.close(); }
+});
+
+ui('loot: other lines, echoed commands and half sentences send nothing', async () => {
+  const page = await boot();
+  try {
+    await ready(page);
+    page.output('<span>\n&gt; 你從老虎的屍體身上搜出一些黃金。\n他說你從老虎的屍體身上搜出一些黃金。\n你從老虎的屍體身上搜不出什麼。\n你撿起一把劍。\n你從背包裡拿出一些黃金。\n</span>');
+    await sleep(500);
+    assert.deepEqual(loots(page), []);
+  } finally { page.close(); }
 });

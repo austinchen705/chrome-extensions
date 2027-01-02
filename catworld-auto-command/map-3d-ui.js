@@ -796,6 +796,20 @@ function attach(deps) {
       fail(error);
     }
     markDeath(String(text));
+    feedLoot(String(text));
+  }
+
+  // 「你從<名字>的屍體身上搜出…」單獨一行（回聲的指令行不算）：一行一個事件給繪製器，帶倒下那隻的序號，房間裡沒有倒下的就是 -1（畫在自己腳邊）
+  function feedLoot(text) {
+    const lines = text.split(/\r?\n/).filter(line => /^你從.+的屍體身上搜出.+/.test(line.trim()));
+    if (!lines.length) return;
+    const seen = deps.seen?.() ?? null;
+    const index = deadMark && seen && deadMark.seen === seen && latest.mobs?.[latest.self]?.[deadMark.index] !== undefined ? deadMark.index : -1;
+    try {
+      lines.forEach(() => renderer.loot?.({ index }));
+    } catch (error) {
+      fail(error);
+    }
   }
 
   // 放特攻（content.js 在放招冷卻圈開始轉時呼叫）：正在打怪才交給繪製器，帶那隻怪的序號（事件，不進場景簽章）

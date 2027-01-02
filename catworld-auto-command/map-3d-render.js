@@ -1,13 +1,13 @@
 // 3D 地圖的繪製層（three.js）：吃 map-3d.js 的場景描述，畫出像素風的方塊世界（草地、石板房間、土路、單行道箭頭、依標記字蓋的各種小房子與標記字、
 // 通往別區的環、固定亂數的樹與石頭、方塊小人、上下樓的階梯與洞）。自己在俯視時用角色動畫的圖（scene.selfSprite）做成面向鏡頭的立牌，沒有圖就用方塊小人。貼圖全部執行時用 canvas 畫成 16×16 再用最近點取樣放大，沒有任何圖檔；
 // 天空是漸層的大球、第一人稱時有緩緩飄動的方塊雲；不開真陰影，小人與樹腳下用圓形的假陰影；樹會輕輕搖（頂點著色器裡算，不用每張更新矩陣）。
-// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵), selfHealth() → 自己的氣 0～100 或 NaN }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), hit({ side, amount, index }), special({ index }), setMobHealth({ index, pct } 或 null), refit(), dispose() }，
+// 介面是 create(container, THREE, { onHover(房間鍵或 null), onSelect(房間鍵), selfHealth() → 自己的氣 0～100 或 NaN }) → { update(scene), setVisible(visible), setMode('over'|'first'), setFacing(方向, animate), setMotion(bool), hit({ side, amount, index }), special({ index }), loot({ index }), setMobHealth({ index, pct } 或 null), refit(), dispose() }，
 // 滑鼠指到的房間用 onHover 回報、點一下（移動不超過 5 像素，和拖曳旋轉分開）某間房用 onSelect 回報（說明與路線由 map-3d-ui.js 畫），
 // map-3d-ui.js 只靠這個介面與 loadThree() 接，整合測試在載入腳本之前先定義 globalThis.CatworldMap3dRender 換成假的（這份檔案看到已存在就跳過）。
 // three.js 是單一的 ES module（vendor/three/three.module.min.js），不用 addons，所以俯視的拖曳旋轉、滾輪縮放、右鍵平移自己寫在這裡。
 // 怪物用角色動畫的怪物圖（scene.mobArt，和 scene.mobs 同順序，沒有圖的那隻畫方塊小人）做成面向鏡頭的立牌：同一個網址只載入一份，格子靠 repeat／offset 切。
 // 打鬥（scene.combat 有對手時）：對手的手臂來回揮、身體往前撲，自己在俯視時播立牌的攻擊格子（沒有圖就揮方塊小人的手臂、朝對手轉身），第一人稱右下角依 scene.weapon 畫一把方塊武器、揮一下；
-// hit() 收到傷害事件：打出去的對手閃白、頭上跳黃色數字，被打的畫面下方跳紅色數字、第一人稱畫面晃一下。special() 收到放特攻：正在打的那隻身上播約半秒的刀光與光爆（俯視與第一人稱）。這些全部只在動態效果開著時播。
+// hit() 收到傷害事件：打出去的對手閃白、頭上跳黃色數字，被打的畫面下方跳紅色數字、第一人稱畫面晃一下。special() 收到放特攻：正在打的那隻身上播約半秒的刀光與光爆（俯視與第一人稱）。loot() 收到撿屍：倒下那隻（index 是 -1 就在自己腳邊）冒金光、跳起小錢袋，約 0.8 秒。這些全部只在動態效果開著時播。
 // 血條：正在打的那隻怪（setMobHealth）頭上一條，自己的氣（selfHealth，每一幀與每半秒讀一次）俯視只在打鬥中畫在頭上、第一人稱是畫面下方正中間一條 HTML；減少時被扣掉的那段淡色留著慢慢縮（動態效果關掉直接跳）。
 // 最多每秒 30 張；動態效果（樹搖、雲飄、打鬥動作）關掉、而且沒有移動或轉向動畫、視角沒變時不排下一張；視窗關著（setVisible(false)）一張都不畫。
 (() => {
@@ -1016,6 +1016,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     floats = [];
     specials.forEach(dropSpecial);
     specials = [];
+    loots.forEach(dropSpecial);
+    loots = [];
   }
 
   // 第一人稱右下角的方塊武器（掛在相機上）：依主要武器畫，攻擊時揮一下
@@ -1183,6 +1185,61 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       fx.ring.material.opacity = 1 - k;
       fx.core.scale.setScalar(fx.unit * 0.7 * Math.sin(Math.PI * Math.min(1, k * 1.6)));
       fx.core.material.opacity = 0.9 * (1 - k);
+      return true;
+    });
+  }
+
+  // 撿屍效果：遊戲印出「你從…屍體身上搜出…」時，在倒下那隻（躺在地上，所以貼地）冒一團金光、跳起一個小錢袋，LOOT_SEC 秒內升高並淡出；index 是 -1 就在自己腳邊
+  // （俯視在自己那格，第一人稱在面前偏下）。位置在觸發時換成世界座標，之後不跟著小人重建；收拾方式同特攻特效。動態效果關著不播
+  const LOOT_SEC = 0.8;
+  let loots = []; // { group, age, own, glow, bag, unit }
+  function loot({ index }) {
+    const room = lastData?.self ? rooms[lastData.self] : null;
+    if (!motion || !visible || !room) return;
+    const first = mode === 'first';
+    const rec = index >= 0 ? (first ? figs.tags : figs.crowd)[index] : null;
+    const spot = new THREE.Vector3();
+    if (rec) spot.set(rec.x, first ? 0.16 : 0.3, rec.z);
+    else if (first) spot.set(me.position.x - Math.sin(yaw) * 0.7, 0.16, me.position.z - Math.cos(yaw) * 0.7);
+    else spot.set(me.position.x, 0.3, me.position.z);
+    if (rec && first && tags) { tags.updateMatrixWorld(true); tags.localToWorld(spot); }
+    const own = [];
+    const group = new THREE.Group();
+    group.position.copy(spot);
+    const unit = first ? 0.3 : 0.9;
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 20), specialMaterial('#ffd34d', own));
+    glow.renderOrder = 11;
+    own.push(glow.geometry);
+    const bag = new THREE.Group();
+    const piece = (geometry, color, y, order) => {
+      own.push(geometry);
+      const mesh = new THREE.Mesh(geometry, specialMaterial(color, own));
+      mesh.position.y = y;
+      mesh.renderOrder = order;
+      bag.add(mesh);
+    };
+    piece(new THREE.CircleGeometry(0.16, 14), '#b8802b', 0, 12); // 袋身
+    piece(new THREE.CircleGeometry(0.07, 10), '#b8802b', 0.19, 12); // 袋頸
+    piece(new THREE.PlaneGeometry(0.17, 0.035), '#e03b3b', 0.13, 13); // 紮口的紅繩
+    piece(new THREE.CircleGeometry(0.07, 10), '#ffe066', -0.01, 13); // 金幣
+    group.add(glow, bag);
+    scene.add(group);
+    loots.push({ group, age: 0, own, glow, bag, unit });
+    invalidate();
+  }
+  function animateLoots(dt) {
+    loots = loots.filter(fx => {
+      fx.age += dt;
+      const k = fx.age / LOOT_SEC;
+      if (k >= 1) { dropSpecial(fx); return false; }
+      fx.group.quaternion.copy(camera.quaternion);
+      const fade = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
+      fx.glow.scale.setScalar(fx.unit * (0.8 + 1.4 * k));
+      fx.glow.material.opacity = 0.75 * (1 - k);
+      const rise = Math.sin(Math.min(1, k / 0.7) * Math.PI * 0.5); // 先快後慢升起
+      fx.bag.position.y = fx.unit * (0.2 + 0.9 * rise);
+      fx.bag.scale.setScalar(fx.unit * 1.6 * Math.min(1, 0.4 + k * 4));
+      fx.bag.children.forEach(mesh => { mesh.material.opacity = fade; });
       return true;
     });
   }
@@ -1549,6 +1606,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       riseSteam(dt);
       animateFight(now / 1000, dt);
       animateSpecials(dt);
+      animateLoots(dt);
       animateShop(dt);
       animateBars(dt);
       if (mode === 'first') {
@@ -1819,6 +1877,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     weaponOwn.forEach(item => item.dispose());
     flashMaterial.dispose();
     specials.forEach(dropSpecial);
+    loots.forEach(dropSpecial);
     artCells.forEach(item => item.dispose());
     artSheets.forEach(sheet => sheet.base.dispose());
     battleOwn.forEach(item => item.dispose());
@@ -1833,7 +1892,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     canvas.remove();
   }
 
-  return { update, setVisible, setMode, setFacing, setMotion, hit, special, setMobHealth, shopPop, refit, dispose };
+  return { update, setVisible, setMode, setFacing, setMotion, hit, special, loot, setMobHealth, shopPop, refit, dispose };
 }
 
 globalThis.CatworldMap3dRender = { loadThree, create };
