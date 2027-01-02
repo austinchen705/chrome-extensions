@@ -1142,7 +1142,8 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const first = mode === 'first';
     const rec = (first ? figs.tags : figs.crowd)[index];
     if (!rec) return;
-    const spot = new THREE.Vector3(rec.x, first ? 0.66 : 0.78, rec.z);
+    // 畫在身體中間：立牌用它的中心高度，方塊小人用軀幹的高度
+    const spot = new THREE.Vector3(rec.x, rec.sprite ? rec.sprite.position.y : (rec.y ?? 0) + (first ? 0.4 : 0.45), rec.z);
     if (first && tags) { tags.updateMatrixWorld(true); tags.localToWorld(spot); }
     const own = [];
     const group = new THREE.Group();
