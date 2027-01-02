@@ -78,3 +78,11 @@ test('spriteTarget: a generic look is its column in the three-character sheet, a
   assert.deepEqual(spriteTarget('p1', new Map([['p1', '竹筍']])), { skin: '筍大' });
   assert.deepEqual(spriteTarget('p1', new Map([['p1', 'Fenrir']])), { skin: 'Fenrir' });
 });
+
+test('parse: game player IDs are lower case, so an ID typed with capitals matches the same player and counts as a repeat', () => {
+  const { map, problems } = parse('Fenrir99 = 竹筍\nabc = 和尚\nABC = 女俠');
+  assert.equal(lookOf('fenrir99', map), '竹筍');
+  assert.equal(lookOf('abc', map), '女俠');
+  assert.equal(problems.length, 1);
+  assert.match(problems[0].reason, /重複/);
+});

@@ -20,7 +20,7 @@ function parse(text) {
     const trimmed = raw.trim();
     if (!trimmed) return;
     const cut = trimmed.search(/[=＝]/);
-    const id = cut < 0 ? '' : trimmed.slice(0, cut).trim();
+    const id = cut < 0 ? '' : trimmed.slice(0, cut).trim().toLowerCase(); // 遊戲的玩家 ID 都是小寫，打成大寫也算同一個人
     const look = cut < 0 ? '' : trimmed.slice(cut + 1).trim();
     const problem = reason => problems.push({ line, text: trimmed, reason });
     if (cut < 0) return problem('缺少「=」，要寫成「玩家ID = 外觀」');
@@ -44,7 +44,8 @@ function hash(id) {
 
 // 這個玩家的外觀名：清單上有就用，沒有就依 ID 雜湊落在三個通用角色之一
 function lookOf(id, map) {
-  return map?.get(id) ?? GENERIC[hash(String(id)) % GENERIC.length];
+  const key = String(id).toLowerCase();
+  return map?.get(key) ?? GENERIC[hash(key) % GENERIC.length];
 }
 
 // 給角色動畫 playerSprite 的：通用角色是它在圖上的欄（{ generic }），其他是角色動畫的外觀名（{ skin }）
