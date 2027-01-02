@@ -31,6 +31,8 @@ const CLICK_PX = 5; // 按下到放開移動不超過這麼多像素才算點一
 // ansi.css 的 XTerm 色碼
 const ANSI = { N0: '#666666', N1: '#cd0000', N2: '#00cd00', N3: '#cdcd00', N4: '#0000ee', N5: '#cd00cd', N6: '#00cdcd', N7: '#e5e5e5', H0: '#7f7f7f', H1: '#ff0000', H2: '#00ff00', H3: '#ffff00', H4: '#5c5cff', H5: '#ff00ff', H6: '#00ffff', H7: '#ffffff' };
 const MAX_MOBS = 8; // 同格的怪最多畫幾隻，超過標「×總數」
+const MAX_PLAYER_ART = 3; // 同格的玩家有立牌圖時最多畫幾個，超過標「×總數」
+const artSig = art => (art ? `${art.url.length}:${art.url.slice(-40)}:${art.col}:${art.row}` : ''); // 網址可能是很長的 data URL，簽章只放頭尾的特徵
 const KNOCKED_OUT = '昏迷不醒'; // 房間畫面裡怪的 <狀態>：小人倒在地上
 const ART_FIRST = 0.34; // 第一人稱怪物立牌的邊長（圖集每格與單張圖都是正方形）
 const ART_OVER = 0.5; // 俯視的立牌畫大一點（鏡頭遠）
@@ -1220,6 +1222,22 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     Object.entries(data.players ?? {}).forEach(([key, ids]) => {
       const room = key === front ? null : byKey[key];
       if (!room || !ids.length) return;
+      const arts = data.playerArt?.[key] ?? []; // 每個玩家的立牌圖（和 ids 同順序）；完全沒有圖時維持整間房一個方塊小人
+      if (arts.some(Boolean)) {
+        // 玩家站房間前緣（靠鏡頭那一側）一排，每個人各自一張立牌（圖載入失敗的那個畫方塊小人）
+        const shown = Math.min(ids.length, MAX_PLAYER_ART);
+        ids.slice(0, shown).forEach((id, i) => {
+          const x = room.x + (i - (shown - 1) / 2) * 0.34;
+          const z = room.z + 0.44;
+          (arts[i] && mobSprite(arts[i], crowd, crowdOwn, x, z, { size: ART_OVER })) || figure(x, z, PLAYER_CLOTHES[hashOf(id) % PLAYER_CLOTHES.length], '#f0d2b0');
+        });
+        if (ids.length > shown) {
+          const count = label(`×${ids.length}`, '#9ecbff', 0.22, crowdOwn);
+          count.position.set(room.x, FLOOR + ART_OVER + 0.12, room.z + 0.44);
+          crowd.add(count);
+        }
+        return;
+      }
       figure(room.x + 0.26, room.z + 0.34, PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], '#f0d2b0');
       if (ids.length > 1) {
         const count = label(`×${ids.length}`, '#9ecbff', 0.22, crowdOwn);
@@ -1502,10 +1520,14 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
     const names = lastData.mobs?.[room.key] ?? [];
     const people = names.slice(0, MAX_MOBS).map((name, i) => {
       const info = lastData.mobStates?.[room.key]?.[i] ?? {};
-      return { text: name.replace(/\(.*\)$/, ''), color: info.target ? ARROW_RED : '#ffb347', body: MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], head: '#f0c27b', info };
+      return { text: name.replace(/\(.*\)$/, ''), color: info.target ? ARROW_RED : '#ffb347', body: MOB_CLOTHES[hashOf(name) % MOB_CLOTHES.length], head: '#f0c27b', info, art: lastData.mobArt?.[room.key]?.[i] ?? null };
     });
     const ids = lastData.players?.[room.key] ?? [];
-    if (ids.length) people.push({ text: ids.length > 1 ? `玩家 ×${ids.length}` : '玩家', color: '#9ecbff', body: PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], head: '#f0d2b0', info: {} });
+    const playerArts = lastData.playerArt?.[room.key] ?? []; // 每個玩家的立牌圖；完全沒有圖時維持整間房一個「玩家」小人
+    if (ids.length && playerArts.some(Boolean)) {
+      const shown = Math.min(ids.length, MAX_PLAYER_ART);
+      ids.slice(0, shown).forEach((id, j) => people.push({ text: j === shown - 1 && ids.length > shown ? `玩家 ×${ids.length}` : '玩家', color: '#9ecbff', body: PLAYER_CLOTHES[hashOf(id) % PLAYER_CLOTHES.length], head: '#f0d2b0', info: {}, art: playerArts[j] ?? null }));
+    } else if (ids.length) people.push({ text: ids.length > 1 ? `玩家 ×${ids.length}` : '玩家', color: '#9ecbff', body: PLAYER_CLOTHES[hashOf(ids.join(',')) % PLAYER_CLOTHES.length], head: '#f0d2b0', info: {}, art: null });
     const slots = globalThis.CatworldMap3d.frontSlots(people.length);
     const soaked = springKeys.has(room.key); // 溫泉：面前那一組泡在水裡（昏迷躺著的浮在水面，不往下沉）
     slots.forEach(({ x, z, y: rowY }, i) => {
@@ -1514,7 +1536,7 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       const lying = info.state === KNOCKED_OUT || dead;
       const fall = deathFall(room.key, i, info);
       const y = soaked && !lying ? rowY - SOAK_SINK : rowY;
-      const art = i < names.length ? lastData.mobArt?.[room.key]?.[i] ?? null : null;
+      const { art } = people[i];
       const rec = (art && mobSprite(art, tags, tagsOwn, x, z, { size: ART_FIRST, lying, y, dead, fall })) || figure(x, z, people[i].body, people[i].head, tags, { lying, y, dead, fall });
       if (i < Math.min(names.length, MAX_MOBS)) figs.tags[i] = rec; // 後面接的是玩家小人，不是怪
       // 名字浮在頭上，同一排相鄰的一高一低，長名字才不會疊在一起；躺下的名字壓低貼在身上
@@ -1607,10 +1629,11 @@ transformed.z += cos(uTime * 1.2 + ph) * ${(amp * 0.6).toFixed(3)} * (position.y
       rooms = Object.fromEntries(data.rooms.map(room => [room.key, room]));
       build(data);
     }
-    const artKey = Object.values(data.mobArt ?? {}).flat().map(art => (art ? `${art.url.length}:${art.url.slice(-40)}:${art.col}:${art.row}` : '')); // 網址可能是很長的 data URL，只放頭尾的特徵
+    const artKey = Object.values(data.mobArt ?? {}).flat().map(artSig);
+    const playerArtKey = Object.values(data.playerArt ?? {}).flat().map(artSig);
     const deadNow = new Set(Object.entries(data.mobStates ?? {}).flatMap(([room, list]) => list.flatMap((info, i) => info.dead ? [`${room}#${i}`] : [])));
     fallen.forEach(key => { if (!deadNow.has(key)) fallen.delete(key); });
-    const nextCrowd = JSON.stringify([data.players, data.mobs, artKey, data.mobStates, data.targets, data.route, mode === 'first' ? data.self : '']);
+    const nextCrowd = JSON.stringify([data.players, playerArtKey, data.mobs, artKey, data.mobStates, data.targets, data.route, mode === 'first' ? data.self : '']);
     if (rebuilt || nextCrowd !== crowdKey) {
       crowdKey = nextCrowd;
       buildCrowd(data);

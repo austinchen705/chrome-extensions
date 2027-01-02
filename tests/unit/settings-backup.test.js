@@ -49,6 +49,17 @@ test('values are copied as they are and absent keys are left out', () => {
   assert.equal(store.settings.fixedItems.length, 1, 'the export is a copy, not the stored object');
 });
 
+test('the 3D map player looks list (map3dPlayerLooks, shared by all characters) is a 輔助功能 setting: exported as its raw text, and an import writes it back', () => {
+  const text = 'p1 = Fenrir\n熊 = 熊';
+  const data = B.exportData({ map3dPlayerLooks: text, 'map3dPlayerLooks@小明': 'x' }, { version: '1', now: FIXED_NOW });
+  assert.equal(data.blocks.helpers.map3dPlayerLooks, text);
+  assert.ok(!JSON.stringify(data).includes('@小明'), 'not a per-character key');
+  const checked = B.checkImport(B.exportText({ map3dPlayerLooks: text }, { version: '1', now: FIXED_NOW }));
+  assert.ok(checked.ok, JSON.stringify(checked));
+  const plan = B.planImport({}, checked.data, { blocks: ['helpers'], secrets: false });
+  assert.equal(plan.set.map3dPlayerLooks, text);
+});
+
 test('blocks can be picked; an unknown id is ignored', () => {
   const data = B.exportData(store, { blocks: ['trigger', 'nope'], version: '1', now: FIXED_NOW });
   assert.deepEqual(Object.keys(data.blocks), ['trigger']);

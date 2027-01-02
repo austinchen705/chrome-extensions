@@ -38,7 +38,7 @@
 | 設定備份（新增儲存鍵也要讀） | `docs/claude/settings-backup.md` | `settings-backup.js`、任何新的 `chrome.storage` 鍵 |
 | 額外的遊戲網址 | `docs/claude/extra-game-urls.md` | `game-urls.js`、manifest 權限 |
 | 巨集視窗調整大小 | `docs/claude/macro-resize.md` | `macro-resize.js` |
-| 3D 地圖（取代遊戲的地圖視窗、第一人稱、走過去、方向鍵試用、視窗大小） | `docs/claude/map-3d.md` | `map-3d.js`、`map-3d-render.js`、`map-3d-ui.js`、`vendor/three/`、`content.js` 接 `CatworldMap3dUI` 的地方與 `hunt.targetRooms`、設定頁的「3D 地圖」與「第一人稱用方向鍵移動（試用）」開關 |
+| 3D 地圖（取代遊戲的地圖視窗、第一人稱、走過去、方向鍵試用、視窗大小） | `docs/claude/map-3d.md` | `map-3d.js`、`map-3d-render.js`、`map-3d-ui.js`、`player-looks.js`、`vendor/three/`、`content.js` 接 `CatworldMap3dUI` 的地方與 `hunt.targetRooms`、設定頁的「3D 地圖」與「第一人稱用方向鍵移動（試用）」開關、「玩家外觀」清單 |
 | 地圖怪物蒐集 | `docs/claude/map-collect.md` | `map-collect.js` |
 | 地圖巡怪（核心：路線、看房間、打怪、補氣、輪與重生、設定欄位、面板） | `docs/claude/map-hunt.md` | `map-hunt.js`、`hunt-parse.js`、`map-route.js`、`map-hunt-ui.js`、`content.js` 的巡怪接線 |
 | 地圖巡怪：街景模式（掃描） | `docs/claude/map-hunt-scan.md` | 掃描、打怪前補掃 |

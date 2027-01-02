@@ -63,3 +63,12 @@ test('settings-backup.js is loaded by the settings page before popup.js and by n
   assert.ok(!script.js.includes('settings-backup.js'), 'not a manifest content script');
   assert.ok(!listAfter('files:').includes('settings-backup.js'), 'not in the popup fallback injection');
 });
+
+// 玩家外觀清單的解析：3D 地圖（content script，在 map-3d.js 之前）與設定頁（popup.js 之前）都要載入
+test('player-looks.js is a content script before map-3d.js and is loaded by the settings page before popup.js', () => {
+  assert.ok(script.js.includes('player-looks.js'));
+  assert.ok(script.js.indexOf('player-looks.js') < script.js.indexOf('map-3d.js'));
+  const html = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
+  const tag = html.indexOf('<script src="player-looks.js"></script>');
+  assert.ok(tag >= 0 && tag < html.indexOf('<script src="popup.js"></script>'));
+});

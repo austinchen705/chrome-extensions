@@ -1945,3 +1945,73 @@ ui('tub: the room where the 天福樓 title was printed is in scene.tubs (not sp
     assert.deepEqual(springsOf(page), [], 'the title changed before the wait ended: nothing recorded');
   } finally { page.close(); }
 });
+
+// ---------- 其他玩家的立牌（設定頁「玩家外觀」清單＋角色動畫的圖） ----------
+const PLAYER_ART_ASSETS = ['characters', 'nearby-players', 'player-fenrir-practice', 'player-bamboo'];
+const playerArtOf = (page, key = 't/a') => { const art = lastScene(page).playerArt?.[key]; return art ? JSON.parse(JSON.stringify(art)) : null; };
+const GENERIC_SHEET = col => ({ url: 'assets/nearby-players.png', cols: 3, rows: 1, col, row: 0 });
+async function withPlayers(page, players) {
+  await ready(page);
+  gmcp(page, 'map.sync', { name: 't', players });
+  assert.ok(await waitFor(() => lastScene(page).players['t/a']));
+}
+
+ui('player art: players nobody listed get a generic character by their own ID (same every time, whoever else is in the room), in the order of scene.players', async () => {
+  const page = await bootWithArt({ characterAnimationEnabled: true }, PLAYER_ART_ASSETS);
+  try {
+    await withPlayers(page, { a: ['p1', 'p2', 'p3'], b: ['p3'] });
+    assert.ok(await waitFor(() => playerArtOf(page)?.[0]));
+    assert.deepEqual(playerArtOf(page), [GENERIC_SHEET(1), GENERIC_SHEET(2), GENERIC_SHEET(0)]);
+    assert.deepEqual(playerArtOf(page, 't/b'), [GENERIC_SHEET(0)], 'p3 alone looks like p3 with company');
+  } finally { page.close(); }
+  const again = await bootWithArt({ characterAnimationEnabled: true }, PLAYER_ART_ASSETS);
+  try {
+    await withPlayers(again, { a: ['p2'] });
+    assert.ok(await waitFor(() => playerArtOf(again)?.[0]));
+    assert.deepEqual(playerArtOf(again), [GENERIC_SHEET(2)], 'another page load, another list: still the same one for p2');
+  } finally { again.close(); }
+});
+
+ui('player art: a listed ID gets the look the list says (animation skins take their idle cell, generic names their column); bad lines and unlisted players do not', async () => {
+  const list = 'p1 = Fenrir\np2＝竹筍\np3 = 女俠\np4 = 熊\nnot a line';
+  const page = await bootWithArt({ characterAnimationEnabled: true, map3dPlayerLooks: list }, PLAYER_ART_ASSETS);
+  try {
+    await withPlayers(page, { a: ['p1', 'p2', 'p3', 'p4', 'p5'] });
+    assert.ok(await waitFor(() => playerArtOf(page)?.[0]));
+    assert.deepEqual(playerArtOf(page), [
+      { url: 'assets/player-fenrir-practice.png', cols: 8, rows: 6, col: 0, row: 0 },
+      { url: 'assets/player-bamboo.png', cols: 8, rows: 6, col: 0, row: 0 },
+      GENERIC_SHEET(2),
+      GENERIC_SHEET(1), // p4: 熊 is not a look, so the hash decides (和尚)
+      GENERIC_SHEET(2), // p5
+    ]);
+  } finally { page.close(); }
+});
+
+ui('player art: animation off, or the image of a look not downloaded, means null for that player (the renderer keeps the block figure)', async () => {
+  const off = await bootWithArt({ map3dPlayerLooks: 'p1 = Fenrir' }, PLAYER_ART_ASSETS);
+  try {
+    await withPlayers(off, { a: ['p1', 'p2'] });
+    await sleep(500);
+    assert.deepEqual(playerArtOf(off), [null, null]);
+  } finally { off.close(); }
+  const partial = await bootWithArt({ characterAnimationEnabled: true, map3dPlayerLooks: 'p1 = Fenrir' }, ['characters', 'nearby-players']);
+  try {
+    await withPlayers(partial, { a: ['p1', 'p2'] });
+    assert.ok(await waitFor(() => playerArtOf(partial)?.[1]));
+    assert.deepEqual(playerArtOf(partial), [null, GENERIC_SHEET(2)], 'Fenrir sheet missing: p1 is a block figure, p2 still has its generic one');
+  } finally { partial.close(); }
+});
+
+ui('player art: changing the list while the page is open changes the art without a reload, and clearing it goes back to the generic characters', async () => {
+  const page = await bootWithArt({ characterAnimationEnabled: true }, PLAYER_ART_ASSETS);
+  try {
+    await withPlayers(page, { a: ['p1'] });
+    assert.ok(await waitFor(() => playerArtOf(page)?.[0]));
+    assert.deepEqual(playerArtOf(page), [GENERIC_SHEET(1)]);
+    page.changeListeners.forEach(listener => listener({ map3dPlayerLooks: { newValue: 'p1 = 竹筍' } }, 'local'));
+    assert.ok(await waitFor(() => playerArtOf(page)?.[0]?.url === 'assets/player-bamboo.png'), 'now a bamboo shoot');
+    page.changeListeners.forEach(listener => listener({ map3dPlayerLooks: { oldValue: 'p1 = 竹筍' } }, 'local'));
+    assert.ok(await waitFor(() => playerArtOf(page)?.[0]?.url === 'assets/nearby-players.png'), 'list removed: generic again');
+  } finally { page.close(); }
+});

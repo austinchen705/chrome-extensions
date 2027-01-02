@@ -20,6 +20,8 @@ Mukoda 的坐騎依 `l` 輸出中 `(mukoda)` 識別字前的角色列自動判�
 
 `attach` 的回傳多一個唯讀的 `selfSprite()`（3D 地圖的自己立牌用，見 `map-3d.md`）：目前外觀與武器那一列的待機圖 `{ url, cols: 8, rows: 6, col: 0, row, combat }`，沒有圖或是單張的特殊圖（鞭、疲態）回 null；Fenrir、Mukoda 在窩夫樓或天福樓一樓（`room.innScene` 是 `inn-spring` 或 `tianfu-hall`；天福樓二樓 `tianfu-upstairs` 不換）顯示泡湯圖時回 `{ url: 泡湯圖, cols: 1, rows: 1, col: 0, row: 0, bath: true, combat: null }`（3D 地圖的溫泉用，見 `map-3d.md`）；`combat`＝戰鬥時播的格子 `{ from, count, ms }`：`data-frames="8"` 的圖整列（0、8、960 毫秒），其他後四欄（4、4、720 毫秒），單張圖（`data-frames="1"`）是 null。
 
+`attach` 的回傳還有唯讀的 `playerSprite({ generic } | { skin })`（3D 地圖的其他玩家立牌用，見 `map-3d.md`「玩家立牌」）：`generic` 是 `nearby-players` 圖的欄，回 `{ url, cols: 3, rows: 1, col, row: 0 }`；`skin` 是外觀名（`skins` 的鍵，如 `筍大`），回該外觀 `practice` 圖的待機格 `{ url, cols: 8, rows: 6, col: 0, row: 0 }`；圖沒下載或外觀名不認得回 null。不看面板目前選的外觀與武器。
+
 測試：`tests/integration/game/character-animation.test.js` 驗證六系選擇、模式優先與暫停、下載狀態提示；`tests/integration/background/character-assets-background.test.js` 驗證下載、增量、節流與失敗；`tests/unit/injection-lists.test.js` 驗證載入順序。預覽在 `output/imagegen/animation-preview.html`。圖片為生成素材，四格動作有姿勢跳動，並非骨架動畫。
 
 ## 角色圖：開發、發布與下載

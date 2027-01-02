@@ -110,7 +110,7 @@ async function send(message) {
     if (String(e?.message || e).includes('Receiving end does not exist')) {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'character-store.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'appraise-trip.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'skill-levels.js', 'character-assets.js', 'character-animation.js', 'move-arts.js', 'move-arts-data.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'map-3d.js', 'map-3d-render.js', 'map-3d-ui.js', 'content.js']
+        files: ['trigger-engine.js', 'timer-settings.js', 'macro-wait.js', 'macro-notes.js', 'macro-io.js', 'macro-resize.js', 'captcha-art.js', 'captcha-grid.js', 'presence-shape.js', 'instance-guard.js', 'character-store.js', 'stop-keywords.js', 'chat-reply.js', 'chat-script.js', 'emote-data.js', 'emote-pick.js', 'zap-mobs.js', 'map-data.js', 'map-collect.js', 'map-route.js', 'hunt-parse.js', 'map-hunt.js', 'hunt-profile.js', 'map-hunt-ui.js', 'zap-items.js', 'appraise-trip.js', 'zap-riddles.js', 'zap-equipment.js', 'zap-equip-data.js', 'shop-data.js', 'scholar-items-data.js', 'scholar.js', 'shop-collect.js', 'zap-panel.js', 'zap-riddle-ui.js', 'mentor-data.js', 'mentor-search.js', 'mentor-ui.js', 'zap-equipment-ui.js', 'pip-panel.js', 'stats-view.js', 'stats-block.js', 'whisper-block.js', 'skill-levels.js', 'character-assets.js', 'character-animation.js', 'move-arts.js', 'move-arts-data.js', 'gmcp-log.js', 'move-fx.js', 'skill-moves.js', 'force-cap.js', 'player-looks.js', 'map-3d.js', 'map-3d-render.js', 'map-3d-ui.js', 'content.js']
       });
       await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['macro-notes.css'] });
       return await chrome.tabs.sendMessage(tab.id, message);
@@ -280,6 +280,13 @@ document.addEventListener('toggle', event => {
 const saveStopKeywords = () => chrome.storage.local.set({ [CatworldStopKeywords.KEY]: { enabled: $('stopKeywordsOn').checked, words: $('stopKeywordsList').value } });
 $('stopKeywordsOn').addEventListener('change', saveStopKeywords);
 $('stopKeywordsList').addEventListener('change', saveStopKeywords);
+// 3D 地圖的玩家外觀清單：原樣的文字存成一個鍵（共用、不分角色），遊戲頁監聽 storage 變化馬上生效；不能用的行用警告色列出（每次輸入都重算，換了內容舊的上色一起清掉）
+const showPlayerLooks = () => {
+  const { problems } = CatworldPlayerLooks.parse($('map3dPlayerLooks').value);
+  showParts($('map3dPlayerLooksMsg'), problems.map(p => ({ level: 'warn', text: `第 ${p.line} 行「${p.text}」：${p.reason}` })));
+};
+$('map3dPlayerLooks').addEventListener('input', showPlayerLooks);
+$('map3dPlayerLooks').addEventListener('change', () => chrome.storage.local.set({ [CatworldPlayerLooks.KEY]: $('map3dPlayerLooks').value }));
 // 聊天回覆：六個欄位存成一個物件（不合法的值退回預設並寫回欄位），遊戲頁監聽 storage 變化，馬上生效
 const saveChatReply = () => {
   const settings = CatworldChatReply.normalizeSettings({
@@ -2048,7 +2055,7 @@ $('characterDelete').addEventListener('click', async () => {
   if (typeof selectedCharacter !== 'string') selectedCharacter = '';
   await refreshCharacters();
   lockCharacterFields();
-  const data = await chrome.storage.local.get(['idleSettings', 'popupTab', 'persistentAlert', 'zapThresholds', 'zapFeatures', 'equipmentKeep', 'equipmentScore', 'equipAutoRead', 'autoReward', CatworldStopKeywords.KEY, CatworldChatReply.SETTINGS_KEY, CatworldChatScript.SETTINGS_KEY, CatworldChatScript.STATE_KEY, 'popupFolds']);
+  const data = await chrome.storage.local.get(['idleSettings', 'popupTab', 'persistentAlert', 'zapThresholds', 'zapFeatures', 'equipmentKeep', 'equipmentScore', 'equipAutoRead', 'autoReward', CatworldStopKeywords.KEY, CatworldChatReply.SETTINGS_KEY, CatworldChatScript.SETTINGS_KEY, CatworldChatScript.STATE_KEY, CatworldPlayerLooks.KEY, 'popupFolds']);
   await loadCharacterFields();
   Object.entries(data.popupFolds || {}).forEach(([id, open]) => {
     const box = document.getElementById(id);
@@ -2061,6 +2068,8 @@ $('characterDelete').addEventListener('click', async () => {
   const stopKeywords = CatworldStopKeywords.normalize(data[CatworldStopKeywords.KEY]);
   $('stopKeywordsOn').checked = stopKeywords.enabled;
   $('stopKeywordsList').value = stopKeywords.words;
+  $('map3dPlayerLooks').value = typeof data[CatworldPlayerLooks.KEY] === 'string' ? data[CatworldPlayerLooks.KEY] : '';
+  showPlayerLooks();
   showChatReply(CatworldChatReply.normalizeSettings(data[CatworldChatReply.SETTINGS_KEY]));
   scriptDay = CatworldChatScript.normalizeState(data[CatworldChatScript.STATE_KEY]);
   showChatScript(CatworldChatScript.normalizeSettings(data[CatworldChatScript.SETTINGS_KEY]));

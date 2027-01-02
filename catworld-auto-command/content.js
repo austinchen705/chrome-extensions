@@ -2857,6 +2857,12 @@ function initPanel() {
     if (area === 'local' && changes.mapMonsters && (map3dRows || map3dLoading)) { map3dStale = map3dLoading; if (!map3dLoading) map3dLoad(); }
   });
   let map3dKeysOn = false; // zapFeatures.map3dKeys：第一人稱用方向鍵移動（試用）
+  // 設定頁「玩家外觀」清單（map3dPlayerLooks，原樣的文字）解析後的 玩家ID → 外觀名；壞的行略過
+  let map3dPlayerLooks = new Map();
+  Promise.resolve(chrome.storage.local.get(CatworldPlayerLooks.KEY)).then(data => { map3dPlayerLooks = CatworldPlayerLooks.parse(data?.[CatworldPlayerLooks.KEY]).map; }).catch(() => {});
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes[CatworldPlayerLooks.KEY]) map3dPlayerLooks = CatworldPlayerLooks.parse(changes[CatworldPlayerLooks.KEY].newValue).map;
+  });
   // 3D 地圖：位置與巡怪同一個入口（伺服器位置，伺服器資料關掉時退回地圖視窗上自己那一格）
   try {
     map3d = CatworldMap3dUI.attach({
@@ -2880,6 +2886,8 @@ function initPanel() {
       selfSprite: () => (characterAnimationOn ? characterAnimation?.selfSprite?.() ?? null : null),
       // 怪物立牌：怪名（加 ID）對應的角色動畫怪物圖，規則和面板的對手圖同一份；動畫關著或沒有圖回 null，那隻怪就畫方塊小人
       enemySprite: (name, id) => (characterAnimationOn ? characterAnimation?.enemySprite?.(name, id) ?? null : null),
+      // 其他玩家的立牌：清單上寫的外觀，沒寫的依 ID 固定落在三個通用角色之一，圖取角色動畫已有的（只畫待機）；動畫關著或圖還沒下載回 null，那個玩家就畫方塊小人
+      playerArt: id => (characterAnimationOn ? characterAnimation?.playerSprite?.(CatworldPlayerLooks.spriteTarget(id, map3dPlayerLooks)) ?? null : null),
       // 「走過去」：巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行就停用（定時、隨機不算；automationBusy，裝備列自動讀取與商人自動 list 也用它）；送出走 startMacro，閒置時佇列不送單一指令，巨集在跑才算 active()
       isBusy: automationBusy,
       send: command => startMacro(command, 'map3d'),

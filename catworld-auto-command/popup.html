@@ -357,6 +357,9 @@
         <label class="check"><input id="featureMap3d" type="checkbox"> 3D 地圖（遊戲的地圖視窗改顯示目前所在區域的 3D 地圖，視窗角落的「2D」按鈕可以臨時換回原本的地圖）</label>
         <label class="check"><input id="featureMap3dMotion" type="checkbox"> 3D 地圖動態效果（樹搖、雲飄；預設開啟，關掉畫面完全靜止、更省資源）</label>
         <label class="check"><input id="featureMap3dKeys" type="checkbox"> 第一人稱用方向鍵移動（試用；點過 3D 視窗後，↑ 往面向的出口走、↓ 往後退，真的送出移動指令；← → 只轉畫面）</label>
+        <label for="map3dPlayerLooks">3D 地圖的玩家外觀（一行一位：玩家ID = 外觀；外觀可寫 Fenrir、Mukoda、竹筍、馬、猴，或通用角色 少俠、和尚、女俠；沒寫的玩家依 ID 固定用三個通用角色之一；要開著「顯示角色動畫」、圖下載好才看得到，所有角色共用）</label>
+        <textarea id="map3dPlayerLooks" rows="4" placeholder="abc123 = Fenrir&#10;bob = 竹筍&#10;carol = 女俠"></textarea>
+        <div id="map3dPlayerLooksMsg"></div>
         <button id="skills">悟招清單（新分頁開啟）</button>
       </details>
       <details class="alertbox fold" id="sec-movearts">
@@ -767,6 +770,7 @@
   <script src="force-cap.js"></script>
   <script src="update-check.js"></script>
   <script src="character-assets.js"></script>
+  <script src="player-looks.js"></script>
   <script src="settings-search.js"></script>
   <script src="popup.js"></script>
 </body>

@@ -513,7 +513,15 @@ function attach(root, imageUrl, monsterUrl = '', extraMonsterUrl = '', batchMons
     if (!art.url) return null;
     return art.known && !art.special ? { url: art.url, cols: 3, rows: sheetRows(art.sheet), col: art.frame % 3, row: Math.floor(art.frame / 3) } : { url: art.url, cols: 1, rows: 1, col: 0, row: 0 };
   }
-  return { setWeapon, setAppearance, setMount, render, setMotion, specialAttack, selfSprite, enemySprite };
+  // 3D 地圖的其他玩家立牌用（唯讀）：{ generic: 欄 } 是 nearby-players 圖（三個通用角色橫排）的那一欄，{ skin: 外觀名 } 是該外觀圖集的待機格（第一欄、劍那一列）；
+  // 對應的圖還沒下載、或外觀名不認得回 null（3D 畫方塊小人）。和面板的外觀選擇無關，別的玩家只畫待機
+  function playerSprite({ generic, skin } = {}) {
+    if (Number.isInteger(generic)) return nearbyPlayersUrl ? { url: nearbyPlayersUrl, cols: 3, rows: 1, col: generic, row: 0 } : null;
+    const entry = Object.hasOwn(skins, skin) ? skins[skin] : null;
+    const url = typeof entry === 'object' ? entry?.practice : entry;
+    return url ? { url, cols: 8, rows: 6, col: 0, row: 0 } : null;
+  }
+  return { setWeapon, setAppearance, setMount, render, setMotion, specialAttack, selfSprite, enemySprite, playerSprite };
 }
 // 動畫留在遊戲頁，主控制面板收合或移入置頂視窗都不會帶走它。
 function attachFloating(root, ...urls) {

@@ -75,6 +75,7 @@ function restoreSize(table) {
 // isBusy()＝巡怪、去鑑定、巨集、角色忙碌、驗證碼、真人驗證任一在進行（忙碌時「走過去」停用）、send(指令)＝經送出佇列送出（回 false 表示沒送）、
 // selfSprite()＝自己的立牌圖 { url, cols, rows, col, row, combat }（角色動畫現在的外觀與武器，沒有圖或動畫關著回 null，繪製器就畫方塊小人）、
 // enemySprite(名稱, ID)＝怪物的立牌圖 { url, cols, rows, col, row }（角色動畫怪物圖的同一套對應，對不到是通用小怪圖；動畫關著或沒有圖回 null，那隻怪就畫方塊小人）、
+// playerArt(ID)＝其他玩家的立牌圖 { url, cols, rows, col, row }（設定頁「玩家外觀」清單指定的外觀，沒指定的依 ID 固定一個通用角色，只畫待機；動畫關著或圖還沒下載回 null，那個玩家就畫方塊小人）、
 // combat()＝正在打的對手 { name } 或 null（巡怪已確認開戰的對手，沒有就看角色動畫共用的戰鬥追蹤器；不論角色動畫開不開）、weapon()＝設定頁的主要武器（劍、刀…，沒設是空字串）、
 // springs()＝看過窩夫樓（溫泉）房間標題的房間鍵陣列、tubs()＝看過天福樓（木桶浴池）房間標題的房間鍵陣列（都只放記憶體，全部區域；沒變要回同一個陣列；場景只留這一區的），
 // exits(區域)＝走進房間時記下的出口 { 房間鍵: [出口指令…] }（只有出口行有上下樓的房間；資料沒變要回同一個物件）、
@@ -312,6 +313,9 @@ function attach(deps) {
     const known = new Set(rooms.map(room => room.key));
     const self = spot && known.has(spot.key) ? spot.key : null;
     const players = rooms.length ? deps.players?.(area, rooms.map(room => room.code)) ?? {} : {};
+    // 每個玩家的立牌圖，和 players 同順序（沒有 deps.playerArt 就沒有這個欄位，繪製器照舊每間房畫一個方塊小人）
+    const playerArt = deps.playerArt ? Object.fromEntries(Object.entries(players).map(([key, ids]) => [key, ids.map(id => deps.playerArt(id) ?? null)])) : {};
+    const playerArtKey = Object.values(playerArt).flat().map(art => (art ? `${art.url.length}:${art.url.slice(-40)}:${art.col}:${art.row}` : '')); // 網址可能是很長的 data URL，簽章只放頭尾的特徵
     const knownMobs = rooms.length ? deps.mobs?.(area) ?? {} : {}; // 資料上的怪：只在說明框給別間房看
     if (knownMobs !== lastMobs) { lastMobs = knownMobs; mobsVersion += 1; }
     // 畫成小人的只有自己這間房最近一次房間畫面真的看到的怪；走到別間就沒有，直到那裡有新的房間畫面
@@ -351,7 +355,7 @@ function attach(deps) {
     const route = selected && self ? globalThis.CatworldMap3d.routeTo(scene, self, selected) : null;
     walk = { self, route };
     updateGo();
-    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, mobsVersion, mobs, artKey, mobStates, combat, weapon, targets, springs, tubs, selected, route?.rooms ?? []]);
+    const signature = JSON.stringify([area, self, base.version, exitsVersion, spriteKey, players, playerArtKey, mobsVersion, mobs, artKey, mobStates, combat, weapon, targets, springs, tubs, selected, route?.rooms ?? []]);
     if (!force && signature === lastSignature) return;
     lastSignature = signature;
     if (failed) { show(failed); return; }
@@ -366,7 +370,7 @@ function attach(deps) {
       renderCompass();
       return;
     }
-    latest = { ...scene, selfSprite: sprite, self, players, mobs, mobArt, mobStates, combat, weapon, knownMobs, targets, springs, tubs, route: route?.rooms ?? [] };
+    latest = { ...scene, selfSprite: sprite, self, players, playerArt, mobs, mobArt, mobStates, combat, weapon, knownMobs, targets, springs, tubs, route: route?.rooms ?? [] };
     trackMobHp();
     show('');
     renderInfo();

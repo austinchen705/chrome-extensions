@@ -136,3 +136,63 @@ ui('the motion box reads back an explicit false', async () => {
     dom.window.close();
   }
 });
+
+// ---------- 玩家外觀清單（map3dPlayerLooks） ----------
+const typeLooks = (doc, text, type) => {
+  const box = doc.getElementById('map3dPlayerLooks');
+  box.value = text;
+  box.dispatchEvent(new doc.defaultView.Event(type, { bubbles: true }));
+};
+const looksMessages = doc => [...doc.getElementById('map3dPlayerLooksMsg').children].map(node => ({ text: node.textContent, warn: node.classList.contains('msg-warn'), error: node.classList.contains('msg-error') }));
+
+ui('the 玩家外觀 list sits right after the 第一人稱用方向鍵移動 box, is empty by default and shows no message', async () => {
+  const { dom, doc } = await boot({ zapFeatures: { map3d: true } });
+  try {
+    const box = doc.getElementById('map3dPlayerLooks');
+    assert.equal(box.value, '');
+    assert.equal(box.previousElementSibling.tagName, 'LABEL');
+    assert.equal(box.previousElementSibling.previousElementSibling, doc.getElementById('featureMap3dKeys').closest('label'));
+    assert.deepEqual(looksMessages(doc), []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+ui('the 玩家外觀 list saves its raw text under map3dPlayerLooks on change (not per character, other keys kept) and reads it back', async () => {
+  const { dom, doc, store } = await boot({ zapFeatures: { map3d: true } });
+  try {
+    typeLooks(doc, 'p1 = Fenrir\n\n熊 = 熊', 'change');
+    assert.ok(await waitFor(() => store.map3dPlayerLooks === 'p1 = Fenrir\n\n熊 = 熊'));
+    assert.equal(store.zapFeatures.map3d, true);
+    assert.deepEqual(Object.keys(store).filter(key => key.startsWith('map3dPlayerLooks@')), []);
+  } finally {
+    dom.window.close();
+  }
+  const again = await boot({ map3dPlayerLooks: 'a＝猴\nb = 少俠' });
+  try {
+    assert.equal(again.doc.getElementById('map3dPlayerLooks').value, 'a＝猴\nb = 少俠');
+    assert.deepEqual(looksMessages(again.doc), [], 'a good list has nothing to say');
+  } finally {
+    again.dom.window.close();
+  }
+});
+
+ui('the 玩家外觀 list marks each bad line in the warning colour while typing, and the old colours and lines go away once they are fixed', async () => {
+  const { dom, doc } = await boot({ map3dPlayerLooks: 'p1 = 熊\np2 = 馬\np3' });
+  try {
+    const before = looksMessages(doc);
+    assert.equal(before.length, 2, 'shown on load');
+    assert.ok(before.every(line => line.warn && !line.error), 'warn amber, not error red');
+    assert.match(before[0].text, /第 1 行.*p1 = 熊.*熊/);
+    assert.match(before[1].text, /第 3 行.*p3/);
+    typeLooks(doc, 'p1 = 猴\np2 = 馬\np2 = Fenrir', 'input');
+    const dup = looksMessages(doc);
+    assert.equal(dup.length, 1);
+    assert.match(dup[0].text, /第 2 行.*重複/);
+    assert.ok(dup[0].warn);
+    typeLooks(doc, 'p1 = 猴', 'input');
+    assert.deepEqual(looksMessages(doc), []);
+  } finally {
+    dom.window.close();
+  }
+});
