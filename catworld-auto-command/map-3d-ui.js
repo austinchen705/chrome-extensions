@@ -805,14 +805,14 @@ function attach(deps) {
     feedLoot(String(text));
   }
 
-  // 「你從<名字>的屍體身上搜出…」單獨一行（回聲的指令行不算）：一行一個事件給繪製器，帶倒下那隻的序號，房間裡沒有倒下的就是 -1（畫在自己腳邊）
+  // 「你從<名字>的屍體身上搜出<東西>。」單獨一行（回聲的指令行不算）：一行一個事件給繪製器，帶東西名字、是不是錢、倒下那隻的序號，房間裡沒有倒下的就是 -1（畫在自己腳邊）
   function feedLoot(text) {
-    const lines = text.split(/\r?\n/).filter(line => /^你從.+的屍體身上搜出.+/.test(line.trim()));
+    const lines = text.split(/\r?\n/).map(line => /^你從.+的屍體身上搜出(.+?)。?$/.exec(line.trim())?.[1]).filter(Boolean);
     if (!lines.length) return;
     const seen = deps.seen?.() ?? null;
     const index = deadMark && seen && deadMark.seen === seen && latest.mobs?.[latest.self]?.[deadMark.index] !== undefined ? deadMark.index : -1;
     try {
-      lines.forEach(() => renderer.loot?.({ index }));
+      lines.forEach(item => renderer.loot?.({ index, item, money: /黃金|銀子|銀兩|金子|錢/.test(item) }));
     } catch (error) {
       fail(error);
     }

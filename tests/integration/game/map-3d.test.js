@@ -2073,14 +2073,18 @@ ui('special: while the 3D map is not drawing (map window closed) or the switch i
   } finally { off.close(); }
 });
 
-// ---------- 撿屍：「你從<名字>的屍體身上搜出…」一整行一個事件，帶倒下那隻的序號，沒有就 -1 ----------
+// ---------- 撿屍：「你從<名字>的屍體身上搜出<東西>。」一整行一個事件，帶東西名字、是不是錢、倒下那隻的序號，沒有就 -1 ----------
 ui('loot: each 搜出 line is one event (three lines, three events)', async () => {
   const page = await boot();
   try {
     await ready(page);
     page.output('<span>\n你從暴風魔龜的屍體身上搜出一些黃金。\n你從暴風魔龜的屍體身上搜出一件魔龜甲。\n你從高級幫眾的屍體身上搜出一些銀子。\n</span>');
     assert.ok(await waitFor(() => loots(page).length === 3));
-    assert.deepEqual(loots(page), [{ index: -1 }, { index: -1 }, { index: -1 }], 'no dead mob: at your own feet');
+    assert.deepEqual(loots(page), [
+      { index: -1, item: '一些黃金', money: true },
+      { index: -1, item: '一件魔龜甲', money: false },
+      { index: -1, item: '一些銀子', money: true },
+    ], 'no dead mob: at your own feet, item name without the 。, money flag');
   } finally { page.close(); }
 });
 
@@ -2093,7 +2097,7 @@ ui('loot: with a dead mob in the room the event carries its index', async () => 
     assert.ok(await waitFor(() => deadOf(page)[1]));
     page.output('<span>\n你從老虎的屍體身上搜出一些黃金。\n</span>');
     assert.ok(await waitFor(() => loots(page).length === 1));
-    assert.deepEqual(loots(page), [{ index: 1 }]);
+    assert.deepEqual(loots(page), [{ index: 1, item: '一些黃金', money: true }]);
   } finally { page.close(); }
 });
 
